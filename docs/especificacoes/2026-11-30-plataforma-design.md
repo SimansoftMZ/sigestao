@@ -57,7 +57,7 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 | D6 | `DateTime` | Há um conversor em todas as propriedades `DateTime` e `DateTime?`, por convenção. Na escrita, um `Kind` que não seja UTC dá excepção; na leitura, o `Kind` é sempre UTC. | 0014 |
 | D7 | Empresa | `Nome`, `Pais` (ISO 3166-1 alfa-2) e `NumeroFiscal`, únicos em conjunto. O número fiscal valida-se por país; nesta fase só `MZ` tem regra (NUIT, D8). | — |
 | D8 | NUIT | Exactamente 9 algarismos. `000000000` fica reservado ao consumidor final e não pode ser o número fiscal de uma empresa. Não há dígito de controlo conhecido; se a Autoridade Tributária publicar um, acrescenta-se num só sítio. | — |
-| D9 | Versões de SGBD | O Nível 1 suporta PostgreSQL 19 e SQL Server 2025. O SQL Server 2022 e as versões anteriores deixam de ser suportados, e a prova pendente desde os ADR 0004 e 0007 passa a fazer-se no SQL Server 2025. | 0016 |
+| D9 | Versões de SGBD | O Nível 1 testa-se na última versão estável de cada SGBD, que hoje é o PostgreSQL 19 e o SQL Server 2025 (ADR 0004, emendado em 2026-11-30). Só essas versões são suportadas: o SQL Server 2022 e as versões anteriores deixam de o ser, e a prova pendente desde os ADR 0004 e 0007 passa a fazer-se no SQL Server 2025. | 0004 e 0016 |
 | D10 | Integração no CI | Os testes de integração correm dentro do job «Compilar e testar», contra os dois SGBD, com Testcontainers. O nome do check obrigatório não muda e as definições do repositório ficam como estão. | 0016 |
 | D11 | ARM64 local | Em ARM64 o kit troca sozinho o SQL Server pelo Azure SQL Edge. A referência para o SQL Server é o CI. | 0016 |
 | D12 | Isolamento entre empresas | Há uma empresa actual por pedido. Sem empresa activa, nada é visível. A escrita noutra empresa é recusada. A leitura entre empresas só é possível de forma explícita. | 0015 |
@@ -265,7 +265,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 
 ## 11. Documentação
 
-**Neste pull request:** esta especificação; ADR 0014 (composição do modelo de dados), 0015 (isolamento entre empresas), 0016 (versões de SGBD e integração no CI) e 0017 (licenciamento, que substitui o 0001); glossário com os termos novos; `ROADMAP.md` com os sub-projectos; lista de licenças em `AGENTS.md` e `CONTRIBUTING.md`.
+**Neste pull request:** esta especificação; ADR 0014 (composição do modelo de dados), 0015 (isolamento entre empresas), 0016 (testes de integração no CI) e 0017 (licenciamento, que substitui o 0001); glossário com os termos novos; `ROADMAP.md` com os sub-projectos; lista de licenças em `AGENTS.md` e `CONTRIBUTING.md`.
 
 **Na implementação** (etapa do `documentador`):
 - `docs/arquitectura/visao-geral.md`: composição do modelo;

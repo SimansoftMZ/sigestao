@@ -1,6 +1,6 @@
 # siGestão — Plataforma (Fase 1): desenho
 
-- **Estado:** aprovada pelo responsável em 2026-11-30
+- **Estado:** aprovada pelo responsável em 2026-11-30; isolamento entre empresas (D12, secção 8) reforçado depois da revisão do pull request, a confirmar pelo responsável
 - **Data:** 2026-11-30
 - **Âmbito:** divisão da Fase 1 em sub-projectos e desenho do primeiro, «Dados e distro», no repositório `sigestao`
 
@@ -52,15 +52,15 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 | D1 | Divisão | A Fase 1 tem quatro sub-projectos, pela ordem da secção 2. | — |
 | D2 | Composição do modelo | O `Core` tem um `SiGestaoDbContext` abstracto com as regras comuns e a `Empresa`. Cada módulo expõe `AddXxx(this ModelBuilder modelBuilder, SiGestaoDbContext contexto)`. A distro tem o seu `DbContext`, que herda do `SiGestaoDbContext` e chama os módulos que inclui. A composição é feita em tempo de compilação (ADR 0005). | 0014 |
 | D3 | AOT no acesso a dados | O construtor do `SiGestaoDbContext` leva `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`, o que passa o requisito do `DbContext` do EF a quem o chama, sem supressões. O filtro aplica-se entidade a entidade com um método genérico anotado. É proibido montar filtros com `Expression.Lambda`. Os projectos da distro declaram `IsAotCompatible=false` (ADR 0003). | 0014 |
-| D4 | Tipos base | `Entidade`: `Id` (`Guid` v7, gerado pela aplicação) e `Versao` (`int`, token de concorrência). `EntidadeDeEmpresa`: acrescenta `EmpresaId`, que não muda depois de criado. | 0014 |
+| D4 | Tipos base | `Entidade`: `Id` (`Guid` v7, gerado pela aplicação) e `Versao` (`int`, token de concorrência). `EntidadeDeEmpresa`: acrescenta `EmpresaId`, que não muda depois de criado e também é token de concorrência. | 0014 |
 | D5 | Nomes de tabelas | A tabela tem o nome da entidade, no singular. Os contextos não declaram propriedades `DbSet` e usam `Set<T>()`. | 0014 |
 | D6 | `DateTime` | Há um conversor em todas as propriedades `DateTime` e `DateTime?`, por convenção. Na escrita, um `Kind` que não seja UTC dá excepção; na leitura, o `Kind` é sempre UTC. | 0014 |
-| D7 | Empresa | `Nome`, `Pais` (ISO 3166-1 alfa-2) e `NumeroFiscal`, únicos em conjunto. O número fiscal valida-se por país; nesta fase só `MZ` tem regra (NUIT, D8). | — |
+| D7 | Empresa | `Nome`, `Pais` (ISO 3166-1 alfa-2) e `NumeroFiscal`; o par `(Pais, NumeroFiscal)` é único. O número fiscal valida-se por país; nesta fase só `MZ` tem regra (NUIT, D8). | — |
 | D8 | NUIT | Exactamente 9 algarismos. `000000000` fica reservado ao consumidor final e não pode ser o número fiscal de uma empresa. Não há dígito de controlo conhecido; se a Autoridade Tributária publicar um, acrescenta-se num só sítio. | — |
 | D9 | Versões de SGBD | O Nível 1 testa-se na última versão estável de cada SGBD, que hoje é o PostgreSQL 19 e o SQL Server 2025 (ADR 0004, emendado em 2026-11-30). Só essas versões são suportadas: o SQL Server 2022 e as versões anteriores deixam de o ser, e a prova pendente desde os ADR 0004 e 0007 passa a fazer-se no SQL Server 2025. | 0004 e 0016 |
 | D10 | Integração no CI | Os testes de integração correm dentro do job «Compilar e testar», contra os dois SGBD, com Testcontainers. O nome do check obrigatório não muda e as definições do repositório ficam como estão. | 0016 |
 | D11 | ARM64 local | Em ARM64 o kit troca sozinho o SQL Server pelo Azure SQL Edge. A referência para o SQL Server é o CI. | 0016 |
-| D12 | Isolamento entre empresas | Há uma empresa actual por pedido. Sem empresa activa, nada é visível. A escrita noutra empresa é recusada. A leitura entre empresas só é possível de forma explícita. | 0015 |
+| D12 | Isolamento entre empresas | Há uma empresa actual por âmbito, definida uma só vez; mudar de empresa exige um `DbContext` novo. Sem empresa activa, nada é visível. A escrita noutra empresa é recusada, tanto no `SaveChanges` (incluindo entidades anexadas sem consulta) como nas escritas em lote. A leitura entre empresas só é possível de forma explícita. | 0015 |
 | D13 | Host Comunidade | ASP.NET Core sem endpoints de negócio. Escolhe o SGBD pela configuração e é o projecto de arranque do `dotnet ef`. Tem dois comandos: `migrar` (aplica as migrações) e `semear --cenario <Nome>` (aplica um cenário a uma base vazia). | — |
 | D14 | Kit de testes | O `Testing` tem os contentores de SGBD e a verificação do modelo. Não depende do xUnit. | — |
 | D15 | Licenças de dependências | Acrescenta-se a PostgreSQL License à lista das licenças aceites, porque o Npgsql (único provedor EF Core para PostgreSQL) a usa. | 0017 (substitui 0001) |
@@ -142,9 +142,9 @@ Os avisos que o construtor anotado provoca aparecem no host, que corre em JIT pe
 |---|---|---|
 | `Entidade` (abstracta) | `Guid Id` | Versão 7, gerada pela aplicação com `Guid.CreateVersion7()` quando o objecto é criado; nunca pelo SGBD |
 | | `int Versao` | Começa em 1 na inserção e sobe 1 em cada alteração gravada. É token de concorrência gerido pela aplicação (ADR 0004); um conflito dá `DbUpdateConcurrencyException`. Quem usar `ExecuteUpdate` incrementa-a no mesmo comando |
-| `EntidadeDeEmpresa : Entidade` | `Guid EmpresaId` | Chave estrangeira para `Empresa`, sem eliminação em cascata, com índice. Não muda depois de criada |
+| `EntidadeDeEmpresa : Entidade` | `Guid EmpresaId` | Chave estrangeira para `Empresa`, sem eliminação em cascata, com índice. Não muda depois de criada. É também token de concorrência, para entrar no predicado de cada `UPDATE` e `DELETE` (secção 8) |
 
-`EntidadeDeEmpresa<T>(contexto)` regista a entidade, o filtro «Empresa», a chave estrangeira e o índice.
+`EntidadeDeEmpresa<T>(contexto)` regista a entidade, o filtro «Empresa», a chave estrangeira, o índice e o `EmpresaId` como token de concorrência.
 
 ### `Empresa`
 
@@ -179,14 +179,19 @@ Para acrescentar um país, junta-se um caso ao `switch` e os testes corresponden
 
 ## 8. Isolamento entre empresas (D12)
 
-- **Empresa actual:** `EmpresaActual` é um serviço com âmbito por pedido que guarda o `Id` da empresa activa (`Guid?`). Neste sub-projecto define-se em código, nos testes; no sub-projecto 3 passa a vir do utilizador autenticado.
+- **Empresa actual:** `EmpresaActual` é um serviço com âmbito por pedido que guarda o `Id` da empresa activa (`Guid?`). Define-se no máximo uma vez por âmbito; definir outra empresa no mesmo âmbito dá excepção. Neste sub-projecto define-se em código, nos testes; no sub-projecto 3 passa a vir do utilizador autenticado.
+- **Mudar de empresa:** exige um âmbito novo e, com ele, um `DbContext` novo. Um contexto que mudasse de empresa devolveria, por exemplo em `Find`, entidades da empresa anterior já presentes no `ChangeTracker`, sem passar pelo filtro.
 - **Leitura:** todas as `EntidadeDeEmpresa` têm o filtro com nome «Empresa», `EmpresaId == contexto.EmpresaActualId`. Sem empresa activa, as queries não devolvem nada.
 - **Escrita** (`SaveChanges`):
   - uma entidade nova sem `EmpresaId` recebe a empresa activa;
   - sem empresa activa, a gravação de uma `EntidadeDeEmpresa` dá excepção;
-  - um `EmpresaId` diferente da empresa activa dá excepção;
-  - mudar o `EmpresaId` de uma entidade existente dá excepção.
-- **Entre empresas:** a leitura de dados de várias empresas só é possível com `IgnoreQueryFilters(["Empresa"])`, explícito na query. Para escrever noutra empresa, muda-se a empresa activa.
+  - uma entidade nova, alterada ou eliminada cujo `EmpresaId` difere da empresa activa dá excepção;
+  - mudar o `EmpresaId` de uma entidade existente dá excepção;
+  - o `EmpresaId` é token de concorrência, por isso cada `UPDATE` e `DELETE` inclui o `EmpresaId` original no predicado. Uma entidade anexada sem consulta, com o `Id` de uma linha de outra empresa e o `EmpresaId` da empresa activa, não altera nem apaga essa linha: dá `DbUpdateConcurrencyException`.
+- **Escritas em lote** (`ExecuteUpdate`, `ExecuteDelete`): não passam pelo `SaveChanges`, mas o filtro limita-as às linhas da empresa activa. Um interceptor de queries (`IQueryExpressionInterceptor`) registado pelo `SiGestaoDbContext` recusa, antes de ir à base:
+  - um `ExecuteUpdate` que atribua `EmpresaId`;
+  - um `ExecuteUpdate` ou `ExecuteDelete` sobre uma `EntidadeDeEmpresa` com `IgnoreQueryFilters`.
+- **Entre empresas:** a leitura de dados de várias empresas só é possível com `IgnoreQueryFilters(["Empresa"])`, explícito na query. Para escrever noutra empresa, usa-se um âmbito novo com essa empresa activa.
 - **`Empresa`:** não tem filtro. Quem pode ver que empresas decide-se no sub-projecto 3.
 
 As mensagens de excepção são em português e não incluem dados de outra empresa.
@@ -225,7 +230,7 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demon
   - `Pais = "MZ"`;
   - NUIT válido, único dentro do gerador e nunca `000000000`.
 - **Cenários** (`Cenario`, em `Cenarios/`): um cenário é um conjunto de dados fictícios com nome, reproduzível, escrito em código. Junta registos fixos, escritos à mão para serem fáceis de reconhecer numa demonstração, com volume gerado pela semente. Nesta fase há o cenário `Demonstracao`: três empresas fixas e vinte geradas com a semente 42.
-- **Semeador** (`Semeador`): aplica um cenário a qualquer contexto derivado de `SiGestaoDbContext`, numa só transacção. Recusa se a base já tiver alguma empresa. Define a empresa activa antes de gravar os dados de cada empresa (ADR 0015).
+- **Semeador** (`Semeador`): aplica um cenário a uma base de qualquer distro, recebendo uma fábrica de contextos derivados de `SiGestaoDbContext`. Recusa se a base já tiver alguma empresa. Grava as empresas com um contexto sem empresa activa e os dados de cada empresa com um contexto próprio, com essa empresa activa (ADR 0015). Todos os contextos partilham a mesma ligação e a mesma transacção (`Database.UseTransaction`), por isso o cenário grava-se por inteiro ou não se grava.
 - Os testes de integração usam os mesmos cenários, por isso uma demonstração e um teste vêem os mesmos dados.
 - Cada sub-projecto acrescenta ao cenário `Demonstracao` os dados das suas entidades: séries no 2, utilizadores no 3. As distros compõem cenários próprios a partir dos da base, como compõem o `DbContext`.
 
@@ -248,7 +253,7 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demon
 | Projecto | Tipo | O que prova |
 |---|---|---|
 | `Core.Tests` | Unitários | `NumeroFiscal.EValido` por país; validação da `Empresa` na criação e na alteração; `Id` em Guid versão 7; o conversor UTC recusa `Local` e `Unspecified` |
-| `Core.Tests` | Integração, nos dois SGBD | Filtro: duas empresas, cada uma vê só os seus dados; sem empresa activa nada é visível; `IgnoreQueryFilters(["Empresa"])` lê tudo. Escrita: os três casos recusados e a atribuição automática. `Versao`: começa em 1 e sobe em cada alteração gravada; conflito dá `DbUpdateConcurrencyException`. `DateTime` lido com `Kind` UTC. Índice único `(Pais, NumeroFiscal)`. Usa um `DbContext` de teste derivado do `SiGestaoDbContext`, com uma entidade de teste que tem `DateTime`, e cria a base com `EnsureCreatedAsync` |
+| `Core.Tests` | Integração, nos dois SGBD | Filtro: duas empresas, cada uma vê só os seus dados; sem empresa activa nada é visível; `IgnoreQueryFilters(["Empresa"])` lê tudo. Escrita: os casos recusados, a atribuição automática e a entidade anexada com o `Id` de outra empresa (`DbUpdateConcurrencyException`, linha intacta). Empresa actual: uma segunda definição no mesmo âmbito dá excepção. Escritas em lote: `ExecuteDelete` só apaga linhas da empresa activa; `ExecuteUpdate` que atribua `EmpresaId` e escritas em lote com `IgnoreQueryFilters` são recusados. `Versao`: começa em 1 e sobe em cada alteração gravada; conflito dá `DbUpdateConcurrencyException`. `DateTime` lido com `Kind` UTC. Índice único `(Pais, NumeroFiscal)`. Usa um `DbContext` de teste derivado do `SiGestaoDbContext`, com uma entidade de teste que tem `DateTime`, e cria a base com `EnsureCreatedAsync` |
 | `SampleData.Tests` | Unitários | A semente 42 dá sempre os mesmos valores (fixados no teste); sementes diferentes dão dados diferentes; NUIT válidos e únicos; o cenário `Demonstracao` tem as três empresas fixas e vinte geradas, iguais em cada execução |
 | `Testing.Tests` | Unitários | Para cada regra do `VerificadorModelo`, um modelo que a viola é detectado |
 | `Comunidade.Tests` | Integração, nos dois SGBD | `migrar` aplica a migração `Inicial` numa base vazia; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações no `ComunidadeDbContext`; `semear --cenario Demonstracao` grava o cenário e as empresas lêem-se; `semear` recusa uma base com empresas, uma base com migrações pendentes e um cenário que não existe |
@@ -284,7 +289,9 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 5. Existem testes, verdes nos dois SGBD, que provam:
    - sem empresa activa nada é visível;
    - cada empresa vê só os seus dados;
-   - os três casos de escrita recusada;
+   - os casos de escrita recusada no `SaveChanges`, incluindo a entidade anexada com o `Id` de outra empresa;
+   - uma segunda empresa definida no mesmo âmbito é recusada;
+   - `ExecuteDelete` só apaga linhas da empresa activa, e `ExecuteUpdate` que atribua `EmpresaId` ou escrita em lote com `IgnoreQueryFilters` são recusados antes de ir à base;
    - `IgnoreQueryFilters(["Empresa"])` lê todas as empresas;
    - o conflito de `Versao` dá excepção;
    - o `DateTime` lido tem `Kind` UTC;
@@ -309,6 +316,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 | O Testcontainers ou os provedores têm API anotada como incompatível com AOT, o que dá avisos no `Testing` | O requisito passa com anotações, como no `SiGestaoDbContext`; nunca se suprime |
 | O SQL Server 2025 pesa ~2 GB de memória e alonga o job | O runner `ubuntu-latest` tem 16 GB. O tempo do job regista-se no ADR 0016; se passar dos 10 minutos, reavalia-se a matriz (D10) |
 | Quem usar `ExecuteUpdate` esquece-se de incrementar a `Versao` | Regra escrita no ADR 0014 e nas convenções; o `guardiao-dados` verifica-a |
+| O interceptor de escritas em lote depende da forma da árvore de expressão do EF, que pode mudar numa versão nova | Os testes de integração das recusas falham se o interceptor deixar de as ver; reavalia-se em cada actualização do EF Core |
 | O `semear` corre por engano contra uma base real | Recusa se a base tiver alguma empresa; o guia diz que é só para demonstrações e testes |
 | O algoritmo do `System.Random(semente)` muda numa versão futura do .NET e altera os dados gerados | O teste com valores fixos para a semente 42 detecta-o; actualizam-se os valores na mesma alteração |
 
@@ -327,6 +335,8 @@ Provas exploratórias de 2026-11-30, em código descartável fora do repositóri
 | Filtro montado num ciclo sobre `GetEntityTypes()` com `Expression.Property` e `Expression.Lambda` | IL3050 em `Expression.Lambda(Expression, params ParameterExpression[])` |
 
 **Filtro aplicado num método auxiliar que recebe o contexto** (provedor em memória do EF Core 11.0.0, que partilha com os provedores relacionais a parametrização dos filtros; os testes de integração confirmam-no nos dois SGBD): com três registos (um da empresa A, dois da B), o contexto com a empresa A viu 1, o da B viu 2, o contexto sem empresa viu 0 e `IgnoreQueryFilters(["Empresa"])` viu 3. O modelo construído pelo primeiro contexto, que fica na cache, usou em cada query a empresa do contexto que a executou.
+
+**Interceptor de escritas em lote** (Npgsql 11.0.0, com uma cadeia de ligação para uma porta fechada, para provar que a recusa acontece antes de ir à base): um `IQueryExpressionInterceptor` viu, em `QueryCompilationStarting`, o `ExecuteUpdate` e o `ExecuteDelete` na árvore de expressão. Recusou o `SetProperty` sobre `EmpresaId` e o `ExecuteDelete` com `IgnoreQueryFilters(["Empresa"])` sem abrir ligação. Um `ExecuteUpdate` sobre outra propriedade passou e só falhou ao ligar. O filtro «Empresa» ainda não está na árvore nesse momento.
 
 **Imagens** (`docker manifest inspect`, 2026-11-30): existem `postgres:17`, `postgres:18`, `postgres:19`, `mcr.microsoft.com/mssql/server:2022-latest` e `mcr.microsoft.com/mssql/server:2025-latest`.
 

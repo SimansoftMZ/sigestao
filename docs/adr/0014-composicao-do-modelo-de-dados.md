@@ -11,15 +11,15 @@ Há um só modelo de dados e cada módulo contribui com a sua parte (ADR `0007-m
 
 **Composição.**
 
-- O `Simansoft.SiGestao.Core` tem um `SiGestaoDbContext` abstracto. Configura a `Empresa` e as convenções comuns, e no `SaveChanges` trata do `Id`, da `Versao` e do isolamento entre empresas (ADR `0015-isolamento-entre-empresas.md`).
-- Cada módulo expõe `AddXxx(this ModelBuilder modelBuilder, SiGestaoDbContext contexto)`. As entidades de empresa registam-se com `modelBuilder.EntidadeDeEmpresa<T>(contexto)`, que põe o filtro «Empresa», a chave estrangeira para `Empresa` e o índice. As configurações aplicam-se uma a uma com `ApplyConfiguration(new XxxConfiguration())`; não se usa `ApplyConfigurationsFromAssembly`.
+- O `Simansoft.SiGestao.Core` tem um `SiGestaoDbContext` abstracto. Configura a `Empresa` e as convenções comuns, trata no `SaveChanges` do `Id`, da `Versao` e do isolamento entre empresas, e regista o interceptor que guarda as escritas em lote (ADR `0015-isolamento-entre-empresas.md`).
+- Cada módulo expõe `AddXxx(this ModelBuilder modelBuilder, SiGestaoDbContext contexto)`. As entidades de empresa registam-se com `modelBuilder.EntidadeDeEmpresa<T>(contexto)`, que põe o filtro «Empresa», a chave estrangeira para `Empresa`, o índice e o `EmpresaId` como token de concorrência. As configurações aplicam-se uma a uma com `ApplyConfiguration(new XxxConfiguration())`; não se usa `ApplyConfigurationsFromAssembly`.
 - Cada distro tem o seu `DbContext`, que herda do `SiGestaoDbContext`, chama `base.OnModelCreating` e os `AddXxx` dos módulos que inclui.
 - Não se usa `DbContext` pooling.
 
 **Tipos base.**
 
-- `Entidade`: `Id` em `Guid` versão 7, gerado pela aplicação com `Guid.CreateVersion7()` quando o objecto é criado, e `Versao` (`int`), token de concorrência que começa em 1 na inserção e sobe 1 em cada alteração gravada. Quem usar `ExecuteUpdate` incrementa a `Versao` no mesmo comando.
-- `EntidadeDeEmpresa : Entidade`: acrescenta `EmpresaId`, chave estrangeira sem eliminação em cascata, que não muda depois de criada.
+- `Entidade`: `Id` em `Guid` versão 7, gerado pela aplicação com `Guid.CreateVersion7()` quando o objecto é criado, e `Versao` (`int`), token de concorrência que começa em 1 na inserção e sobe 1 em cada alteração gravada. Quem usar `ExecuteUpdate` incrementa a `Versao` no mesmo comando e nunca atribui `EmpresaId`.
+- `EntidadeDeEmpresa : Entidade`: acrescenta `EmpresaId`, chave estrangeira sem eliminação em cascata, que não muda depois de criada e que é também token de concorrência.
 
 **Convenções.**
 

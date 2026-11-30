@@ -1,6 +1,6 @@
 # siGestão — Plataforma (Fase 1): desenho
 
-- **Estado:** aprovada pelo responsável em 2026-11-30; isolamento entre empresas (D12, secção 8) reforçado depois da revisão do pull request, a confirmar pelo responsável
+- **Estado:** aprovada pelo responsável em 2026-11-30, incluindo o isolamento entre empresas (D12, secção 8) reforçado depois da revisão do pull request; a escrita na `Empresa` fica para o sub-projecto 3
 - **Data:** 2026-11-30
 - **Âmbito:** divisão da Fase 1 em sub-projectos e desenho do primeiro, «Dados e distro», no repositório `sigestao`
 

@@ -89,7 +89,7 @@ Tabela `Convite`.
 - Índice `(EmpresaId, EmailNormalizado)`, não único: `IX_Convite_Empresa_Email`.
 - Chave estrangeira para `Utilizador`: `FK_Convite_ConvidadoPor`. O nome por omissão teria 35 caracteres (ADR 0004).
 - «Expirado» não se guarda: é um convite `Pendente` cuja `ExpiraEm` já passou.
-- Há no máximo um convite `Pendente` por empresa e email. Convidar de novo cancela o anterior e cria outro, na mesma transacção.
+- Há no máximo um convite `Pendente` por empresa e email. Convidar de novo cancela o anterior e cria outro, na mesma transacção. Como o índice não é único (um índice único filtrado pelo `Estado` não é portável, ADR 0004), a operação serializa-se. Antes de procurar o pendente, bloqueia a linha do perfil Administrador da empresa com o mesmo `ExecuteUpdate` que o `GestorAcessos` do sub-projecto 3 usa. Dois convites em simultâneo para o mesmo email esperam um pelo outro, e o segundo cancela o primeiro.
 - Não há limpeza automática; os convites ficam como histórico.
 - O sub-projecto 3 recusa apagar um perfil em uso. Passa a contar também os convites `Pendente` com esse perfil.
 
@@ -144,7 +144,11 @@ Todas as rotas no módulo `seguranca` (ADR 0022). Na coluna «Exige», «Auto-re
   - Lê o convite ignorando o filtro «Empresa», com `AsNoTracking`, e grava num âmbito novo com a empresa do convite activa (ADR 0015).
   - Convite cancelado, aceite ou expirado, ou perfil apagado: 409.
   - Email sem conta: cria o utilizador (`EmailConfirmado = true`) e o acesso com o perfil do convite, marca o convite como `Aceite` e devolve os tokens.
-  - Email que entretanto ganhou conta: dá o acesso a essa conta, marca o convite como `Aceite` e responde 200 sem tokens, a pedir que entre com a conta que já tem. É seguro, porque o link chegou a esse email.
+  - Email que entretanto ganhou conta, sem acesso à empresa: dá o acesso a essa conta, marca o convite como `Aceite` e responde 200 sem tokens, a pedir que entre com a conta que já tem. É seguro, porque o link chegou a esse email.
+  - Email que entretanto ganhou conta e já tem acesso à empresa (por exemplo, dado depois por `POST /v1/seguranca/acessos`): marca o convite como `Aceite`, não mexe no acesso nem no perfil e responde 200 sem tokens, a dizer que já tinha acesso. O perfil não muda, porque isso contornaria a regra «sem escalada» de `PUT /v1/seguranca/acessos/{id}`.
+  - A gravação do `Estado` usa a `Versao` do convite lido: um convite cancelado ou substituído entretanto dá conflito e responde 409.
+
+**Corridas apanhadas por índices únicos.** Em todos os fluxos deste sub-projecto, uma gravação que falhe por um índice único conhecido responde 409, nunca 500. São os casos `IX_Utilizador_EmailNormalizado` (dois registos ou aceitações com o mesmo email), `IX_Acesso_Empresa_Utilizador` (um acesso dado ao mesmo tempo por outra via) e `(Pais, NumeroFiscal)`. A transacção desfaz-se por inteiro e o convite fica como estava.
 
 ### Recuperação da palavra-passe
 
@@ -235,8 +239,8 @@ A especificação do sub-projecto 3 já está actualizada neste pull request.
 
 | Projecto | Tipo | O que prova |
 |---|---|---|
-| `Core.Tests` | Integração, nos dois SGBD | `Convite`: índice, `SET NULL` ao apagar o perfil, um só pendente por empresa e email; perfil com convite pendente não se apaga |
-| `Api.Tests` | Integração, nos dois SGBD, com Mailpit | **Registo:** os dois passos; email com conta (aviso sem token); `(Pais, NumeroFiscal)` repetido (409); token expirado (400); auto-registo desligado (404). **Convites:** criar; substituir o pendente; listar com estados, incluindo «Expirado»; cancelar; reenviar; aceitar; expirado ou cancelado (409); email que entretanto ganhou conta; conta existente recebe o acesso; «sem escalada» (403); perfil apagado (409). **Recuperação:** só envia a emails confirmados; o token serve uma vez; desbloqueia; termina as sessões. **Confirmação de email.** **Avisos de segurança**, incluindo a redefinição pelo administrador da instalação, com o nome do autor. **Configuração:** sem email, 503. **Limitador:** 429 por IP e por email. **Envio:** com um `IEnviadorEmail` que bloqueia, os endpoints respondem na mesma. **Emails:** um nome com HTML chega codificado. **Logs:** sem tokens nem endereços de email |
+| `Core.Tests` | Integração, nos dois SGBD | `Convite`: índice, `SET NULL` ao apagar o perfil, um só pendente por empresa e email, também com dois convites em simultâneo para o mesmo email; perfil com convite pendente não se apaga |
+| `Api.Tests` | Integração, nos dois SGBD, com Mailpit | **Registo:** os dois passos; email com conta (aviso sem token); `(Pais, NumeroFiscal)` repetido (409); token expirado (400); auto-registo desligado (404). **Convites:** criar; substituir o pendente; listar com estados, incluindo «Expirado»; cancelar; reenviar; aceitar; expirado ou cancelado (409); email que entretanto ganhou conta, com e sem acesso à empresa (o perfil não muda); convite substituído durante a aceitação (409); corrida no índice único do email ou do acesso (409, sem 500); conta existente recebe o acesso; «sem escalada» (403); perfil apagado (409). **Recuperação:** só envia a emails confirmados; o token serve uma vez; desbloqueia; termina as sessões. **Confirmação de email.** **Avisos de segurança**, incluindo a redefinição pelo administrador da instalação, com o nome do autor. **Configuração:** sem email, 503. **Limitador:** 429 por IP e por email. **Envio:** com um `IEnviadorEmail` que bloqueia, os endpoints respondem na mesma. **Emails:** um nome com HTML chega codificado. **Logs:** sem tokens nem endereços de email |
 | `Testing.Tests` | Integração | O contentor Mailpit arranca, recebe uma mensagem por SMTP e devolve-a pela API |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `AutoRegisto` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações; `semear` grava o convite pendente; o OpenAPI tem todas as rotas debaixo de `/v1/seguranca` e as etiquetas «Módulo — Recurso» |
 

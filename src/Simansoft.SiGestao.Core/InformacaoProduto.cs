@@ -1,4 +1,4 @@
-namespace Simansoft.SiGestao.Nucleo;
+namespace Simansoft.SiGestao.Core;
 
 /// <summary>Identificação do produto.</summary>
 public static class InformacaoProduto

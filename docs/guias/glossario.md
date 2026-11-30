@@ -40,4 +40,8 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Convite | `Convite` | Pedido para alguém sem conta entrar numa empresa com um perfil; aceita-se pelo link enviado por email e expira em 7 dias |
 | Email confirmado | `EmailConfirmado` | Email cuja posse o utilizador provou ao abrir um link enviado para ele; só esses recebem a recuperação da palavra-passe |
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
+| Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
+| Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
+| Forma de entrar | — | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
+| Sessão recente | — | Sessão iniciada há menos de 10 minutos, exigida para acrescentar ou retirar formas de entrar |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |

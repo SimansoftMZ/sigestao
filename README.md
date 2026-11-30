@@ -4,7 +4,7 @@ Plataforma ERP de código aberto, moderna, desenvolvida pela Simansoft em .NET.
 
 ## Estado
 
-Em fundação; ainda sem funcionalidades.
+Fundação concluída; ainda sem funcionalidades. As fases seguintes estão no [roadmap](ROADMAP.md).
 
 ## Objectivos
 

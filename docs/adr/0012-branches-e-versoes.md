@@ -38,6 +38,6 @@ Antes da versão 1.0 só a última versão publicada tem suporte e não se criam
 
 - Trabalho incompleto entra em pull requests pequenos que não partem o que já existe; não fica à espera numa branch.
 - Os pull requests vindos de forks não têm revisão por IA: o workflow salta quem não tem escrita. A revisão é do dono do código.
-- A protecção da `main` tem de ser estendida no GitHub a `release/**` e às tags `v*`. É definição do repositório e cabe ao responsável do projecto.
+- No GitHub, `release/**` tem as regras da `main`, e só mantenedores criam branches `release/**` e tags `v*`. Uma tag `v*` criada por engano só se remove desactivando primeiro a regra que impede apagá-la.
 - O workflow `publicar` ainda não verifica que a versão pedida corresponde à tag. Essa verificação acrescenta-se antes da primeira publicação.
 - A política de suporte a versões antigas reavalia-se na versão 1.0.

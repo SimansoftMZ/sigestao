@@ -1,6 +1,6 @@
 # ADR 0001 — Licenciamento
 
-- **Estado:** aceite
+- **Estado:** substituído por ADR 0017
 - **Data:** 2026-11-27
 
 ## Contexto

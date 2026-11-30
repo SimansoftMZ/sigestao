@@ -35,6 +35,6 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Acesso | `Acesso` | Ligação de um utilizador a uma empresa, com um perfil |
 | Permissão | `Permissao` | Acção que um perfil autoriza, com código `Area.Accao` declarado por um módulo (por exemplo, `Empresa.Alterar`) |
 | Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões declaradas pelos módulos de uma distro |
-| Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca, por si, não dá acesso aos dados das empresas |
+| Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca não dá acesso directo aos dados das empresas, mas a redefinição permite-lhe chegar a qualquer conta, para recuperação |
 | Carimbo de segurança | `CarimboSeguranca` | Valor que muda quando mudam as credenciais ou o estado de um utilizador e invalida as sessões abertas |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |

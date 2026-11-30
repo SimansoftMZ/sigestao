@@ -1,6 +1,6 @@
 # siGestão — Plataforma (Fase 1): desenho
 
-- **Estado:** rascunho para revisão
+- **Estado:** aprovada pelo responsável em 2026-11-30
 - **Data:** 2026-11-30
 - **Âmbito:** divisão da Fase 1 em sub-projectos e desenho do primeiro, «Dados e distro», no repositório `sigestao`
 

@@ -1,6 +1,6 @@
 # siGestão — Identidade e acessos (Fase 1, sub-projecto 3): desenho
 
-- **Estado:** aprovada pelo responsável em 2026-11-30
+- **Estado:** aprovada pelo responsável em 2026-11-30; rotas revistas no mesmo dia pela especificação do sub-projecto 3b (ADR 0022)
 - **Data:** 2026-11-30
 - **Âmbito:** sub-projecto 3 da Fase 1 ([divisão](2026-11-30-plataforma-design.md)), no repositório `sigestao`
 - **Depende de:** sub-projecto 1, «Dados e distro»
@@ -48,7 +48,7 @@ Dar ao siGestão utilizadores, autenticação e permissões por empresa, e a pri
 | I10 | Redefinição | Permissão `Utilizadores.RedefinirPalavraPasse`, exigida em todas as empresas a que o utilizador tem acesso, e o perfil do utilizador em cada uma tem de caber no autor. Nunca sobre um administrador da instalação. | 0019 |
 | I11 | Revogação | Cada pedido autenticado lê o utilizador: inactivo ou com o carimbo de segurança mudado dá 401 no pedido seguinte. | 0019 |
 | I12 | Projectos | `Simansoft.SiGestao.Api` (servidor, biblioteca), `Simansoft.SiGestao.Api.Contracts` (DTO) e, na Fase 3, `Simansoft.SiGestao.Api.Client` (cliente HTTP). | 0020 |
-| I13 | Versionamento | Rotas debaixo de `/v1`. Uma mudança incompatível cria a `/v2`; a anterior mantém-se pelo menos 12 meses, marcada como obsoleta. | 0020 |
+| I13 | Versionamento | Rotas debaixo de `/v1`, por módulo (`/v1/seguranca/…`, ADR 0022). Uma mudança incompatível cria a `/v2`; a anterior mantém-se pelo menos 12 meses, marcada como obsoleta. | 0020 e 0022 |
 | I14 | Documentação | Todos os endpoints têm resumo, descrição, etiqueta e respostas no OpenAPI, em português; um teste falha se faltar algum. | 0020 |
 | I15 | Divisão | O auto-registo é o sub-projecto 3b; as passkeys e os fornecedores externos são o 3c. | — |
 | I16 | Associação de logins externos (3c) | Um login externo associa-se sozinho ao utilizador com o mesmo email só quando o fornecedor garante o email; nos outros casos, o utilizador associa-o depois de entrar. | 0019 |
@@ -176,17 +176,17 @@ Fecha a pendência do ADR 0015 e da secção 8 da especificação da plataforma.
 
 Os únicos sem autenticação. Não se usa o `MapIdentityApi`, que abriria um `/register` público.
 
-- `POST /v1/autenticacao/entrar` (email e palavra-passe): devolve os tokens. Uma falha responde 401 com a mesma mensagem para palavra-passe errada, utilizador inexistente, inactivo ou sem palavra-passe. Uma conta bloqueada responde com a mensagem de bloqueio só quando a palavra-passe está certa (confirmada com `CheckPasswordAsync`, que não conta como falha); com a palavra-passe errada, responde a mensagem genérica.
-- `POST /v1/autenticacao/renovar` (token de renovação): devolve tokens novos. Recusa (401) um token expirado, um utilizador inactivo ou um carimbo diferente.
+- `POST /v1/seguranca/autenticacao/entrar` (email e palavra-passe): devolve os tokens. Uma falha responde 401 com a mesma mensagem para palavra-passe errada, utilizador inexistente, inactivo ou sem palavra-passe. Uma conta bloqueada responde com a mensagem de bloqueio só quando a palavra-passe está certa (confirmada com `CheckPasswordAsync`, que não conta como falha); com a palavra-passe errada, responde a mensagem genérica.
+- `POST /v1/seguranca/autenticacao/renovar` (token de renovação): devolve tokens novos. Recusa (401) um token expirado, um utilizador inactivo ou um carimbo diferente.
 
 ### Palavra-passe do próprio
 
-- `POST /v1/eu/palavra-passe` (actual e nova): muda a palavra-passe, desliga o `MudarPalavraPasse`, muda o carimbo (o que termina as outras sessões) e devolve tokens novos para a sessão actual.
+- `POST /v1/seguranca/eu/palavra-passe` (actual e nova): muda a palavra-passe, desliga o `MudarPalavraPasse`, muda o carimbo (o que termina as outras sessões) e devolve tokens novos para a sessão actual.
 
 ### Palavra-passe temporária
 
 - O `MudarPalavraPasse` liga-se quando outra pessoa define a palavra-passe: na criação do utilizador pelo administrador da instalação e em qualquer redefinição. O comando `criar-administrador` e o semeador não o ligam.
-- Com ele ligado, o utilizador entra, mas o middleware (secção 7) só deixa passar `GET /v1/eu` e `POST /v1/eu/palavra-passe`; os outros pedidos respondem 403, e a mensagem diz que tem de mudar a palavra-passe.
+- Com ele ligado, o utilizador entra, mas o middleware (secção 7) só deixa passar `GET /v1/seguranca/eu` e `POST /v1/seguranca/eu/palavra-passe`; os outros pedidos respondem 403, e a mensagem diz que tem de mudar a palavra-passe.
 
 ### Segredos
 
@@ -230,32 +230,32 @@ Pedidos sem autenticação ignoram o `X-Empresa`.
 
 ## 8. API `/v1`
 
-Minimal API no `Simansoft.SiGestao.Api`, num grupo de rotas `/v1`, com os DTO do `Api.Contracts`. A distro chama `app.MapSiGestao()`.
+Minimal API no `Simansoft.SiGestao.Api`, num grupo de rotas `/v1`, com os DTO do `Api.Contracts`. A distro chama `app.MapSiGestao()`. As rotas seguem `/v1/{modulo}/{recurso}` (ADR 0022); as da plataforma ficam no módulo `seguranca`. Revistas pela especificação do sub-projecto 3b, antes de haver implementação.
 
 | Rota | Exige | O que faz |
 |---|---|---|
-| `POST /v1/autenticacao/entrar` | — | Secção 6 |
-| `POST /v1/autenticacao/renovar` | — | Secção 6 |
-| `GET /v1/eu` | Autenticação | `Id`, nome, email, marca de administrador da instalação, `MudarPalavraPasse` e as empresas a que tem acesso, com o nome do perfil e se é Administrador |
-| `POST /v1/eu/palavra-passe` | Autenticação | Secção 6 |
-| `GET /v1/instalacao/empresas` | Administrador da instalação | Lista todas as empresas |
-| `POST /v1/instalacao/empresas` | Administrador da instalação | Cria uma empresa (ver abaixo) |
-| `GET /v1/instalacao/utilizadores` | Administrador da instalação | Lista os utilizadores |
-| `POST /v1/instalacao/utilizadores` | Administrador da instalação | Cria um utilizador com nome, email, palavra-passe temporária e, opcionalmente, a marca de administrador da instalação |
-| `PUT /v1/instalacao/utilizadores/{id}` | Administrador da instalação | Altera o nome, o estado activo e a marca, com a `versao` |
-| `PUT /v1/instalacao/utilizadores/{id}/palavra-passe` | Administrador da instalação | Define uma palavra-passe temporária para qualquer utilizador, incluindo o Administrador de uma empresa; é o caminho de recuperação (I6) |
-| `GET /v1/empresa` | Empresa | Dados da empresa actual |
-| `PUT /v1/empresa` | `Empresa.Alterar` | Altera o nome e o fuso, com a `versao` |
-| `GET /v1/permissoes` | Empresa | O catálogo: código e descrição |
-| `GET /v1/perfis` | `Perfis.Gerir` | Perfis com as suas permissões |
-| `POST /v1/perfis` | `Perfis.Gerir` | Cria um perfil com nome e permissões |
-| `PUT /v1/perfis/{id}` | `Perfis.Gerir` | Altera nome e permissões, com a `versao`. O Administrador recusa (409) |
-| `DELETE /v1/perfis/{id}` | `Perfis.Gerir` | Apaga. O Administrador e um perfil em uso recusam (409) |
-| `GET /v1/acessos` | `Acessos.Gerir` | Utilizadores com acesso à empresa, com o perfil |
-| `POST /v1/acessos` | `Acessos.Gerir` | Dá acesso a um utilizador existente, pelo email, com um perfil. Email desconhecido: 404 |
-| `PUT /v1/acessos/{id}` | `Acessos.Gerir` | Muda o perfil, com a `versao`. O último Administrador recusa (409) |
-| `DELETE /v1/acessos/{id}` | `Acessos.Gerir` | Retira o acesso. O último Administrador recusa (409) |
-| `PUT /v1/acessos/{id}/palavra-passe` | `Utilizadores.RedefinirPalavraPasse` | Define uma palavra-passe temporária para o utilizador desse acesso (ver abaixo) |
+| `POST /v1/seguranca/autenticacao/entrar` | — | Secção 6 |
+| `POST /v1/seguranca/autenticacao/renovar` | — | Secção 6 |
+| `GET /v1/seguranca/eu` | Autenticação | `Id`, nome, email, marca de administrador da instalação, `MudarPalavraPasse` e as empresas a que tem acesso, com o nome do perfil e se é Administrador |
+| `POST /v1/seguranca/eu/palavra-passe` | Autenticação | Secção 6 |
+| `GET /v1/seguranca/empresas` | Administrador da instalação | Lista todas as empresas |
+| `POST /v1/seguranca/empresas` | Administrador da instalação | Cria uma empresa (ver abaixo) |
+| `GET /v1/seguranca/utilizadores` | Administrador da instalação | Lista os utilizadores |
+| `POST /v1/seguranca/utilizadores` | Administrador da instalação | Cria um utilizador com nome, email, palavra-passe temporária e, opcionalmente, a marca de administrador da instalação |
+| `PUT /v1/seguranca/utilizadores/{id}` | Administrador da instalação | Altera o nome, o estado activo e a marca, com a `versao` |
+| `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` | Administrador da instalação | Define uma palavra-passe temporária para qualquer utilizador, incluindo o Administrador de uma empresa; é o caminho de recuperação (I6) |
+| `GET /v1/seguranca/empresas/actual` | Empresa | Dados da empresa actual |
+| `PUT /v1/seguranca/empresas/actual` | `Empresa.Alterar` | Altera o nome e o fuso, com a `versao` |
+| `GET /v1/seguranca/permissoes` | Empresa | O catálogo: código e descrição |
+| `GET /v1/seguranca/perfis` | `Perfis.Gerir` | Perfis com as suas permissões |
+| `POST /v1/seguranca/perfis` | `Perfis.Gerir` | Cria um perfil com nome e permissões |
+| `PUT /v1/seguranca/perfis/{id}` | `Perfis.Gerir` | Altera nome e permissões, com a `versao`. O Administrador recusa (409) |
+| `DELETE /v1/seguranca/perfis/{id}` | `Perfis.Gerir` | Apaga. O Administrador e um perfil em uso recusam (409) |
+| `GET /v1/seguranca/acessos` | `Acessos.Gerir` | Utilizadores com acesso à empresa, com o perfil |
+| `POST /v1/seguranca/acessos` | `Acessos.Gerir` | Dá acesso a um utilizador existente, pelo email, com um perfil. Email desconhecido: 404 |
+| `PUT /v1/seguranca/acessos/{id}` | `Acessos.Gerir` | Muda o perfil, com a `versao`. O último Administrador recusa (409) |
+| `DELETE /v1/seguranca/acessos/{id}` | `Acessos.Gerir` | Retira o acesso. O último Administrador recusa (409) |
+| `PUT /v1/seguranca/acessos/{id}/palavra-passe` | `Utilizadores.RedefinirPalavraPasse` | Define uma palavra-passe temporária para o utilizador desse acesso (ver abaixo) |
 
 - Os `PUT` levam a `versao`; um conflito responde 409.
 - Os endpoints de perfis, de acessos e de redefinição seguem a regra «Sem escalada de privilégios» (secção 5): um perfil que não caiba no autor responde 403.
@@ -263,14 +263,14 @@ Minimal API no `Simansoft.SiGestao.Api`, num grupo de rotas `/v1`, com os DTO do
 
 ### Criar uma empresa
 
-`POST /v1/instalacao/empresas` recebe o nome, o país, o número fiscal, o fuso e o `Id` do utilizador que será o primeiro administrador. Numa só transacção:
+`POST /v1/seguranca/empresas` recebe o nome, o país, o número fiscal, o fuso e o `Id` do utilizador que será o primeiro administrador. Numa só transacção:
 
 1. grava a `Empresa` num contexto sem empresa activa;
 2. grava o perfil Administrador e o acesso desse utilizador num contexto com a empresa nova activa, na mesma ligação e transacção (`Database.UseTransaction`), como o semeador (ADR 0015).
 
 ### Redefinir a palavra-passe
 
-`PUT /v1/acessos/{id}/palavra-passe` só redefine se:
+`PUT /v1/seguranca/acessos/{id}/palavra-passe` só redefine se:
 
 - o autor tiver, em todas as empresas a que o utilizador tem acesso, o perfil Administrador ou a permissão `Utilizadores.RedefinirPalavraPasse`;
 - em cada uma dessas empresas, o perfil do utilizador couber no autor (secção 5);
@@ -333,7 +333,7 @@ A verificação lê todos os acessos do utilizador e do autor, ignorando o filtr
 |---|---|---|
 | `Core.Tests` | Unitários | Validação do código de permissão; catálogo recusa códigos repetidos; normalização do email |
 | `Core.Tests` | Integração, nos dois SGBD | Regras de escrita na `Empresa` (nova com empresa activa, alterada noutra empresa, `Pais` ou `NumeroFiscal` alterados, eliminada). Último Administrador da empresa, incluindo duas remoções em simultâneo, em que uma recebe a recusa. Último administrador da instalação. Perfil em uso não se apaga. Índices únicos |
-| `Api.Tests` | Integração, nos dois SGBD, com `TestServer` | Entrar com sucesso e com falha; 5 falhas bloqueiam, e a mensagem de bloqueio só aparece com a palavra-passe certa. Renovar. Carimbo mudado e utilizador inactivo dão 401 no pedido seguinte. Mudar a palavra-passe devolve tokens novos e termina as outras sessões. Palavra-passe temporária só deixa passar as duas rotas. `X-Empresa` inválido (400), em falta (400) e sem acesso (403). Permissões (403 e 200) e perfil Administrador com todas. Sem escalada: quem tem `Perfis.Gerir` não acrescenta a um perfil, nem ao seu, uma permissão que não tem; quem tem `Acessos.Gerir` não dá nem retira o perfil Administrador, nem a si próprio; o «IT» não redefine a palavra-passe de um Administrador, e um Administrador redefine-a. O administrador da instalação redefine a palavra-passe do Administrador de uma empresa (recuperação), e as sessões deste terminam no pedido seguinte. Redefinição: entre empresas sem permissão em todas (403), administrador da instalação (403) e caso válido. Criação de empresa com perfil e acesso. `GET /v1/eu`. Os logs capturados não contêm palavras-passe nem tokens |
+| `Api.Tests` | Integração, nos dois SGBD, com `TestServer` | Entrar com sucesso e com falha; 5 falhas bloqueiam, e a mensagem de bloqueio só aparece com a palavra-passe certa. Renovar. Carimbo mudado e utilizador inactivo dão 401 no pedido seguinte. Mudar a palavra-passe devolve tokens novos e termina as outras sessões. Palavra-passe temporária só deixa passar as duas rotas. `X-Empresa` inválido (400), em falta (400) e sem acesso (403). Permissões (403 e 200) e perfil Administrador com todas. Sem escalada: quem tem `Perfis.Gerir` não acrescenta a um perfil, nem ao seu, uma permissão que não tem; quem tem `Acessos.Gerir` não dá nem retira o perfil Administrador, nem a si próprio; o «IT» não redefine a palavra-passe de um Administrador, e um Administrador redefine-a. O administrador da instalação redefine a palavra-passe do Administrador de uma empresa (recuperação), e as sessões deste terminam no pedido seguinte. Redefinição: entre empresas sem permissão em todas (403), administrador da instalação (403) e caso válido. Criação de empresa com perfil e acesso. `GET /v1/seguranca/eu`. Os logs capturados não contêm palavras-passe nem tokens |
 | `Api.Contracts.Tests` | Unitários | Ida e volta em JSON de cada DTO pelo `SiGestaoJsonContext` |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `Identidade` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações. `criar-administrador` lê da entrada padrão e recusa um segundo administrador. `semear` grava os utilizadores e perfis do cenário, e o administrador de demonstração entra. O OpenAPI tem o esquema bearer, o `X-Empresa` e todas as operações documentadas. As rotas da API estão debaixo de `/v1` |
 
@@ -350,7 +350,7 @@ Esta especificação deixa o espaço; os sub-projectos 3b e 3c especificam-nas.
 
 - O `UtilizadorStore` passa a implementar `IUserPasskeyStore<Utilizador>` (tabela de chaves de acesso) e `IUserLoginStore<Utilizador>` (tabela `LoginExterno`: utilizador, fornecedor e identificador no fornecedor). O Identity do .NET 11 já tem estes interfaces e os métodos de entrada correspondentes (secção 15).
 - Um utilizador pode ter vários fornecedores associados ao mesmo tempo, além da palavra-passe e das passkeys. O par fornecedor e identificador no fornecedor é único.
-- Os fornecedores entram por troca de token: o cliente faz o login no fornecedor e envia o ID token a `POST /v1/autenticacao/externo`. A API valida-o pelos metadados OIDC (Microsoft/Entra, Google, Apple) ou por validação própria (Facebook) e emite os tokens do siGestão pelo ponto único (secção 6).
+- Os fornecedores entram por troca de token: o cliente faz o login no fornecedor e envia o ID token a `POST /v1/seguranca/autenticacao/externo`. A API valida-o pelos metadados OIDC (Microsoft/Entra, Google, Apple) ou por validação própria (Facebook) e emite os tokens do siGestão pelo ponto único (secção 6).
 - **Associação automática (I16):** na primeira entrada com um fornecedor, se o email coincidir com o de um utilizador, o login associa-se sozinho quando o fornecedor garante o email: Google e Apple com `email_verified`, Entra com `xms_edov`. Nos outros casos (Facebook, Entra sem `xms_edov`), o utilizador associa o fornecedor depois de entrar de outra forma. Sem utilizador com esse email, cria-se um se o auto-registo do 3b estiver ligado; caso contrário, a entrada é recusada. Nas entradas seguintes, o utilizador encontra-se pelo par fornecedor e identificador, não pelo email.
 - A palavra-passe opcional (`HashPalavraPasse` nulo) já está no modelo deste sub-projecto.
 
@@ -373,7 +373,7 @@ Esta especificação deixa o espaço; os sub-projectos 3b e 3c especificam-nas.
 3. Existem testes, verdes nos dois SGBD, para cada linha de `Api.Tests` e de `Core.Tests` (integração) da secção 10.
 4. Todas as rotas da API estão debaixo de `/v1`. O `/openapi/v1.json` da Comunidade tem o esquema bearer, o `X-Empresa` nas operações que o exigem, e todas as operações com resumo, descrição, etiqueta e respostas documentadas.
 5. A migração `Identidade` aplica-se em PostgreSQL 19 e em SQL Server 2025; `HasPendingModelChanges()` é falso e o `VerificadorModelo` não encontra violações.
-6. Numa base vazia, `migrar`, `criar-administrador` (palavra-passe pela entrada padrão) e um `POST /v1/autenticacao/entrar` com essas credenciais devolvem tokens; um segundo `criar-administrador` é recusado. Noutra base vazia, `semear --cenario Demonstracao` grava os utilizadores e perfis da secção 10.
+6. Numa base vazia, `migrar`, `criar-administrador` (palavra-passe pela entrada padrão) e um `POST /v1/seguranca/autenticacao/entrar` com essas credenciais devolvem tokens; um segundo `criar-administrador` é recusado. Noutra base vazia, `semear --cenario Demonstracao` grava os utilizadores e perfis da secção 10.
 7. Nenhuma palavra-passe nem token aparece nos logs capturados pelos testes, e nenhum comando aceita a palavra-passe como argumento.
 8. `dotnet format --verify-no-changes` passa.
 9. Os ADR 0019 e 0020 estão aceites; o glossário tem os termos novos; os guias da secção 12 estão actualizados.
@@ -391,7 +391,7 @@ Esta especificação deixa o espaço; os sub-projectos 3b e 3c especificam-nas.
 | O Identity muda os interfaces de store numa versão nova | Os testes do `UtilizadorStore` falham; revê-se em cada actualização do .NET |
 | O gerador de comentários XML do OpenAPI não foi provado em AOT | Os testes confirmam o documento; se der avisos, as descrições ficam só nos metadados dos endpoints |
 | Duas queries por pedido autenticado | Leituras por chave primária e por índice único; mede-se na Fase 2 com tráfego real |
-| `POST /v1/acessos` diz se um email existe | Só para quem tem `Acessos.Gerir`; aceite |
+| `POST /v1/seguranca/acessos` diz se um email existe | Só para quem tem `Acessos.Gerir`; aceite |
 | O utilizador ganha acesso a outra empresa durante uma redefinição | Janela mínima; aceite |
 | Uma distro serve a API sem HTTPS | O guia de distros exige HTTPS em produção |
 | O administrador da instalação pode entrar em qualquer conta, redefinindo-lhe a palavra-passe, e chegar assim aos dados de qualquer empresa | Intencional: é o caminho de recuperação de uma empresa cujo Administrador perdeu a palavra-passe, até haver recuperação por email (3b). A redefinição termina as sessões do dono, que deixa de conseguir entrar e dá por isso. A Auditoria (sub-projecto 4) regista cada redefinição. A marca só se dá a quem já administra a instalação e, por isso, a base de dados |

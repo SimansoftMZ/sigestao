@@ -37,4 +37,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões declaradas pelos módulos de uma distro |
 | Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca não dá acesso directo aos dados das empresas, mas a redefinição permite-lhe chegar a qualquer conta, para recuperação |
 | Carimbo de segurança | `CarimboSeguranca` | Valor que muda quando mudam as credenciais ou o estado de um utilizador e invalida as sessões abertas |
+| Convite | `Convite` | Pedido para alguém sem conta entrar numa empresa com um perfil; aceita-se pelo link enviado por email e expira em 7 dias |
+| Email confirmado | `EmailConfirmado` | Email cuja posse o utilizador provou ao abrir um link enviado para ele; só esses recebem a recuperação da palavra-passe |
+| Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |

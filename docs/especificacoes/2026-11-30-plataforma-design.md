@@ -8,7 +8,7 @@
 
 A Fase 1 dá à base o que todos os módulos de negócio vão usar: dados isolados por empresa, identidade e acessos, numeração de documentos e auditoria, com uma distro de referência testada em todos os SGBD do Nível 1. Esta especificação divide a fase em quatro sub-projectos e desenha o primeiro.
 
-O primeiro sub-projecto, **Dados e distro**, cria o primeiro `DbContext` da base, com os dados isolados por empresa, migrações para PostgreSQL 19 e SQL Server 2025 testadas em cada pull request, e um kit que gera dados fictícios e monta bases de teste.
+O primeiro sub-projecto, **Dados e distro**, cria o primeiro `DbContext` da base, com os dados isolados por empresa, migrações para PostgreSQL 19 e SQL Server 2025 testadas em cada pull request, cenários de dados fictícios partilhados pelos testes automáticos e pelas demonstrações manuais, e um kit que monta bases de teste.
 
 ## 2. Divisão da Fase 1
 
@@ -21,7 +21,7 @@ Cada sub-projecto tem especificação, plano e pull request próprios. A ordem s
 | 3 | **Identidade e acessos** | Utilizadores, autenticação e permissões por empresa; primeira API HTTP com OpenAPI; a empresa actual passa a vir do utilizador autenticado | 1 |
 | 4 | **Auditoria** | Quem fez o quê e quando | 1 e 3 (precisa do utilizador) |
 
-O kit de dados fictícios cresce com cada sub-projecto: utilizadores no 3, séries no 2, e assim por diante.
+Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 3, séries no 2, e assim por diante.
 
 ## 3. Âmbito do sub-projecto 1
 
@@ -29,16 +29,16 @@ O kit de dados fictícios cresce com cada sub-projecto: utilizadores no 3, séri
 
 - Regras de dados comuns no `Core`: `Id` em `Guid` versão 7, `Versao` para detectar alterações em simultâneo, `DateTime` em UTC na escrita e na leitura.
 - Multi-empresa: entidade `Empresa`, filtro global com o nome «Empresa», empresa actual por pedido e escrita protegida contra outras empresas.
-- Distro Comunidade: host ASP.NET Core mínimo, `ComunidadeDbContext` e a migração `Inicial` em cada provedor.
+- Distro Comunidade: host ASP.NET Core mínimo, `ComunidadeDbContext`, a migração `Inicial` em cada provedor e os comandos `migrar` e `semear`.
 - Testes de integração com Testcontainers no job «Compilar e testar», contra PostgreSQL 19 e SQL Server 2025.
-- Kit `Testing`: gerador de dados fictícios com semente fixa, contentores de SGBD reutilizáveis e verificação automática das regras do modelo.
+- Dados fictícios (`SampleData`): gerador com semente fixa, cenários em código e semeador, usados pelos testes automáticos e para montar demonstrações.
+- Kit de testes (`Testing`): contentores de SGBD reutilizáveis e verificação automática das regras do modelo.
 - ADR 0014 a 0017, glossário e `ROADMAP.md`.
 
 ### Fora
 
 - Numeração, identidade e auditoria (sub-projectos 2 a 4).
 - Endpoints HTTP de negócio.
-- Comandos `migrar` e `semear` no host; entram quando houver um ambiente de demonstração.
 - Medição do custo de arranque sem modelo compilado (ADR 0003). O modelo deste sub-projecto tem uma só entidade; mede-se quando houver um módulo de negócio (Fase 2).
 - SQL Server 2022 e versões anteriores; PostgreSQL anterior ao 19 (D9).
 - Nível 2 (MySQL, Oracle).
@@ -61,9 +61,10 @@ O kit de dados fictícios cresce com cada sub-projecto: utilizadores no 3, séri
 | D10 | Integração no CI | Os testes de integração correm dentro do job «Compilar e testar», contra os dois SGBD, com Testcontainers. O nome do check obrigatório não muda e as definições do repositório ficam como estão. | 0016 |
 | D11 | ARM64 local | Em ARM64 o kit troca sozinho o SQL Server pelo Azure SQL Edge. A referência para o SQL Server é o CI. | 0016 |
 | D12 | Isolamento entre empresas | Há uma empresa actual por pedido. Sem empresa activa, nada é visível. A escrita noutra empresa é recusada. A leitura entre empresas só é possível de forma explícita. | 0015 |
-| D13 | Host Comunidade | ASP.NET Core sem endpoints de negócio. Escolhe o SGBD pela configuração e é o projecto de arranque do `dotnet ef`. As migrações aplicam-se com `dotnet ef database update` e nos testes. | — |
-| D14 | Kit de dados fictícios | Um gerador com semente que não depende de bibliotecas externas, contentores de SGBD e uma verificação do modelo. O kit não depende do xUnit. | — |
+| D13 | Host Comunidade | ASP.NET Core sem endpoints de negócio. Escolhe o SGBD pela configuração e é o projecto de arranque do `dotnet ef`. Tem dois comandos: `migrar` (aplica as migrações) e `semear --cenario <Nome>` (aplica um cenário a uma base vazia). | — |
+| D14 | Kit de testes | O `Testing` tem os contentores de SGBD e a verificação do modelo. Não depende do xUnit. | — |
 | D15 | Licenças de dependências | Acrescenta-se a PostgreSQL License à lista das licenças aceites, porque o Npgsql (único provedor EF Core para PostgreSQL) a usa. | 0017 (substitui 0001) |
+| D16 | Dados fictícios | Os dados fictícios vivem num projecto próprio, `SampleData`, que só depende do `Core`. Organizam-se em cenários em código, que juntam registos fixos e volume gerado com semente fixa. Os testes automáticos e as demonstrações manuais usam os mesmos cenários. O executável da distro não leva o Testcontainers. Concretiza o kit do ADR 0010 (gerador com semente fixa e dados moçambicanos, reutilizável pelas distros e por ambientes de demonstração), repartido por `SampleData` e `Testing`. | — |
 
 ## 5. Projectos e pacotes
 
@@ -72,11 +73,13 @@ Nomes segundo o ADR 0013.
 | Projecto | Tipo | Pacote NuGet | Conteúdo |
 |---|---|---|---|
 | `src/Simansoft.SiGestao.Core` (existe) | Biblioteca, `IsAotCompatible=true` | Sim | `SiGestaoDbContext`, `Entidade`, `EntidadeDeEmpresa`, `Empresa`, `EmpresaActual`, `NumeroFiscal`, conversor UTC, `EntidadeDeEmpresa<T>()` e `TextoLivre()` como extensões do EF Core. Passa a depender de `Microsoft.EntityFrameworkCore.Relational`, sem provedor. |
-| `src/Simansoft.SiGestao.Testing` | Biblioteca, `IsAotCompatible=true` | Sim | Gerador de dados fictícios, contentores de SGBD e `VerificadorModelo`. Depende do `Core`, de `Testcontainers.PostgreSql`, de `Testcontainers.MsSql` e dos dois provedores. |
-| `src/Simansoft.SiGestao.Comunidade` | Host ASP.NET Core, JIT, `IsAotCompatible=false` | Não | `ComunidadeDbContext`, escolha do SGBD e fábrica de tempo de desenho. |
+| `src/Simansoft.SiGestao.SampleData` | Biblioteca, `IsAotCompatible=true` | Sim | `GeradorDadosFicticios`, cenários (`Cenarios/`) e `Semeador`. Só depende do `Core`. |
+| `src/Simansoft.SiGestao.Testing` | Biblioteca, `IsAotCompatible=true` | Sim | Contentores de SGBD e `VerificadorModelo`. Depende do `Core`, de `Testcontainers.PostgreSql`, de `Testcontainers.MsSql` e dos dois provedores. |
+| `src/Simansoft.SiGestao.Comunidade` | Host ASP.NET Core, JIT, `IsAotCompatible=false` | Não | `ComunidadeDbContext`, escolha do SGBD, fábrica de tempo de desenho e comandos `migrar` e `semear`. Refere o `SampleData`, não o `Testing`. |
 | `src/Simansoft.SiGestao.Comunidade.Migrations.PostgreSql` | Biblioteca, JIT, `IsAotCompatible=false` | Não | Migrações para PostgreSQL (ADR 0007). |
 | `src/Simansoft.SiGestao.Comunidade.Migrations.SqlServer` | Biblioteca, JIT, `IsAotCompatible=false` | Não | Migrações para SQL Server (ADR 0007). |
 | `tests/Simansoft.SiGestao.Core.Tests` (existe) | Testes | — | Ver secção 10. |
+| `tests/Simansoft.SiGestao.SampleData.Tests` | Testes | — | Ver secção 10. |
 | `tests/Simansoft.SiGestao.Testing.Tests` | Testes | — | Ver secção 10. |
 | `tests/Simansoft.SiGestao.Comunidade.Tests` | Testes | — | Testa a distro como um todo, incluindo os dois projectos de migrações. Os projectos de migrações não têm projecto de testes próprio: é a excepção à regra «um `*.Tests` por projecto de produção». |
 
@@ -188,7 +191,7 @@ Para acrescentar um país, junta-se um caso ao `switch` e os testes corresponden
 
 As mensagens de excepção são em português e não incluem dados de outra empresa.
 
-## 9. Distro Comunidade e kit de dados fictícios
+## 9. Distro Comunidade, dados fictícios e kit de testes
 
 ### Host Comunidade (D13)
 
@@ -200,12 +203,34 @@ dotnet ef migrations add Inicial --startup-project src/Simansoft.SiGestao.Comuni
 dotnet ef migrations add Inicial --startup-project src/Simansoft.SiGestao.Comunidade --project src/Simansoft.SiGestao.Comunidade.Migrations.SqlServer -- SqlServer
 ```
 
-### Kit `Simansoft.SiGestao.Testing` (D14)
+- **Comandos do executável:**
+  - `migrar` aplica as migrações pendentes do SGBD configurado, com `MigrateAsync` (que impede duas migrações em simultâneo).
+  - `semear --cenario <Nome>` aplica um cenário (secção seguinte). Recusa, com mensagem em português, se houver migrações pendentes, se a base já tiver alguma empresa ou se o nome do cenário não existir; neste último caso lista os cenários disponíveis.
+  - Sem argumentos, arranca o host web, que ainda não tem endpoints de negócio.
+  - Em erro, o código de saída é diferente de zero. Os comandos lêem `args` directamente, sem biblioteca de linha de comando.
+- **Montar uma demonstração** (o guia de testes terá o texto final):
 
-- **Gerador:** recebe uma `Semente` (`int`) e usa `System.Random(semente)` com listas embutidas no código. A mesma semente dá os mesmos dados em qualquer máquina. Não usa o Bogus, que assenta em reflexão, não tem dados de Moçambique e seria mais uma dependência. Nesta fase gera empresas:
+```
+docker run -d --name sigestao-demo -e POSTGRES_PASSWORD=<palavra-passe> -p 5432:5432 postgres:19
+$env:Sgbd = "PostgreSql"
+$env:ConnectionStrings__SiGestao = "Host=localhost;Database=demo;Username=postgres;Password=<palavra-passe>"
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demonstracao
+```
+
+### Dados fictícios `Simansoft.SiGestao.SampleData` (D16)
+
+- **Gerador** (`GeradorDadosFicticios`): recebe uma `Semente` (`int`) e usa `System.Random(semente)` com listas embutidas no código. A mesma semente dá os mesmos dados em qualquer máquina. Não usa o Bogus, que assenta em reflexão, não tem dados de Moçambique e seria mais uma dependência. Nesta fase gera empresas:
   - nome moçambicano plausível, a partir de apelidos, lugares e formas jurídicas («Lda», «SA», «& Filhos»);
   - `Pais = "MZ"`;
   - NUIT válido, único dentro do gerador e nunca `000000000`.
+- **Cenários** (`Cenario`, em `Cenarios/`): um cenário é um conjunto de dados fictícios com nome, reproduzível, escrito em código. Junta registos fixos, escritos à mão para serem fáceis de reconhecer numa demonstração, com volume gerado pela semente. Nesta fase há o cenário `Demonstracao`: três empresas fixas e vinte geradas com a semente 42.
+- **Semeador** (`Semeador`): aplica um cenário a qualquer contexto derivado de `SiGestaoDbContext`, numa só transacção. Recusa se a base já tiver alguma empresa. Define a empresa activa antes de gravar os dados de cada empresa (ADR 0015).
+- Os testes de integração usam os mesmos cenários, por isso uma demonstração e um teste vêem os mesmos dados.
+- Cada sub-projecto acrescenta ao cenário `Demonstracao` os dados das suas entidades: séries no 2, utilizadores no 3. As distros compõem cenários próprios a partir dos da base, como compõem o `DbContext`.
+
+### Kit de testes `Simansoft.SiGestao.Testing` (D14)
+
 - **Contentores:** um tipo por SGBD (`postgres:19` e `mcr.microsoft.com/mssql/server:2025-latest`). Cada um arranca o contentor, cria bases novas e configura as `DbContextOptions` do provedor. Em ARM64, o de SQL Server usa o Azure SQL Edge (`mcr.microsoft.com/azure-sql-edge`) sem configuração (D11). O arranque e a paragem são assíncronos (`IAsyncDisposable`), para servirem qualquer framework de testes.
 - **`VerificadorModelo.Verificar(IModel)`:** devolve a lista das violações destas regras:
   - identificadores (tabelas, colunas, chaves, índices, chaves estrangeiras) com mais de 30 caracteres;
@@ -224,8 +249,9 @@ dotnet ef migrations add Inicial --startup-project src/Simansoft.SiGestao.Comuni
 |---|---|---|
 | `Core.Tests` | Unitários | `NumeroFiscal.EValido` por país; validação da `Empresa` na criação e na alteração; `Id` em Guid versão 7; o conversor UTC recusa `Local` e `Unspecified` |
 | `Core.Tests` | Integração, nos dois SGBD | Filtro: duas empresas, cada uma vê só os seus dados; sem empresa activa nada é visível; `IgnoreQueryFilters(["Empresa"])` lê tudo. Escrita: os três casos recusados e a atribuição automática. `Versao`: começa em 1 e sobe em cada alteração gravada; conflito dá `DbUpdateConcurrencyException`. `DateTime` lido com `Kind` UTC. Índice único `(Pais, NumeroFiscal)`. Usa um `DbContext` de teste derivado do `SiGestaoDbContext`, com uma entidade de teste que tem `DateTime`, e cria a base com `EnsureCreatedAsync` |
-| `Testing.Tests` | Unitários | A semente 42 dá sempre os mesmos valores (fixados no teste); sementes diferentes dão dados diferentes; NUIT válidos e únicos; para cada regra do `VerificadorModelo`, um modelo que a viola é detectado |
-| `Comunidade.Tests` | Integração, nos dois SGBD | A migração `Inicial` aplica-se com `MigrateAsync` numa base vazia; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações no `ComunidadeDbContext`; empresas geradas pelo kit gravam-se e lêem-se |
+| `SampleData.Tests` | Unitários | A semente 42 dá sempre os mesmos valores (fixados no teste); sementes diferentes dão dados diferentes; NUIT válidos e únicos; o cenário `Demonstracao` tem as três empresas fixas e vinte geradas, iguais em cada execução |
+| `Testing.Tests` | Unitários | Para cada regra do `VerificadorModelo`, um modelo que a viola é detectado |
+| `Comunidade.Tests` | Integração, nos dois SGBD | `migrar` aplica a migração `Inicial` numa base vazia; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações no `ComunidadeDbContext`; `semear --cenario Demonstracao` grava o cenário e as empresas lêem-se; `semear` recusa uma base com empresas, uma base com migrações pendentes e um cenário que não existe |
 
 Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 
@@ -244,7 +270,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 **Na implementação** (etapa do `documentador`):
 - `docs/arquitectura/visao-geral.md`: composição do modelo;
 - `docs/guias/convencoes.md`: tabelas no singular, `Set<T>()`, `.TextoLivre()`;
-- `docs/guias/testes.md`: testes de integração, versões de SGBD, ARM64;
+- `docs/guias/testes.md`: testes de integração, versões de SGBD, ARM64, cenários e como montar uma demonstração;
 - `docs/guias/criar-uma-distro.md`: os comandos `dotnet ef` reais;
 - evidência do CI no ADR 0016;
 - o comentário de `InformacaoProduto.Licenca`, que cita o ADR 0001, passa a citar o ADR 0017.
@@ -252,7 +278,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 ## 12. Critérios de aceitação
 
 1. `dotnet build` passa com avisos como erros, e não há nenhuma supressão de avisos `IL2xxx` ou `IL3xxx` (`UnconditionalSuppressMessage`, `NoWarn` ou `#pragma` com IL).
-2. `Core` e `Testing` têm `IsAotCompatible=true`; os três projectos da distro têm `IsAotCompatible=false` e `IsPackable=false`.
+2. `Core`, `SampleData` e `Testing` têm `IsAotCompatible=true`; os três projectos da distro têm `IsAotCompatible=false` e `IsPackable=false`; o host Comunidade não refere o `Testing` nem o Testcontainers.
 3. `dotnet test --no-build --coverlet` passa num ambiente x64 com Docker (por exemplo, o Codespaces) e no CI. No CI, o log do job «Compilar e testar» mostra os contentores `postgres:19` e `mssql/server:2025-latest` e os testes de integração executados contra ambos.
 4. A migração `Inicial` da Comunidade aplica-se numa base vazia em PostgreSQL 19 e em SQL Server 2025, e `HasPendingModelChanges()` é falso nos dois.
 5. Existem testes, verdes nos dois SGBD, que provam:
@@ -264,12 +290,13 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
    - o `DateTime` lido tem `Kind` UTC;
    - o `(Pais, NumeroFiscal)` duplicado é recusado.
 6. Existem testes que provam que `NumeroFiscal.EValido` aceita 9 algarismos e recusa `000000000`, letras e outros tamanhos para `MZ`, e aceita até 20 caracteres não vazios para outro país; e que um `DateTime` que não seja UTC é recusado na escrita.
-7. O gerador com a semente 42 produz os valores fixados no teste, e os NUIT gerados são válidos e únicos.
-8. Cada regra do `VerificadorModelo` tem um teste que falha quando a regra é violada, e o modelo da Comunidade não tem violações.
-9. `dotnet format --verify-no-changes` passa.
-10. Em Windows ARM64, `dotnet test` corre os testes de integração (PostgreSQL 19 e Azure SQL Edge) sem configuração.
-11. Os ADR 0014 a 0017 estão aceites; o ADR 0001 está marcado como substituído; o glossário tem os termos novos; os guias da secção 11 estão actualizados.
-12. Nenhuma definição do repositório no GitHub foi alterada e nenhum pacote foi publicado.
+7. O gerador com a semente 42 produz os valores fixados no teste, os NUIT gerados são válidos e únicos, e o cenário `Demonstracao` é igual em cada execução.
+8. Num PostgreSQL 19 e num SQL Server 2025 vazios, `migrar` seguido de `semear --cenario Demonstracao` deixa a base com as 23 empresas do cenário; um segundo `semear` é recusado e não altera a base.
+9. Cada regra do `VerificadorModelo` tem um teste que falha quando a regra é violada, e o modelo da Comunidade não tem violações.
+10. `dotnet format --verify-no-changes` passa.
+11. Em Windows ARM64, `dotnet test` corre os testes de integração (PostgreSQL 19 e Azure SQL Edge) sem configuração.
+12. Os ADR 0014 a 0017 estão aceites; o ADR 0001 está marcado como substituído; o glossário tem os termos novos; os guias da secção 11 estão actualizados.
+13. Nenhuma definição do repositório no GitHub foi alterada e nenhum pacote foi publicado.
 
 ## 13. Riscos
 
@@ -282,6 +309,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 | O Testcontainers ou os provedores têm API anotada como incompatível com AOT, o que dá avisos no `Testing` | O requisito passa com anotações, como no `SiGestaoDbContext`; nunca se suprime |
 | O SQL Server 2025 pesa ~2 GB de memória e alonga o job | O runner `ubuntu-latest` tem 16 GB. O tempo do job regista-se no ADR 0016; se passar dos 10 minutos, reavalia-se a matriz (D10) |
 | Quem usar `ExecuteUpdate` esquece-se de incrementar a `Versao` | Regra escrita no ADR 0014 e nas convenções; o `guardiao-dados` verifica-a |
+| O `semear` corre por engano contra uma base real | Recusa se a base tiver alguma empresa; o guia diz que é só para demonstrações e testes |
 | O algoritmo do `System.Random(semente)` muda numa versão futura do .NET e altera os dados gerados | O teste com valores fixos para a semente 42 detecta-o; actualizam-se os valores na mesma alteração |
 
 ## 14. Evidência

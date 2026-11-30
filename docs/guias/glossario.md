@@ -11,7 +11,12 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Fornecedor | `Fornecedor` | Quem vende à empresa |
 | Artigo | `Artigo` | Bem ou serviço transaccionado |
 | Armazém | `Armazem` | Local físico de stock |
-| Série | `Serie` | Sequência de numeração de um tipo de documento |
+| Série | `Serie` | Sequência de numeração de um tipo de documento numa empresa, identificada por um código; a contagem recomeça em cada ano |
+| Tipo de documento | `TipoDocumento` | Código de 1 a 5 letras que identifica a espécie de documento (por exemplo, `FT` para factura); os fiscais seguem os códigos do SAF-T |
+| Contador da série | `ContadorSerie` | Último número e última data de uma série num ano |
+| Numerador | `Numerador` | Serviço que atribui a um documento o número seguinte da sua série |
+| Número do documento | `NumeroDocumento` | Identificação completa de um documento numerado: tipo, código da série, ano e número (por exemplo, `FT A2026/15`) |
+| Fuso | `Fuso` | Fuso horário de uma empresa, pelo identificador IANA (por exemplo, `Africa/Maputo`); decide o dia local |
 | NUIT | `Nuit` | Número Único de Identificação Tributária: o número fiscal em Moçambique, com 9 algarismos |
 | Número fiscal | `NumeroFiscal` | Identificador tributário de uma entidade no seu país; em Moçambique é o NUIT |
 | País | `Pais` | País de uma entidade, pelo código ISO 3166-1 alfa-2 (por exemplo, `MZ`) |

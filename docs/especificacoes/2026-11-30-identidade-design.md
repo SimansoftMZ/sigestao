@@ -1,6 +1,6 @@
 # siGestão — Identidade e acessos (Fase 1, sub-projecto 3): desenho
 
-- **Estado:** em revisão pelo responsável
+- **Estado:** aprovada pelo responsável em 2026-11-30
 - **Data:** 2026-11-30
 - **Âmbito:** sub-projecto 3 da Fase 1 ([divisão](2026-11-30-plataforma-design.md)), no repositório `sigestao`
 - **Depende de:** sub-projecto 1, «Dados e distro»

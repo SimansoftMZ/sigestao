@@ -7,7 +7,7 @@ Cada fase tem especificação e plano próprios.
    1. Dados e distro: multi-empresa, distro Comunidade, matriz de SGBD no CI, kit de dados fictícios.
    2. Numeração de documentos ([especificação](docs/especificacoes/2026-11-30-numeracao-design.md)).
    3. Identidade e acessos ([especificação](docs/especificacoes/2026-11-30-identidade-design.md)), seguida de dois sub-projectos com especificação própria:
-      - 3b. Auto-registo: registo público por configuração, convites, recuperação da palavra-passe por email e limites por IP.
+      - 3b. Auto-registo: registo público por configuração, convites, recuperação da palavra-passe por email e limites por IP ([especificação](docs/especificacoes/2026-11-30-auto-registo-design.md)).
       - 3c. Passkeys e fornecedores externos (Microsoft/Entra, Google, Apple, Facebook).
    4. Auditoria.
 2. **Primeiro módulo vertical:** vendas e facturação mínimas, para validar a arquitectura de ponta a ponta.

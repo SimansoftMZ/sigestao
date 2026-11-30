@@ -42,7 +42,7 @@ Deixar entrar no siGestão sem palavra-passe: com uma chave de acesso (passkey) 
 | P5 | Facebook | Login clássico validado no Facebook (`debug_token`, emitido há menos de 10 minutos, `/me` com `appsecret_proof`); Limited Login (iOS) por OIDC com nonce. Nunca associa automaticamente nem cria conta. | 0023 |
 | P6 | Associação automática | Só quando o fornecedor garante o email e a conta com esse email tem o email confirmado. O fornecedor garante o email: Google com `email_verified` e um endereço `@gmail.com`, ou com a afirmação `hd` (Workspace) igual ao domínio do email; Apple com `email_verified`; Microsoft com `xms_edov`. | 0019 e 0023 |
 | P7 | Registo | Sem conta e com o auto-registo ligado, entrar com um fornecedor que garante o email devolve um token de registo, que o `registo/concluir` do 3b aceita sem palavra-passe. | 0023 |
-| P8 | Associação manual | Autenticada e com sessão recente; único caminho para o Facebook e para a Microsoft sem `xms_edov`. | 0023 |
+| P8 | Associação manual | Autenticada e com sessão recente; único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`. | 0023 |
 | P9 | Sessão recente | Acrescentar ou retirar formas de entrar exige ter entrado há menos de 10 minutos; renovar a sessão não conta como entrar. | 0023 |
 | P10 | Configuração | Cada forma de entrar só fica activa se estiver configurada; o cliente pergunta quais estão activas. | 0023 |
 
@@ -158,7 +158,7 @@ Tabela `LoginExterno`.
 
 ### Associar manualmente
 
-- `POST /v1/seguranca/eu/logins-externos` (autenticado, com sessão recente) recebe o fornecedor, o token e o nonce, valida como acima e associa o login ao utilizador actual. É o único caminho para o Facebook e para a Microsoft sem `xms_edov`. Par já associado a outro utilizador: 409. Envia o aviso «forma de entrar associada».
+- `POST /v1/seguranca/eu/logins-externos` (autenticado, com sessão recente) recebe o fornecedor, o token e o nonce, valida como acima e associa o login ao utilizador actual. É o único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`. Par já associado a outro utilizador: 409. Envia o aviso «forma de entrar associada».
 - `GET /v1/seguranca/eu/logins-externos`: fornecedor, email, associação e última utilização.
 - `DELETE /v1/seguranca/eu/logins-externos/{id}`: exige sessão recente; a última forma de entrar dá 409; envia o aviso «forma de entrar removida».
 

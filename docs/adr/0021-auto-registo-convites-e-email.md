@@ -15,7 +15,7 @@ O ADR `0019-identidade-e-acessos.md` deixou para o sub-projecto 3b o registo pú
 - **Email confirmado.** O `Utilizador` tem `EmailConfirmado`. Quem se regista ou aceita um convite fica com ele confirmado; quem é criado pelo administrador da instalação confirma-o com um link. A recuperação da palavra-passe só envia o link a emails confirmados.
 - **Sem enumeração.** Os pedidos que recebem um email (registo e recuperação) respondem sempre 202, quer o email exista quer não. Os emails vão para uma fila em memória com um serviço em segundo plano, por isso a resposta não espera pelo envio e o tempo não revela nada.
 - **Envio.** Interface `IEnviadorEmail`, que as distros podem substituir. A implementação por omissão envia por SMTP com MailKit. Os modelos são escritos em C#, com texto e HTML, e os valores vindos de utilizadores são codificados para HTML.
-- **Abusos.** Limitador do ASP.NET Core: 10 pedidos por minuto por IP nos endpoints anónimos e 3 emails por hora por endereço de destino, em memória. O IP só vem do `X-Forwarded-For` de proxies configurados. Sem CAPTCHA; fica um ponto de extensão.
+- **Abusos.** Limitador do ASP.NET Core, em memória: 60 pedidos por minuto por IP em `entrar` e `renovar` (postos atrás do mesmo IP entram à mesma hora; o bloqueio por conta trava as tentativas), 10 por minuto por IP nos outros endpoints anónimos e 3 emails por hora por endereço de destino. O IP só vem do `X-Forwarded-For` de proxies configurados. Sem CAPTCHA; fica um ponto de extensão.
 - **Avisos de segurança.** Email para endereços confirmados quando a palavra-passe muda ou é redefinida, com quem a redefiniu, e quando se recebe acesso a uma empresa.
 - Tokens, palavras-passe e endereços de email nunca se escrevem em logs.
 

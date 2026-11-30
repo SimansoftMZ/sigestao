@@ -280,6 +280,7 @@ A especificação do sub-projecto 3 já está actualizada neste pull request.
 | Alguém com um email real regista o NUIT de outra empresa | O registo exige um email controlado, e o 409 seguinte avisa o verdadeiro dono; a resolução fica com o administrador da instalação, fora do sistema |
 | O Microsoft 365 e o Gmail estão a abandonar a autenticação básica no SMTP | O MailKit suporta OAuth2; configura-se quando um cliente o exigir, ou usa-se um serviço SMTP de envio |
 | Os links apontam para `Email:UrlCliente`, que só existe com o cliente da Fase 3 | Até lá, os testes e as demonstrações usam a API e o Mailpit |
+| Pulverização de palavras-passe: a mesma palavra-passe experimentada em muitas contas, uma tentativa por conta. O bloqueio por conta não a trava, e os 60 pedidos por minuto da política `autenticacao` permitem cerca de 86 000 tentativas por dia a partir de um IP | Palavras-passe de pelo menos 12 caracteres (sub-projecto 3). Se o ataque aparecer, acrescenta-se um limite só das falhas de `entrar` por IP, que não trava os postos legítimos atrás do mesmo IP porque estes raramente falham, ou um CAPTCHA pelo ponto de extensão. Um limite por email não serve, porque cada conta só recebe uma tentativa |
 | Os emails podem ir parar ao spam | O guia de distros pede SPF, DKIM e DMARC no domínio do remetente |
 | Rotas mudadas no sub-projecto 3 depois de aprovado | Ainda não há implementação nem clientes; a especificação do 3 está actualizada neste pull request |
 

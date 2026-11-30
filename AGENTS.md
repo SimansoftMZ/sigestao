@@ -14,7 +14,7 @@ Toda a documentação, comentários, mensagens de commit e de erro são em **por
 - **Nomes.** Conceitos de negócio em português sem acentos nos identificadores; sufixos técnicos do framework em inglês. Projectos e pacotes de estrutura têm o nome universal do .NET (`Core`, `Contracts`, `Tests`); módulos de negócio, o nome do conceito em português. O termo de cada conceito está em `docs/guias/glossario.md`.
 - **Dependências.** Só com licença permissiva (MIT, Apache-2.0, BSD). As versões ficam em `Directory.Packages.props`.
 - **Segredos.** Nunca em código, configuração versionada ou logs.
-- **Branches:** `<tipo>/<tema>`. **Commits:** `tipo(âmbito): descrição`, em português.
+- **Branches:** `<tipo>/<tema>`, com os tipos de `CONTRIBUTING.md`. Uma branch que a ferramenta crie com outro nome (por exemplo `claude/…`) renomeia-se antes do primeiro push. **Commits:** `tipo(âmbito): descrição`, em português.
 - **Decisões de arquitectura** registam-se em `docs/adr/`. Não contrariar um ADR sem o substituir por outro.
 
 ## Fluxo de trabalho com agentes

@@ -1,6 +1,6 @@
 # siGestão — Auto-registo (Fase 1, sub-projecto 3b): desenho
 
-- **Estado:** em revisão pelo responsável
+- **Estado:** aprovada pelo responsável em 2026-11-30
 - **Data:** 2026-11-30
 - **Âmbito:** sub-projecto 3b da Fase 1, previsto na secção 11 da [especificação da identidade e acessos](2026-11-30-identidade-design.md), no repositório `sigestao`
 - **Depende de:** sub-projecto 3, «Identidade e acessos»

@@ -1,4 +1,4 @@
-namespace Simansoft.SiGestao.Nucleo.Tests;
+namespace Simansoft.SiGestao.Core.Tests;
 
 public class InformacaoProdutoTests
 {

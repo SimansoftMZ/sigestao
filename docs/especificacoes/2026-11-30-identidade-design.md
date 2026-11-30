@@ -39,13 +39,13 @@ Dar ao siGestão utilizadores, autenticação e permissões por empresa, e a pri
 | I1 | Autenticação | ASP.NET Core Identity com um store próprio sobre a entidade `Utilizador`. Não se herda o `IdentityDbContext` nem se usam as tabelas `AspNet*` ou o pacote `Microsoft.AspNetCore.Identity.EntityFrameworkCore`. | 0019 |
 | I2 | Utilizador | Global: não pertence a nenhuma empresa. Um `Acesso` liga um utilizador a uma empresa com um perfil; há no máximo um acesso por utilizador e empresa. | 0019 |
 | I3 | Empresa do pedido | O cliente indica-a no cabeçalho `X-Empresa`. O servidor verifica o acesso em cada pedido e define a `EmpresaActual` uma vez. | 0019 |
-| I4 | Permissões | Cada módulo declara as suas em código e regista-as num `CatalogoPermissoes`. Cada empresa tem perfis editáveis; o perfil Administrador nasce com a empresa, tem todas as permissões e não se altera. | 0019 |
+| I4 | Permissões | Cada módulo declara as suas em código e regista-as num `CatalogoPermissoes`. Cada empresa tem perfis editáveis; o perfil Administrador nasce com a empresa, tem todas as permissões e não se altera. Ninguém concede o que não tem: perfis, acessos e redefinições só tocam em perfis cujas permissões o autor tem. | 0019 |
 | I5 | Termos | Utilizador, Perfil, Acesso e Permissão, que substituem «Conta» e «Grupo de contas» do V1. | — |
 | I6 | Administrador da instalação | Marca no utilizador. Cria empresas e utilizadores e redefine qualquer palavra-passe. Não dá acesso aos dados de nenhuma empresa. O primeiro cria-se com o comando `criar-administrador`. | 0019 |
 | I7 | Escrita na `Empresa` | Uma empresa nova grava-se sem empresa activa; uma alterada só com ela própria activa, e só mudam o `Nome` e o `Fuso`; nenhuma se apaga. | 0019 |
 | I8 | Tokens | Tokens bearer do ASP.NET Core, opacos e protegidos pela Data Protection: acesso de 1 hora, renovação de 14 dias. O host decide onde guarda as chaves. | 0019 |
 | I9 | Palavra-passe | Pelo menos 12 caracteres, sem regras de composição. 5 falhas seguidas bloqueiam a conta 15 minutos. É opcional (preparação para o 3c). Quando outra pessoa a define, é temporária. | 0019 |
-| I10 | Redefinição | Permissão `Utilizadores.RedefinirPalavraPasse`, exigida em todas as empresas a que o utilizador tem acesso. Nunca sobre um administrador da instalação. | 0019 |
+| I10 | Redefinição | Permissão `Utilizadores.RedefinirPalavraPasse`, exigida em todas as empresas a que o utilizador tem acesso, e o perfil do utilizador em cada uma tem de caber no autor. Nunca sobre um administrador da instalação. | 0019 |
 | I11 | Revogação | Cada pedido autenticado lê o utilizador: inactivo ou com o carimbo de segurança mudado dá 401 no pedido seguinte. | 0019 |
 | I12 | Projectos | `Simansoft.SiGestao.Api` (servidor, biblioteca), `Simansoft.SiGestao.Api.Contracts` (DTO) e, na Fase 3, `Simansoft.SiGestao.Api.Client` (cliente HTTP). | 0020 |
 | I13 | Versionamento | Rotas debaixo de `/v1`. Uma mudança incompatível cria a `/v2`; a anterior mantém-se pelo menos 12 meses, marcada como obsoleta. | 0020 |
@@ -127,6 +127,16 @@ Os nomes dados à mão cabem nos 30 caracteres do ADR 0004; os nomes por omissã
 | `Perfis.Gerir` | Criar, alterar e apagar perfis |
 | `Acessos.Gerir` | Dar, alterar e retirar acessos |
 | `Utilizadores.RedefinirPalavraPasse` | Redefinir a palavra-passe de um utilizador (secção 8) |
+
+### Sem escalada de privilégios
+
+Ninguém concede o que não tem. Um perfil **cabe** no autor quando todas as permissões desse perfil são permissões que o autor tem na mesma empresa. O perfil Administrador tem todas as permissões, por isso só cabe num Administrador, e um Administrador tem lugar para qualquer perfil.
+
+- **Perfis** (`Perfis.Gerir`): criar, alterar ou apagar um perfil exige que ele caiba no autor, antes e depois da alteração. Quem gere perfis não acrescenta, ao seu nem a outro, uma permissão que não tem.
+- **Acessos** (`Acessos.Gerir`): dar, mudar ou retirar um acesso exige que caibam no autor o perfil que o acesso tinha e o que passa a ter. Por isso, só um Administrador dá, muda ou retira o perfil Administrador, também ao próprio acesso.
+- **Redefinição** (`Utilizadores.RedefinirPalavraPasse`): exige que, em cada empresa a que o utilizador tem acesso, o perfil dele caiba no autor (secção 8). Por isso, só um Administrador redefine a palavra-passe de um Administrador.
+
+O que não cumpre responde 403. Assim, `Perfis.Gerir`, `Acessos.Gerir` e `Utilizadores.RedefinirPalavraPasse` não equivalem a Administrador: o perfil «IT» do cenário (secção 10) gere os acessos e as palavras-passe de quem tem perfis que lhe cabem, e não toca nos Administradores.
 
 ### Último administrador
 
@@ -248,6 +258,7 @@ Minimal API no `Simansoft.SiGestao.Api`, num grupo de rotas `/v1`, com os DTO do
 | `PUT /v1/acessos/{id}/palavra-passe` | `Utilizadores.RedefinirPalavraPasse` | Define uma palavra-passe temporária para o utilizador desse acesso (ver abaixo) |
 
 - Os `PUT` levam a `versao`; um conflito responde 409.
+- Os endpoints de perfis, de acessos e de redefinição seguem a regra «Sem escalada de privilégios» (secção 5): um perfil que não caiba no autor responde 403.
 - Só o administrador da instalação cria utilizadores. Um administrador de empresa dá acesso a utilizadores que já existem.
 
 ### Criar uma empresa
@@ -261,10 +272,11 @@ Minimal API no `Simansoft.SiGestao.Api`, num grupo de rotas `/v1`, com os DTO do
 
 `PUT /v1/acessos/{id}/palavra-passe` só redefine se:
 
-- o autor tiver, em todas as empresas a que o utilizador tem acesso, o perfil Administrador ou a permissão `Utilizadores.RedefinirPalavraPasse`. A verificação lê todos os acessos do utilizador e do autor, ignorando o filtro «Empresa» com `AsNoTracking`;
+- o autor tiver, em todas as empresas a que o utilizador tem acesso, o perfil Administrador ou a permissão `Utilizadores.RedefinirPalavraPasse`;
+- em cada uma dessas empresas, o perfil do utilizador couber no autor (secção 5);
 - o utilizador não for administrador da instalação.
 
-Caso contrário, responde 403. Um administrador da empresa A não pode, assim, tomar a conta de quem também trabalha na empresa B. A palavra-passe fica temporária e o carimbo muda, por isso as sessões do utilizador terminam no pedido seguinte.
+A verificação lê todos os acessos do utilizador e do autor, ignorando o filtro «Empresa» com `AsNoTracking`. Caso contrário, responde 403. Um administrador da empresa A não pode, assim, tomar a conta de quem também trabalha na empresa B, e quem não é Administrador não toma a conta de um Administrador. A palavra-passe fica temporária e o carimbo muda, por isso as sessões do utilizador terminam no pedido seguinte.
 
 ## 9. OpenAPI, versionamento, documentação e comando
 
@@ -321,7 +333,7 @@ Caso contrário, responde 403. Um administrador da empresa A não pode, assim, t
 |---|---|---|
 | `Core.Tests` | Unitários | Validação do código de permissão; catálogo recusa códigos repetidos; normalização do email |
 | `Core.Tests` | Integração, nos dois SGBD | Regras de escrita na `Empresa` (nova com empresa activa, alterada noutra empresa, `Pais` ou `NumeroFiscal` alterados, eliminada). Último Administrador da empresa, incluindo duas remoções em simultâneo, em que uma recebe a recusa. Último administrador da instalação. Perfil em uso não se apaga. Índices únicos |
-| `Api.Tests` | Integração, nos dois SGBD, com `TestServer` | Entrar com sucesso e com falha; 5 falhas bloqueiam, e a mensagem de bloqueio só aparece com a palavra-passe certa. Renovar. Carimbo mudado e utilizador inactivo dão 401 no pedido seguinte. Mudar a palavra-passe devolve tokens novos e termina as outras sessões. Palavra-passe temporária só deixa passar as duas rotas. `X-Empresa` inválido (400), em falta (400) e sem acesso (403). Permissões (403 e 200) e perfil Administrador com todas. Redefinição: entre empresas sem permissão em todas (403), administrador da instalação (403) e caso válido. Criação de empresa com perfil e acesso. `GET /v1/eu`. Os logs capturados não contêm palavras-passe nem tokens |
+| `Api.Tests` | Integração, nos dois SGBD, com `TestServer` | Entrar com sucesso e com falha; 5 falhas bloqueiam, e a mensagem de bloqueio só aparece com a palavra-passe certa. Renovar. Carimbo mudado e utilizador inactivo dão 401 no pedido seguinte. Mudar a palavra-passe devolve tokens novos e termina as outras sessões. Palavra-passe temporária só deixa passar as duas rotas. `X-Empresa` inválido (400), em falta (400) e sem acesso (403). Permissões (403 e 200) e perfil Administrador com todas. Sem escalada: quem tem `Perfis.Gerir` não acrescenta a um perfil, nem ao seu, uma permissão que não tem; quem tem `Acessos.Gerir` não dá nem retira o perfil Administrador, nem a si próprio; o «IT» não redefine a palavra-passe de um Administrador, e um Administrador redefine-a. Redefinição: entre empresas sem permissão em todas (403), administrador da instalação (403) e caso válido. Criação de empresa com perfil e acesso. `GET /v1/eu`. Os logs capturados não contêm palavras-passe nem tokens |
 | `Api.Contracts.Tests` | Unitários | Ida e volta em JSON de cada DTO pelo `SiGestaoJsonContext` |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `Identidade` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações. `criar-administrador` lê da entrada padrão e recusa um segundo administrador. `semear` grava os utilizadores e perfis do cenário, e o administrador de demonstração entra. O OpenAPI tem o esquema bearer, o `X-Empresa` e todas as operações documentadas. As rotas da API estão debaixo de `/v1` |
 

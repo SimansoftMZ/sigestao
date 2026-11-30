@@ -37,7 +37,7 @@ O ADR `0008-regras-de-dados.md` decidiu o multi-empresa por filtro global, porqu
 - Tarefas em segundo plano e o semeador de dados fictícios criam um âmbito, e um contexto, por empresa.
 - O interceptor depende da forma da árvore de expressão do EF; os testes das recusas detectam uma mudança numa versão nova.
 - O isolamento prova-se com testes de integração nos dois SGBD do Nível 1.
-- Quem pode ver que empresas decide-se na especificação da identidade e acessos.
+- Quem pode ver, alterar e apagar uma `Empresa` decide-se na especificação da identidade e acessos. Até lá, a `Empresa` não tem protecção de escrita por empresa activa.
 
 ## Evidência
 

@@ -28,7 +28,7 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 ### Dentro
 
 - Regras de dados comuns no `Core`: `Id` em `Guid` versão 7, `Versao` para detectar alterações em simultâneo, `DateTime` em UTC na escrita e na leitura.
-- Multi-empresa: entidade `Empresa`, filtro global com o nome «Empresa», empresa actual por pedido e escrita protegida contra outras empresas.
+- Multi-empresa: entidade `Empresa`, filtro global com o nome «Empresa», empresa actual por pedido e escrita das entidades de empresa protegida contra outras empresas.
 - Distro Comunidade: host ASP.NET Core mínimo, `ComunidadeDbContext`, a migração `Inicial` em cada provedor e os comandos `migrar` e `semear`.
 - Testes de integração com Testcontainers no job «Compilar e testar», contra PostgreSQL 19 e SQL Server 2025.
 - Dados fictícios (`SampleData`): gerador com semente fixa, cenários em código e semeador, usados pelos testes automáticos e para montar demonstrações.
@@ -192,7 +192,7 @@ Para acrescentar um país, junta-se um caso ao `switch` e os testes corresponden
   - um `ExecuteUpdate` que atribua `EmpresaId`;
   - um `ExecuteUpdate` ou `ExecuteDelete` sobre uma `EntidadeDeEmpresa` com `IgnoreQueryFilters`.
 - **Entre empresas:** a leitura de dados de várias empresas só é possível com `IgnoreQueryFilters(["Empresa"])`, explícito na query. Para escrever noutra empresa, usa-se um âmbito novo com essa empresa activa.
-- **`Empresa`:** não tem filtro. Quem pode ver que empresas decide-se no sub-projecto 3.
+- **`Empresa`:** não tem filtro, e as regras de escrita acima não se lhe aplicam. **Pendente para o sub-projecto 3:** quem pode ver, alterar e apagar uma `Empresa`. Neste sub-projecto não há API, e só o semeador e os testes gravam empresas.
 
 As mensagens de excepção são em português e não incluem dados de outra empresa.
 

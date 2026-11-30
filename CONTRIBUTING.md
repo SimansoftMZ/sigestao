@@ -17,9 +17,13 @@ dotnet format --verify-no-changes
 
 ## Fluxo
 
-1. Crie uma branch `<tipo>/<tema>`.
+1. Crie uma branch `<tipo>/<tema>` a partir da `main`; se não tiver escrita no repositório, faça-o num fork. Tipos: `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, `chore`.
 2. Faça commits no formato `tipo(âmbito): descrição`, em português.
-3. Abra um pull request. O check «Compilar e testar» tem de estar verde antes do merge.
+3. Abra um pull request para a `main`. O check «Compilar e testar» tem de estar verde antes do merge. O merge é por squash e a branch apaga-se depois.
+
+## Branches
+
+A `main` é a única branch permanente e só recebe alterações por pull request. As branches `release/X.Y` e as tags `vX.Y.Z` são criadas pelos mantenedores. As regras e a ordem das alterações estão no [ADR 0012](docs/adr/0012-branches-e-versoes.md).
 
 ## Regras
 

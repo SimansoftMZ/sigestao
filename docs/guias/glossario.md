@@ -30,3 +30,11 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Comunidade | `Comunidade` | Distro de referência da base, usada no CI e em demonstrações |
 | Semente | `Semente` | Valor que torna reproduzíveis os dados fictícios gerados |
 | Cenário | `Cenario` | Conjunto de dados fictícios com nome e reproduzível, usado nos testes automáticos e nas demonstrações |
+| Utilizador | `Utilizador` | Pessoa que entra no siGestão; é global e chega às empresas por acessos. Substitui a «Conta» do V1 |
+| Perfil | `Perfil` | Conjunto de permissões definido numa empresa; o perfil Administrador tem todas. Substitui o «Grupo de contas» do V1 |
+| Acesso | `Acesso` | Ligação de um utilizador a uma empresa, com um perfil |
+| Permissão | `Permissao` | Acção que um perfil autoriza, com código `Area.Accao` declarado por um módulo (por exemplo, `Empresa.Alterar`) |
+| Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões declaradas pelos módulos de uma distro |
+| Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca, por si, não dá acesso aos dados das empresas |
+| Carimbo de segurança | `CarimboSeguranca` | Valor que muda quando mudam as credenciais ou o estado de um utilizador e invalida as sessões abertas |
+| Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |

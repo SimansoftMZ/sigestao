@@ -115,10 +115,10 @@ Tabela `LoginExterno`.
 
 **Entrar** (anónimo; políticas `autenticacao` e `falhas-entrada` do 3b, com a reserva antes de validar):
 
-1. `POST /v1/seguranca/autenticacao/passkey/opcoes` devolve as opções de pedido, sem utilizador, e o `estado`.
+1. `POST /v1/seguranca/autenticacao/passkey/opcoes` (política `autenticacao`) devolve as opções de pedido, sem utilizador, e o `estado`.
 2. `POST /v1/seguranca/autenticacao/passkey` recebe a credencial e o `estado`.
    - Valida com `PerformAssertionAsync`, que encontra o utilizador pela credencial.
-   - Um contador que não sobe, quando não é zero, recusa a entrada (credencial clonada).
+   - Um contador que não sobe (igual ou menor que o guardado), quando o novo ou o guardado não é zero, recusa a entrada (possível credencial clonada; WebAuthn, §7.2).
    - Actualiza o `Contador` e a `UltimaUtilizacaoEm` e emite os tokens pelo ponto único.
    - Qualquer falha (estado usado ou expirado, credencial desconhecida, assinatura inválida, utilizador inactivo) responde 401 com a mesma mensagem e conta como falha de entrada.
    - A palavra-passe temporária do sub-projecto 3 continua a aplicar-se depois de entrar.
@@ -135,7 +135,9 @@ Tabela `LoginExterno`.
 
 ### Nonce
 
-`POST /v1/seguranca/autenticacao/externo/nonce` (anónimo, política `publico`) devolve um nonce válido 10 minutos. A app passa-o ao fornecedor. O token tem de trazer esse nonce ou o seu SHA-256 em hexadecimal (o que a Apple recomenda nas apps nativas).
+`POST /v1/seguranca/autenticacao/externo/nonce` (anónimo, política `autenticacao`) devolve um nonce válido 10 minutos.
+
+**Políticas dos passos de entrada:** o nonce e as opções de passkey são o primeiro passo de cada entrada, por isso ficam na política `autenticacao` do 3b (60 por minuto por IP), como `entrar` e `renovar`, e não na `publico` (10 por minuto), que travaria os escritórios atrás do mesmo IP. A protecção contra abusos fica no passo seguinte, com a reserva da `falhas-entrada`. A app passa-o ao fornecedor. O token tem de trazer esse nonce ou o seu SHA-256 em hexadecimal (o que a Apple recomenda nas apps nativas).
 
 ### Entrar
 
@@ -163,6 +165,8 @@ Tabela `LoginExterno`.
 ### Aceitar um convite com um fornecedor
 
 `POST /v1/seguranca/convites/aceitar` (3b) aceita, em vez da palavra-passe, o bloco `externo` (fornecedor, token, nonce). A conta nasce com esse login externo e sem palavra-passe; o email do convite fica confirmado, porque o link o prova. Aceita-se qualquer fornecedor, incluindo o Facebook, porque aqui a prova do email é o link e não o fornecedor. O par fornecedor e chave já associado a outro utilizador dá 409.
+
+Se o email do convite já tiver uma conta com o email confirmado (o 3b dá-lhe o acesso e responde 200 sem tokens), o bloco `externo` ignora-se: não se associa nenhum login a essa conta, porque juntar uma forma de entrar a uma conta existente exige a associação manual, com sessão recente. A resposta diz que entre com a conta que já tem e, se quiser, associe lá o fornecedor.
 
 ## 8. Formas de entrar e sessão recente
 
@@ -204,7 +208,7 @@ Novos, só para emails confirmados: chave de acesso registada ou removida; forma
 |---|---|---|
 | `Core.Tests` | Integração, nos dois SGBD | Índices únicos de `ChaveAcesso` e `LoginExterno`; `Contador` acima de `int`; a última forma de entrar não sai, também com duas remoções em simultâneo |
 | `Testing.Tests` | Unitários | O emissor falso produz tokens que o `JsonWebTokenHandler` valida com os seus metadados; o autenticador falso produz atestações e asserções que o `IPasskeyHandler` aceita |
-| `Api.Tests` | Integração, nos dois SGBD, sem chamadas a fornecedores reais | **Passkeys:** registar; entrar; estado reutilizado, expirado ou de outro utilizador; contador que desce; utilizador inactivo; limite de 20; credencial repetida. **Fornecedores:** assinatura, emissor, audiência e validade; nonce em falta, reutilizado ou não emitido; SHA-256 do nonce; inquilino Microsoft fora da lista; Facebook com token antigo, de outra app ou com `id` diferente; associação automática só com email garantido e conta confirmada (com conta por confirmar, 401); registo com o auto-registo ligado (202 e conclusão sem palavra-passe) e desligado (401); Facebook nunca regista nem associa sozinho; associação manual e par de outro utilizador (409); convite aceite com um fornecedor. **Formas de entrar:** a última não sai; definir e retirar a palavra-passe; sessão recente (403 depois de 10 minutos; `renovar` não a refresca); os avisos de segurança; as falhas de entrada contam nos três caminhos; fornecedor ou passkeys sem configuração (404) |
+| `Api.Tests` | Integração, nos dois SGBD, sem chamadas a fornecedores reais | **Passkeys:** registar; entrar; estado reutilizado, expirado ou de outro utilizador; contador que desce e contador igual ao guardado (não sendo zero) são recusados, contador zero de uma passkey sincronizada entra; utilizador inactivo; limite de 20; credencial repetida; 11 pedidos de opções por minuto do mesmo IP passam. **Fornecedores:** assinatura, emissor, audiência e validade; nonce em falta, reutilizado ou não emitido; SHA-256 do nonce; inquilino Microsoft fora da lista; Facebook com token antigo, de outra app ou com `id` diferente; associação automática só com email garantido e conta confirmada (com conta por confirmar, 401); registo com o auto-registo ligado (202 e conclusão sem palavra-passe) e desligado (401); Facebook nunca regista nem associa sozinho; associação manual e par de outro utilizador (409); convite aceite com um fornecedor; convite com o bloco `externo` para um email que já tem conta confirmada não associa o login; 11 nonces por minuto do mesmo IP passam. **Formas de entrar:** a última não sai; definir e retirar a palavra-passe; sessão recente (403 depois de 10 minutos; `renovar` não a refresca); os avisos de segurança; as falhas de entrada contam nos três caminhos; fornecedor ou passkeys sem configuração (404) |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `FormasEntrada` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações; o OpenAPI tem os endpoints novos documentados |
 
 ## 10. Documentação

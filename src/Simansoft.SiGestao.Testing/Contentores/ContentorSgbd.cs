@@ -24,6 +24,19 @@ public abstract class ContentorSgbd : IAsyncDisposable
     public DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao) =>
         ConfigurarProvedor(opcoes, cadeiaLigacao);
 
+    /// <summary>Configura o provedor do SGBD nas opções tipadas do contexto.</summary>
+    /// <typeparam name="TContext">Tipo do contexto.</typeparam>
+    /// <param name="opcoes">Opções a configurar.</param>
+    /// <param name="cadeiaLigacao">Cadeia devolvida por <see cref="NovaBase"/>.</param>
+    /// <returns>As mesmas opções, para encadear.</returns>
+    [CLSCompliant(false)]
+    public DbContextOptionsBuilder<TContext> Configurar<TContext>(DbContextOptionsBuilder<TContext> opcoes, string cadeiaLigacao)
+        where TContext : DbContext
+    {
+        ConfigurarProvedor(opcoes, cadeiaLigacao);
+        return opcoes;
+    }
+
     /// <inheritdoc />
     public abstract ValueTask DisposeAsync();
 

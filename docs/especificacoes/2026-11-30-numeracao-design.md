@@ -73,7 +73,7 @@ Tabela `ContadorSerie`.
 
 | Coluna | Tipo | Regra |
 |---|---|---|
-| `SerieId` | `Guid` | Chave estrangeira para `Serie`, sem eliminação em cascata |
+| `SerieId` | `Guid` | Referência de empresa para `Serie` (ADR 0025), `FK_ContadorSerie_Serie`, sem eliminação em cascata |
 | `Ano` | `int` | Ano da data dos documentos que conta |
 | `UltimoNumero` | `int` | Último número atribuído; o primeiro é 1 |
 | `UltimaData` | `DateOnly` | Data do último documento numerado |
@@ -84,7 +84,7 @@ Tabela `ContadorSerie`.
 ### Regras comuns
 
 - **`DateOnly`:** fica como `date` nos dois SGBD. Não tem fuso, por isso a regra do UTC (ADR 0004 e D6 da especificação da plataforma), que é sobre `DateTime`, não se lhe aplica.
-- **Nome da chave estrangeira para `Empresa`:** `EntidadeDeEmpresa<T>()` passa a dar-lhe o nome `FK_{Tabela}_Empresa`. O nome por omissão do EF, `FK_ContadorSerie_Empresa_EmpresaId`, tem 34 caracteres, acima do limite de 30 (ADR 0004). Com o nome novo, o limite das entidades de empresa passa a ser o índice `IX_{Tabela}_EmpresaId`, que cabe em tabelas até 17 caracteres. Todos os identificadores destas duas tabelas cabem no limite.
+- **Nome da chave estrangeira para `Empresa`:** `EntidadeDeEmpresa<T>()` passa a dar-lhe o nome `FK_{Tabela}_Empresa`. O nome por omissão do EF, `FK_ContadorSerie_Empresa_EmpresaId`, tem 34 caracteres, acima do limite de 30 (ADR 0004). Com o nome novo e com a chave alternativa `AK_{Tabela}_Empresa` no lugar do índice em `EmpresaId` (ADR 0025), as tabelas das entidades de empresa podem ter até 19 caracteres. Todos os identificadores destas duas tabelas cabem no limite.
 
 ### `NumeroDocumento`
 

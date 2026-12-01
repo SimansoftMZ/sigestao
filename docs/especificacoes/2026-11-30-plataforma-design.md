@@ -1,6 +1,6 @@
 # siGestão — Plataforma (Fase 1): desenho
 
-- **Estado:** aprovada pelo responsável em 2026-11-30, incluindo o isolamento entre empresas (D12, secção 8) reforçado depois da revisão do pull request; a escrita na `Empresa` fica para o sub-projecto 3
+- **Estado:** aprovada pelo responsável em 2026-11-30, incluindo o isolamento entre empresas (D12, secção 8) reforçado depois da revisão do pull request; a escrita na `Empresa` fica para o sub-projecto 3. As referências entre entidades de empresa (D17, secção 8) foram aprovadas em 2026-12-01
 - **Data:** 2026-11-30
 - **Âmbito:** divisão da Fase 1 em sub-projectos e desenho do primeiro, «Dados e distro», no repositório `sigestao`
 
@@ -28,7 +28,7 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 ### Dentro
 
 - Regras de dados comuns no `Core`: `Id` em `Guid` versão 7, `Versao` para detectar alterações em simultâneo, `DateTime` em UTC na escrita e na leitura.
-- Multi-empresa: entidade `Empresa`, filtro global com o nome «Empresa», empresa actual por pedido e escrita das entidades de empresa protegida contra outras empresas.
+- Multi-empresa: entidade `Empresa`, filtro global com o nome «Empresa», empresa actual por pedido, escrita das entidades de empresa protegida contra outras empresas e referências entre entidades de empresa garantidas pela base de dados (D17).
 - Distro Comunidade: host ASP.NET Core mínimo, `ComunidadeDbContext`, a migração `Inicial` em cada provedor e os comandos `migrar` e `semear`.
 - Testes de integração com Testcontainers no job «Compilar e testar», contra PostgreSQL 19 e SQL Server 2025.
 - Dados fictícios (`SampleData`): gerador com semente fixa, cenários em código e semeador, usados pelos testes automáticos e para montar demonstrações.
@@ -65,6 +65,7 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 | D14 | Kit de testes | O `Testing` tem os contentores de SGBD e a verificação do modelo. Não depende do xUnit. | — |
 | D15 | Licenças de dependências | Acrescenta-se a PostgreSQL License à lista das licenças aceites, porque o Npgsql (único provedor EF Core para PostgreSQL) a usa. | 0017 (substitui 0001) |
 | D16 | Dados fictícios | Os dados fictícios vivem num projecto próprio, `SampleData`, que só depende do `Core`. Organizam-se em cenários em código, que juntam registos fixos e volume gerado com semente fixa. Os testes automáticos e as demonstrações manuais usam os mesmos cenários. O executável da distro não leva o Testcontainers. Concretiza o kit do ADR 0010 (gerador com semente fixa e dados moçambicanos, reutilizável pelas distros e por ambientes de demonstração), repartido por `SampleData` e `Testing`. | — |
+| D17 | Referências entre empresas | Todas as entidades de empresa têm a chave alternativa `(EmpresaId, Id)`, que substitui o índice em `EmpresaId`. Uma chave estrangeira entre entidades de empresa inclui o `EmpresaId` e aponta para essa chave, pelo que a base de dados recusa uma referência a outra empresa. Estas chaves estrangeiras não usam `SET NULL`. | 0025 |
 
 ## 5. Projectos e pacotes
 
@@ -142,9 +143,9 @@ Os avisos que o construtor anotado provoca aparecem no host, que corre em JIT pe
 |---|---|---|
 | `Entidade` (abstracta) | `Guid Id` | Versão 7, gerada pela aplicação com `Guid.CreateVersion7()` quando o objecto é criado; nunca pelo SGBD |
 | | `int Versao` | Começa em 1 na inserção e sobe 1 em cada alteração gravada. É token de concorrência gerido pela aplicação (ADR 0004); um conflito dá `DbUpdateConcurrencyException`. Quem usar `ExecuteUpdate` incrementa-a no mesmo comando |
-| `EntidadeDeEmpresa : Entidade` | `Guid EmpresaId` | Chave estrangeira para `Empresa`, sem eliminação em cascata, com índice. Não muda depois de criada. É também token de concorrência, para entrar no predicado de cada `UPDATE` e `DELETE` (secção 8) |
+| `EntidadeDeEmpresa : Entidade` | `Guid EmpresaId` | Chave estrangeira para `Empresa`, sem eliminação em cascata. Com o `Id`, forma a chave alternativa `(EmpresaId, Id)`, que serve de índice ao `EmpresaId` e de destino às referências de outras entidades de empresa (secção 8). Não muda depois de criada. É também token de concorrência, para entrar no predicado de cada `UPDATE` e `DELETE` (secção 8) |
 
-`EntidadeDeEmpresa<T>(contexto)` regista a entidade, o filtro «Empresa», a chave estrangeira, o índice e o `EmpresaId` como token de concorrência.
+`EntidadeDeEmpresa<T>(contexto)` regista a entidade, o filtro «Empresa», a chave estrangeira, a chave alternativa `AK_{Tabela}_Empresa` e o `EmpresaId` como token de concorrência.
 
 ### `Empresa`
 
@@ -192,6 +193,13 @@ Um número nulo é inválido. A `Empresa` guarda o número fiscal em maiúsculas
   - um `ExecuteUpdate` que atribua `EmpresaId`;
   - qualquer escrita em lote que ignore o filtro «Empresa» (`IgnoreQueryFilters()` sem nomes, ou com «Empresa» na lista).
 - **Entre empresas:** a leitura de dados de várias empresas só é possível ignorando o filtro «Empresa» com `AsNoTracking`, explícitos na query, para nenhuma entidade de outra empresa ficar no `ChangeTracker` (um `Find` posterior devolvê-la-ia sem filtro). O interceptor recusa qualquer query com tracking que ignore o filtro «Empresa», seja qual for a raiz: uma `EntidadeDeEmpresa` pode vir de um `Include`, de um `Join`, de um `SelectMany` ou de uma projecção a partir de uma entidade sem filtro, como a `Empresa`. Para escrever noutra empresa, usa-se um âmbito novo com essa empresa activa.
+- **Referências entre entidades de empresa** (D17, ADR 0025):
+  - Uma chave estrangeira de uma entidade de empresa para outra é composta: `(EmpresaId, XId)` aponta para a chave alternativa `(EmpresaId, Id)` da entidade referida.
+  - Configura-se com `ReferenciaDeEmpresa`, que lhe dá o nome `FK_{Tabela}_{Referencia}` e ao seu índice o nome `IX_{Tabela}_{Referencia}`.
+  - A base recusa uma referência a uma linha de outra empresa, no `SaveChanges` e no `ExecuteUpdate`, com o mesmo erro que dá para um `Id` que não existe.
+  - Numa navegação, o EF copia o `EmpresaId` da entidade referida, e a regra de escrita acima recusa uma entidade de outra empresa antes de ir à base.
+  - Estas chaves usam `Restrict`, `Cascade` ou `ClientSetNull`, nunca `SetNull`. Para esvaziar uma referência quando se apaga a entidade referida, o módulo carrega antes os dependentes.
+  - O módulo que recebe o `Id` de uma referência lê-a com o filtro antes de gravar, para responder em português.
 - **`Empresa`:** não tem filtro, e as regras de escrita acima não se lhe aplicam. **Pendente para o sub-projecto 3:** quem pode ver, alterar e apagar uma `Empresa`. Neste sub-projecto não há API, e só o semeador e os testes gravam empresas.
 
 As mensagens de excepção são em português e não incluem dados de outra empresa.
@@ -242,6 +250,8 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demon
   - `decimal` sem precisão;
   - `string` sem tamanho máximo e sem `.TextoLivre()`;
   - `EntidadeDeEmpresa` sem o filtro «Empresa»;
+  - chave estrangeira entre duas `EntidadeDeEmpresa` que não inclua o `EmpresaId` dos dois lados;
+  - `SetNull` numa chave estrangeira que inclua o `EmpresaId`;
   - `HasColumnType`, `HasDefaultValueSql`, `HasComputedColumnSql` ou `rowversion`.
 
   As distros correm-no nos seus próprios testes.
@@ -253,7 +263,7 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demon
 | Projecto | Tipo | O que prova |
 |---|---|---|
 | `Core.Tests` | Unitários | `NumeroFiscal.EValido` por país; validação da `Empresa` na criação e na alteração; `Id` em Guid versão 7; o conversor UTC recusa `Local` e `Unspecified` |
-| `Core.Tests` | Integração, nos dois SGBD | Filtro: duas empresas, cada uma vê só os seus dados; sem empresa activa nada é visível; `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` lê tudo e deixa o `ChangeTracker` vazio; a mesma leitura com tracking é recusada, também com raiz sem filtro (`Set<Empresa>().IgnoreQueryFilters().SelectMany(…)` sobre uma entidade de empresa). Escrita: os casos recusados, a atribuição automática e a entidade anexada com o `Id` de outra empresa (`DbUpdateConcurrencyException`, linha intacta). Empresa actual: uma segunda definição no mesmo âmbito dá excepção. Escritas em lote: `ExecuteDelete` só apaga linhas da empresa activa; `ExecuteUpdate` que atribua `EmpresaId` e escritas em lote que ignorem o filtro «Empresa» são recusados. `Versao`: começa em 1 e sobe em cada alteração gravada; conflito dá `DbUpdateConcurrencyException`. `DateTime` lido com `Kind` UTC. Índice único `(Pais, NumeroFiscal)`. Usa um `DbContext` de teste derivado do `SiGestaoDbContext`, com uma entidade de teste que tem `DateTime`, e cria a base com `EnsureCreatedAsync` |
+| `Core.Tests` | Integração, nos dois SGBD | Filtro: duas empresas, cada uma vê só os seus dados; sem empresa activa nada é visível; `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` lê tudo e deixa o `ChangeTracker` vazio; a mesma leitura com tracking é recusada, também com raiz sem filtro (`Set<Empresa>().IgnoreQueryFilters().SelectMany(…)` sobre uma entidade de empresa). Escrita: os casos recusados, a atribuição automática e a entidade anexada com o `Id` de outra empresa (`DbUpdateConcurrencyException`, linha intacta). Empresa actual: uma segunda definição no mesmo âmbito dá excepção. Escritas em lote: `ExecuteDelete` só apaga linhas da empresa activa; `ExecuteUpdate` que atribua `EmpresaId` e escritas em lote que ignorem o filtro «Empresa» são recusados. `Versao`: começa em 1 e sobe em cada alteração gravada; conflito dá `DbUpdateConcurrencyException`. `DateTime` lido com `Kind` UTC. Índice único `(Pais, NumeroFiscal)`. Referências: a base recusa uma chave estrangeira para uma linha de outra empresa, no `SaveChanges` e no `ExecuteUpdate`; uma referência opcional nula grava; o `ClientSetNull` com os dependentes carregados deixa o `EmpresaId` intacto. Usa um `DbContext` de teste derivado do `SiGestaoDbContext`, com uma entidade de teste que tem `DateTime`, e cria a base com `EnsureCreatedAsync` |
 | `SampleData.Tests` | Unitários | A semente 42 dá sempre os mesmos valores (fixados no teste); sementes diferentes dão dados diferentes; NUIT válidos e únicos; o cenário `Demonstracao` tem as três empresas fixas e vinte geradas, iguais em cada execução |
 | `Testing.Tests` | Unitários | Para cada regra do `VerificadorModelo`, um modelo que a viola é detectado |
 | `Comunidade.Tests` | Integração, nos dois SGBD | `migrar` aplica a migração `Inicial` numa base vazia; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações no `ComunidadeDbContext`; `semear --cenario Demonstracao` grava o cenário e as empresas lêem-se; `semear` recusa uma base com empresas, uma base com migrações pendentes e um cenário que não existe |
@@ -270,7 +280,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
 
 ## 11. Documentação
 
-**Neste pull request:** esta especificação; ADR 0014 (composição do modelo de dados), 0015 (isolamento entre empresas), 0016 (testes de integração no CI) e 0017 (licenciamento, que substitui o 0001); glossário com os termos novos; `ROADMAP.md` com os sub-projectos; lista de licenças em `AGENTS.md` e `CONTRIBUTING.md`.
+**Neste pull request:** esta especificação; ADR 0014 (composição do modelo de dados), 0015 (isolamento entre empresas), 0016 (testes de integração no CI) e 0017 (licenciamento, que substitui o 0001); glossário com os termos novos; `ROADMAP.md` com os sub-projectos; lista de licenças em `AGENTS.md` e `CONTRIBUTING.md`. O ADR 0025 (referências entre entidades de empresa, D17) entrou depois, num pull request próprio.
 
 **Na implementação** (etapa do `documentador`):
 - `docs/arquitectura/visao-geral.md`: composição do modelo;
@@ -295,14 +305,15 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
    - `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` lê todas as empresas; qualquer query com tracking que ignore o filtro «Empresa» é recusada, incluindo uma com raiz sem filtro;
    - o conflito de `Versao` dá excepção;
    - o `DateTime` lido tem `Kind` UTC;
-   - o `(Pais, NumeroFiscal)` duplicado é recusado.
+   - o `(Pais, NumeroFiscal)` duplicado é recusado;
+   - uma referência a uma linha de outra empresa é recusada pela base, no `SaveChanges` e no `ExecuteUpdate`.
 6. Existem testes que provam que `NumeroFiscal.EValido` aceita 9 algarismos e recusa `000000000`, letras e outros tamanhos para `MZ`, e aceita 1 a 20 letras e algarismos ASCII para outro país, que a `Empresa` guarda em maiúsculas; e que um `DateTime` que não seja UTC é recusado na escrita.
 7. O gerador com a semente 42 produz os valores fixados no teste, os NUIT gerados são válidos e únicos, e o cenário `Demonstracao` é igual em cada execução.
 8. Num PostgreSQL 19 e num SQL Server 2025 vazios, `migrar` seguido de `semear --cenario Demonstracao` deixa a base com as 23 empresas do cenário; um segundo `semear` é recusado e não altera a base.
 9. Cada regra do `VerificadorModelo` tem um teste que falha quando a regra é violada, e o modelo da Comunidade não tem violações.
 10. `dotnet format --verify-no-changes` passa.
 11. Em Windows ARM64, `dotnet test` corre os testes de integração (PostgreSQL 19 e Azure SQL Edge) sem configuração.
-12. Os ADR 0014 a 0017 estão aceites; o ADR 0001 está marcado como substituído; o glossário tem os termos novos; os guias da secção 11 estão actualizados.
+12. Os ADR 0014 a 0017 e 0025 estão aceites; o ADR 0001 está marcado como substituído; o glossário tem os termos novos; os guias da secção 11 estão actualizados.
 13. Nenhuma definição do repositório no GitHub foi alterada e nenhum pacote foi publicado.
 
 ## 13. Riscos
@@ -337,6 +348,26 @@ Provas exploratórias de 2026-11-30, em código descartável fora do repositóri
 **Filtro aplicado num método auxiliar que recebe o contexto** (provedor em memória do EF Core 11.0.0, que partilha com os provedores relacionais a parametrização dos filtros; os testes de integração confirmam-no nos dois SGBD): com três registos (um da empresa A, dois da B), o contexto com a empresa A viu 1, o da B viu 2, o contexto sem empresa viu 0 e `IgnoreQueryFilters(["Empresa"])` viu 3. O modelo construído pelo primeiro contexto, que fica na cache, usou em cada query a empresa do contexto que a executou.
 
 **Interceptor de escritas em lote** (Npgsql 11.0.0, com uma cadeia de ligação para uma porta fechada, para provar que a recusa acontece antes de ir à base): um `IQueryExpressionInterceptor` viu, em `QueryCompilationStarting`, o `ExecuteUpdate` e o `ExecuteDelete` na árvore de expressão. Recusou o `SetProperty` sobre `EmpresaId` e o `ExecuteDelete` com `IgnoreQueryFilters(["Empresa"])` sem abrir ligação. Um `ExecuteUpdate` sobre outra propriedade passou e só falhou ao ligar. O filtro «Empresa» ainda não está na árvore nesse momento. Numa leitura com `IgnoreQueryFilters(["Empresa"])`, o interceptor recusou a versão com tracking e deixou passar a versão com `AsNoTracking`, que só falhou ao ligar.
+
+**Referências entre entidades de empresa** (ADR 0025). Prova de 2026-12-01: EF Core 11.0.0, Npgsql 11.0.0, PostgreSQL 19.0 e Azure SQL Edge 15.0.2000.1574 (ARM64). Usou um modelo com `Cliente`, `Factura` (referência obrigatória, `Restrict`), `Perfil`, `PerfilPermissao` (`Cascade`) e `Convite` (referência opcional, `ClientSetNull` e `SetNull`), com a chave alternativa `(EmpresaId, Id)` em todas as entidades de empresa.
+
+- **DDL.** O DDL tem a mesma forma nos dois SGBD:
+  - a chave alternativa sai como `CONSTRAINT "AK_Factura_Empresa" UNIQUE ("EmpresaId", "Id")`;
+  - a referência sai como `FOREIGN KEY ("EmpresaId", "ClienteId") REFERENCES "Cliente" ("EmpresaId", "Id")`;
+  - o EF não cria outro índice só em `EmpresaId`.
+
+  Os nomes por omissão passam dos 30 caracteres: `FK_ContadorSerieComprido_Cliente_EmpresaId_ClienteId` tem 52 e `IX_PerfilPermissao_EmpresaId_PerfilId` tem 37. Os nomes dados à mão cabem: `FK_Factura_Cliente` (18), `IX_Factura_Cliente` (18) e `AK_PerfilPermissao_Empresa` (26). O EF não deu nenhum aviso.
+- **Escrita.**
+  - Uma `Factura` da empresa A com o `ClienteId` de um `Cliente` da B é recusada: no PostgreSQL com 23503 em `FK_Factura_Cliente`, no SQL Server com um conflito na mesma chave. O mesmo acontece num `ExecuteUpdate` que mude o `ClienteId` para o cliente da B.
+  - Com um cliente da A, a factura grava.
+  - Com a navegação para o cliente da B, lido com `AsNoTracking`, o `DetectChanges` copiou para a factura o `EmpresaId` da B.
+  - O Npgsql omite, por omissão, o detalhe com os valores da chave.
+- **Referência opcional.** Um `Convite` com `PerfilId` nulo grava nos dois SGBD.
+- **Eliminação.**
+  - `Cascade`: apagar um `Perfil` sem carregar as permissões apaga-as na base, nos dois SGBD.
+  - `ClientSetNull` sem os convites carregados: a base recusa apagar o perfil.
+  - `ClientSetNull` com os convites carregados: o EF pôs a nulo só o `PerfilId`, deixou o `EmpresaId` intacto e fez o `UPDATE` antes do `DELETE`.
+  - `SetNull`: o SQL Server recusa criar a chave estrangeira (erro 1761, «one or more referencing columns are not nullable»). O PostgreSQL cria-a, mas falha ao apagar com 23502, porque executa `SET "EmpresaId" = NULL, "PerfilId" = NULL`.
 
 **Imagens** (`docker manifest inspect`, 2026-11-30): existem `postgres:17`, `postgres:18`, `postgres:19`, `mcr.microsoft.com/mssql/server:2022-latest` e `mcr.microsoft.com/mssql/server:2025-latest`.
 

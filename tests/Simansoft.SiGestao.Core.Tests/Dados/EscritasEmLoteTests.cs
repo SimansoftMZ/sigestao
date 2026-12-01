@@ -52,18 +52,40 @@ public class EscritasEmLoteTests(ContentoresSgbd contentores)
         });
     }
 
+    public static IEnumerable<TheoryDataRow<string, bool>> AtribuiEmpresaId =>
+        Sgbds.Todos.SelectMany(t => Booleanos.Select(porNome => new TheoryDataRow<string, bool>(t.Data, porNome)
+        {
+            Traits = t.Traits,
+        }));
+
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task ExecuteUpdate_AtribuiEmpresaId_Lanca(string sgbd)
+    [MemberData(nameof(AtribuiEmpresaId))]
+    public async Task ExecuteUpdate_AtribuiEmpresaId_Lanca(string sgbd, bool porNome)
     {
         var bd = await PrepararAsync(sgbd);
         await using var contexto = bd.Abrir(bd.A);
         var destino = bd.B;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            contexto.Set<RegistoTeste>().ExecuteUpdateAsync(s => s.SetProperty(r => r.EmpresaId, destino), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => porNome
+            ? contexto.Set<RegistoTeste>().ExecuteUpdateAsync(
+                s => s.SetProperty(r => EF.Property<Guid>(r, "EmpresaId"), destino), Ct)
+            : contexto.Set<RegistoTeste>().ExecuteUpdateAsync(s => s.SetProperty(r => r.EmpresaId, destino), Ct));
 
         Assert.Equal(1, (await bd.LerTodosAsync()).Count(r => r.EmpresaId == bd.A));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecuteUpdate_SeletorNaoReconhecido_Lanca(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            contexto.Set<RegistoTeste>().ExecuteUpdateAsync(
+                s => s.SetProperty(r => EF.Property<string>(r, "Descricao"), "mudada"), Ct));
+
+        Assert.All(await bd.LerTodosAsync(), r => Assert.Equal("teste", r.Descricao));
     }
 
     private static readonly bool[] Booleanos = [false, true];

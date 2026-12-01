@@ -21,7 +21,7 @@ public sealed class Empresa : Entidade
 
         _nome = nome;
         Pais = pais;
-        NumeroFiscal = numeroFiscal;
+        NumeroFiscal = numeroFiscal.ToUpperInvariant();
     }
 
     // Usado pelo EF Core para materializar sem validar.

@@ -57,10 +57,10 @@ public abstract class SiGestaoDbContext : DbContext
     }
 
     /// <inheritdoc />
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         Preparar();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
     }
 
     private void Preparar()
@@ -100,9 +100,17 @@ public abstract class SiGestaoDbContext : DbContext
             empresa.CurrentValue = activa;
         }
 
-        if (entrada.State == EntityState.Modified && !Equals(empresa.OriginalValue, empresa.CurrentValue))
+        if (entrada.State is EntityState.Modified or EntityState.Deleted)
         {
-            throw new InvalidOperationException("Não é permitido mudar a empresa de uma entidade.");
+            if (!Equals(empresa.OriginalValue, empresa.CurrentValue))
+            {
+                throw new InvalidOperationException("Não é permitido mudar a empresa de uma entidade.");
+            }
+
+            if ((Guid)empresa.OriginalValue! != activa)
+            {
+                throw new InvalidOperationException("A entidade não pertence à empresa activa.");
+            }
         }
 
         if ((Guid)empresa.CurrentValue! != activa)

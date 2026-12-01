@@ -35,7 +35,7 @@ O ADR `0019-identidade-e-acessos.md` deixou para o sub-projecto 3c as passkeys e
 
 - O registo de uso único fica em memória: com várias instâncias, um nonce ou um estado podia servir duas vezes dentro da validade.
 - Uma conta comprometida num fornecedor que garante o email da conta entra por associação automática, mesmo nunca associada; o aviso de segurança vai para o email confirmado, e remover o login impede que se associe de novo.
-- A chave do fornecedor guarda-se em bytes (UTF-8), para a comparação distinguir maiúsculas de minúsculas em qualquer SGBD e collation.
+- A chave do fornecedor guarda-se em bytes (UTF-8), para a comparação distinguir maiúsculas de minúsculas em qualquer SGBD e collation. As procuras por chave ou por credencial comparam também o comprimento, porque o SQL Server ignora os bytes zero à direita.
 - Os logins externos removidos ficam na tabela, porque o índice único do par fornecedor e chave não pode ser filtrado de forma portável.
 - Os fornecedores externos precisam de ligação à Internet.
 - A Microsoft só se associa automaticamente se a afirmação `xms_edov` estiver configurada no registo da app.

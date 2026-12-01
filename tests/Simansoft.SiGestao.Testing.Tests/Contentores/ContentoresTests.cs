@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+
 using Microsoft.EntityFrameworkCore;
+
 using Simansoft.SiGestao.Testing.Contentores;
 
 namespace Simansoft.SiGestao.Testing.Tests.Contentores;

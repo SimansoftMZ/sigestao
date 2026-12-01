@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
+using System.Reflection;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,6 +17,14 @@ public static class ModeloExtensions
 
     /// <summary>Nome da anotação que marca um texto sem limite de tamanho.</summary>
     public const string AnotacaoTextoLivre = "SiGestao:TextoLivre";
+
+    private const string NomeEmpresaId = "EmpresaId";
+
+    private const DynamicallyAccessedMemberTypes MembrosDoModelo =
+        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
+        | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+        | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+        | DynamicallyAccessedMemberTypes.Interfaces;
 
     /// <summary>Marca a propriedade como texto livre, isenta do limite de tamanho exigido às restantes.</summary>
     /// <param name="propriedade">Propriedade a marcar.</param>
@@ -40,17 +50,13 @@ public static class ModeloExtensions
         return propriedade.HasAnnotation(AnotacaoTextoLivre, true);
     }
 
-    /// <summary>Configura uma entidade de empresa: filtro «Empresa», chave estrangeira sem cascata e índice em <c>EmpresaId</c>.</summary>
+    /// <summary>Configura uma entidade de empresa: filtro «Empresa», chave estrangeira sem cascata e chave alternativa <c>(EmpresaId, Id)</c>.</summary>
     /// <param name="modelBuilder">Construtor do modelo.</param>
     /// <param name="contexto">Contexto que fornece a empresa activa ao filtro.</param>
     /// <returns>O construtor da entidade, para encadear.</returns>
     /// <typeparam name="T">Tipo da entidade.</typeparam>
     [CLSCompliant(false)]
-    public static EntityTypeBuilder<T> EntidadeDeEmpresa<[DynamicallyAccessedMembers(
-            DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
-            | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
-            | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
-            | DynamicallyAccessedMemberTypes.Interfaces)] T>(
+    public static EntityTypeBuilder<T> EntidadeDeEmpresa<[DynamicallyAccessedMembers(MembrosDoModelo)] T>(
         this ModelBuilder modelBuilder, SiGestaoDbContext contexto)
         where T : EntidadeDeEmpresa
     {
@@ -60,7 +66,59 @@ public static class ModeloExtensions
         entidade.HasOne<Empresa>().WithMany().HasForeignKey(e => e.EmpresaId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName($"FK_{tabela}_Empresa");
-        entidade.HasIndex(e => e.EmpresaId, $"IX_{tabela}_Empresa");
+        entidade.HasAlternateKey(NomeEmpresaId, nameof(Entidade.Id)).HasName($"AK_{tabela}_Empresa");
+        return entidade;
+    }
+
+    /// <summary>
+    /// Liga a entidade a outra de empresa por uma chave estrangeira composta <c>(EmpresaId, referência)</c>,
+    /// que a base recusa entre empresas (ADR 0025).
+    /// </summary>
+    /// <param name="entidade">Construtor da entidade dependente.</param>
+    /// <param name="referencia">Propriedade com o <c>Id</c> da entidade referida.</param>
+    /// <param name="eliminacao">Comportamento ao apagar a referida: <c>Restrict</c>, <c>Cascade</c> ou <c>ClientSetNull</c>.</param>
+    /// <param name="navegacao">Navegação para a referida, se existir.</param>
+    /// <returns>O construtor da entidade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da entidade dependente.</typeparam>
+    /// <typeparam name="TReferida">Tipo da entidade referida.</typeparam>
+    /// <exception cref="ArgumentException">Eliminação não permitida, ou expressão que não é propriedade directa de <typeparamref name="T"/>.</exception>
+    [CLSCompliant(false)]
+    public static EntityTypeBuilder<T> ReferenciaDeEmpresa<
+        [DynamicallyAccessedMembers(MembrosDoModelo)] T,
+        [DynamicallyAccessedMembers(MembrosDoModelo)] TReferida>(
+        this EntityTypeBuilder<T> entidade,
+        Expression<Func<T, Guid?>> referencia,
+        DeleteBehavior eliminacao,
+        Expression<Func<T, TReferida?>>? navegacao = null)
+        where T : EntidadeDeEmpresa
+        where TReferida : EntidadeDeEmpresa
+    {
+        ArgumentNullException.ThrowIfNull(entidade);
+        ArgumentNullException.ThrowIfNull(referencia);
+        if (eliminacao is not (DeleteBehavior.Restrict or DeleteBehavior.Cascade or DeleteBehavior.ClientSetNull))
+        {
+            throw new ArgumentException(
+                $"A eliminação '{eliminacao}' não é permitida numa referência de empresa; use Restrict, Cascade ou ClientSetNull.",
+                nameof(eliminacao));
+        }
+
+        var corpo = referencia.Body is UnaryExpression { NodeType: ExpressionType.Convert } conversao ? conversao.Operand : referencia.Body;
+        if (corpo is not MemberExpression { Member: PropertyInfo propriedade, Expression: ParameterExpression })
+        {
+            throw new ArgumentException("A referência tem de ser uma propriedade directa da entidade.", nameof(referencia));
+        }
+
+        var nome = propriedade.Name;
+        var tabela = entidade.Metadata.GetTableName() ?? typeof(T).Name;
+        var curto = nome.EndsWith("Id", StringComparison.Ordinal) && nome.Length > 2 ? nome[..^2] : nome;
+        var chaveEstrangeira = entidade.HasOne(navegacao).WithMany()
+            .HasForeignKey(NomeEmpresaId, nome)
+            .HasPrincipalKey(NomeEmpresaId, nameof(Entidade.Id))
+            .OnDelete(eliminacao)
+            .HasConstraintName($"FK_{tabela}_{curto}");
+
+        var indice = entidade.Metadata.FindIndex(chaveEstrangeira.Metadata.Properties);
+        indice?.SetDatabaseName($"IX_{tabela}_{curto}");
         return entidade;
     }
 

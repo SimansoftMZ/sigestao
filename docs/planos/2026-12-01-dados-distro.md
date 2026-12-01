@@ -10,7 +10,7 @@ Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [
 | 4 | [`escritas-lote`](2026-12-01-escritas-lote.md) | Interceptor de queries: escritas em lote e leituras entre empresas | — | 3 |
 | 5 | [`distro-comunidade`](2026-12-01-distro-comunidade.md) | Host `Comunidade`, `Comunidade.Data`, migração `Inicial` nos dois provedores, comando `migrar`; evidência no ADR 0016 | `Microsoft.EntityFrameworkCore.Design`; ferramenta `dotnet-ef` | 2 e 4 |
 | 6 | [`dados-ficticios`](2026-12-01-dados-ficticios.md) | `SampleData` (gerador, cenário `Demonstracao`, `Semeador`) e comando `semear` | — | 5 |
-| 7 | `referencias-empresa` (plano por fazer) | No `EntidadeDeEmpresa<T>()`, a chave alternativa `(EmpresaId, Id)` substitui o índice; `ReferenciaDeEmpresa` e duas regras novas no `VerificadorModelo` (ADR 0025), testadas nos dois SGBD | — | 3 |
+| 7 | [`referencias-empresa`](2026-12-01-referencias-empresa.md) | No `EntidadeDeEmpresa<T>()`, a chave alternativa `(EmpresaId, Id)` substitui o índice; `ReferenciaDeEmpresa` e duas regras novas no `VerificadorModelo` (ADR 0025), testadas nos dois SGBD | — | 3 |
 
 Pastas: o `Core`, o `Testing` e o `SampleData` organizam-se em pastas por conceito (no `Core`: `Dados/` e `Empresas/`), com namespaces iguais às pastas, e os projectos de testes espelham-nas ([convenções](../guias/convencoes.md#pastas-e-namespaces)); o build recusa um namespace diferente da pasta (IDE0130).
 

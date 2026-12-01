@@ -1,0 +1,172 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Simansoft.SiGestao.Core.Dados;
+using Simansoft.SiGestao.Testing.Dados;
+
+namespace Simansoft.SiGestao.Testing.Tests.Dados;
+
+public class VerificadorModeloTests
+{
+    public class Cliente
+    {
+        public Guid Id { get; set; }
+        public string Nome { get; set; } = "";
+        public string Notas { get; set; } = "";
+        public decimal Saldo { get; set; }
+        public int Contagem { get; set; }
+        public byte[] Carimbo { get; set; } = [];
+    }
+
+    public class Pedido
+    {
+        public Guid Id { get; set; }
+        public Guid ClienteId { get; set; }
+        public Cliente? Cliente { get; set; }
+    }
+
+    public class Factura : EntidadeDeEmpresa;
+
+    private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder opcoes) =>
+            opcoes.UseSqlServer("Server=.;Database=nao_existe");
+
+        protected override void OnModelCreating(ModelBuilder modelo) => configurar(modelo);
+    }
+
+    private static IReadOnlyList<string> Verificar(Action<ModelBuilder> configurar)
+    {
+        using var contexto = new ContextoDeTeste(configurar);
+        return VerificadorModelo.Verificar(contexto.GetService<IDesignTimeModel>().Model);
+    }
+
+    private static void ClienteConforme(ModelBuilder modelo, Action<EntityTypeBuilder<Cliente>>? extra = null)
+    {
+        var c = modelo.Entity<Cliente>();
+        c.Property(x => x.Nome).HasMaxLength(50);
+        c.Property(x => x.Notas).TextoLivre();
+        c.Property(x => x.Saldo).HasPrecision(18, 2);
+        extra?.Invoke(c);
+    }
+
+    [Fact]
+    public void Verificar_ModeloConforme_ListaVazia()
+    {
+        var violacoes = Verificar(m =>
+        {
+            ClienteConforme(m);
+            m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+        });
+
+        Assert.Empty(violacoes);
+    }
+
+    [Theory]
+    [InlineData("tabela")]
+    [InlineData("coluna")]
+    [InlineData("chave primária")]
+    [InlineData("índice")]
+    [InlineData("chave estrangeira")]
+    public void Verificar_IdentificadorCom31Caracteres_UmaViolacao(string tipo)
+    {
+        var nome = new string('x', 31);
+
+        var violacoes = Verificar(m =>
+        {
+            ClienteConforme(m, c =>
+            {
+                switch (tipo)
+                {
+                    case "tabela":
+                        c.ToTable(nome);
+                        break;
+                    case "coluna":
+                        c.Property(x => x.Contagem).HasColumnName(nome);
+                        break;
+                    case "chave primária":
+                        c.HasKey(x => x.Id).HasName(nome);
+                        break;
+                    case "índice":
+                        c.HasIndex(x => x.Nome).HasDatabaseName(nome);
+                        break;
+                    default:
+                        m.Entity<Pedido>().HasOne(p => p.Cliente).WithMany()
+                            .HasForeignKey(p => p.ClienteId).HasConstraintName(nome);
+                        break;
+                }
+            });
+        });
+
+        var violacao = Assert.Single(violacoes);
+        Assert.Contains(nome, violacao);
+    }
+
+    [Fact]
+    public void Verificar_DecimalSemPrecisao_UmaViolacao()
+    {
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
+            m.Entity<Cliente>().Property(x => x.Notas).TextoLivre();
+        });
+
+        Assert.Contains(nameof(Cliente.Saldo), Assert.Single(violacoes));
+    }
+
+    [Fact]
+    public void Verificar_StringSemTamanho_UmaViolacao()
+    {
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
+            m.Entity<Cliente>().Property(x => x.Saldo).HasPrecision(18, 2);
+        });
+
+        Assert.Contains(nameof(Cliente.Notas), Assert.Single(violacoes));
+    }
+
+    [Fact]
+    public void Verificar_EntidadeDeEmpresaSemFiltro_UmaViolacao()
+    {
+        var violacoes = Verificar(m =>
+        {
+            ClienteConforme(m);
+            m.Entity<Factura>();
+        });
+
+        Assert.Contains(nameof(Factura), Assert.Single(violacoes));
+    }
+
+    [Theory]
+    [InlineData("HasColumnType", nameof(Cliente.Nome))]
+    [InlineData("HasDefaultValueSql", nameof(Cliente.Contagem))]
+    [InlineData("HasComputedColumnSql", nameof(Cliente.Contagem))]
+    [InlineData("IsRowVersion", nameof(Cliente.Carimbo))]
+    public void Verificar_ConstrucaoDeSgbd_UmaViolacao(string construcao, string propriedade)
+    {
+        var violacoes = Verificar(m =>
+        {
+            ClienteConforme(m, c =>
+            {
+                switch (construcao)
+                {
+                    case "HasColumnType":
+                        c.Property(x => x.Nome).HasColumnType("nvarchar(50)");
+                        break;
+                    case "HasDefaultValueSql":
+                        c.Property(x => x.Contagem).HasDefaultValueSql("0");
+                        break;
+                    case "HasComputedColumnSql":
+                        c.Property(x => x.Contagem).HasComputedColumnSql("1");
+                        break;
+                    default:
+                        c.Property(x => x.Carimbo).IsRowVersion();
+                        break;
+                }
+            });
+        });
+
+        Assert.Contains(propriedade, Assert.Single(violacoes));
+    }
+}

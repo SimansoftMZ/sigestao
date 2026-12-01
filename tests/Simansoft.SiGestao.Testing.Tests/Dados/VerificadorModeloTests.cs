@@ -161,6 +161,7 @@ public class VerificadorModeloTests
             m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
             m.Entity<Factura>().HasAlternateKey(["EmpresaId", "Id"]).HasName("AK_Factura_Empresa");
             var linha = m.Entity<Linha>();
+            linha.Ignore(l => l.Factura);
             linha.HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty);
             linha.HasOne<Factura>().WithMany().HasForeignKey("EmpresaId", "FacturaOrigemId")
                 .HasPrincipalKey("EmpresaId", "Id").OnDelete(DeleteBehavior.SetNull)

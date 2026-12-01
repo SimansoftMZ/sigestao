@@ -19,20 +19,22 @@ Projecto novo `tests/Simansoft.SiGestao.Testing.Tests`, que refere o `Testing`, 
 
 | Ficheiro | Teste | Entrada | Resultado esperado |
 |---|---|---|---|
-| `VerificadorModeloTests.cs` | `Verificar_ModeloConforme_ListaVazia` | `string` com `HasMaxLength`, `string` com `.TextoLivre()`, `decimal` com `HasPrecision`, `EntidadeDeEmpresa` com filtro «Empresa» | lista vazia |
-| | `Verificar_IdentificadorCom31Caracteres_UmaViolacao` (Theory) | 31 caracteres numa tabela, coluna, chave primária, índice ou chave estrangeira | 1 violação, que cita o identificador |
-| | `Verificar_DecimalSemPrecisao_UmaViolacao` | `decimal` sem `HasPrecision` | 1 violação, que cita a propriedade |
-| | `Verificar_StringSemTamanho_UmaViolacao` | `string` sem `HasMaxLength` nem `.TextoLivre()` | 1 violação, que cita a propriedade |
+| `VerificadorModeloTests.cs` | `Verificar_ModeloConforme_ListaVazia` | `string` com `HasMaxLength`, `string` e `string?` com `.TextoLivre()`, `string` com `.TextoLivre()` dentro de um tipo complexo, `decimal` com `HasPrecision`, `EntidadeDeEmpresa` com filtro «Empresa» | lista vazia |
+| | `Verificar_IdentificadorCom31Caracteres_UmaViolacao` (Theory) | 31 caracteres numa tabela, coluna, chave primária, chave alternativa, índice ou chave estrangeira | 1 violação, que cita o identificador |
+| | `Verificar_DecimalSemPrecisao_UmaViolacao` (Theory) | `decimal` e `decimal?` sem `HasPrecision`; tipo próprio com um `ValueConverter` para `decimal`, sem precisão | 1 violação, que cita a propriedade |
+| | `Verificar_StringSemTamanho_UmaViolacao` (Theory) | `string` sem `HasMaxLength` nem `.TextoLivre()`; `enum` sem tamanho com `HasConversion<string>()` e com `HasConversion(new EnumToStringConverter<…>())`; `string` sem tamanho dentro de um tipo complexo (`ComplexProperty`) | 1 violação, que cita a propriedade |
+| | `Verificar_TextoLivreEmChaveOuIndice_UmaViolacao` (Theory) | `string` com `.TextoLivre()` num índice e numa chave alternativa | 1 violação, que cita a propriedade |
 | | `Verificar_EntidadeDeEmpresaSemFiltro_UmaViolacao` | `EntidadeDeEmpresa` registada só com `Entity<T>()` | 1 violação, que cita a entidade |
 | | `Verificar_ConstrucaoDeSgbd_UmaViolacao` (Theory) | `HasColumnType`, `HasDefaultValueSql`, `HasComputedColumnSql` ou `IsRowVersion` | 1 violação, que cita a propriedade |
-| `ContentoresTests.cs` | `NovaBase_Sgbd_CriaBaseNoMotorEsperado` (Theory por SGBD) | contexto mínimo com `Configurar(opcoes, NovaBase())` e `EnsureCreatedAsync` | `CanConnectAsync` verdadeiro; `ServerVersion` começa por `19` (PostgreSQL), `17.` (SQL Server 2025) ou `15.` (Azure SQL Edge, só em ARM64) |
+| `ContentoresTests.cs` | `ObterAsync_SgbdDesconhecido_LancaArgumentException` | `ObterAsync("Oracle")` num `ContentoresSgbd` novo | `ArgumentException` logo na chamada, sem arrancar nenhum contentor |
+| | `NovaBase_Sgbd_CriaBaseNoMotorEsperado` (Theory por SGBD) | contexto mínimo cujo construtor recebe `DbContextOptions<ContextoMinimo>`, com `Configurar(new DbContextOptionsBuilder<ContextoMinimo>(), NovaBase()).Options` e `EnsureCreatedAsync` | `CanConnectAsync` verdadeiro; `ServerVersion` começa por `19` (PostgreSQL), `17.` (SQL Server 2025) ou `15.` (Azure SQL Edge, só em ARM64) |
 
 Tipos novos, com comentário XML:
-- `Core.Dados.ModeloExtensions`: `const string FiltroEmpresa = "Empresa"`; `const string AnotacaoTextoLivre`; `PropertyBuilder<string> TextoLivre(this PropertyBuilder<string>)`, que põe essa anotação.
-- `Testing.Contentores.ContentoresSgbd : IAsyncDisposable`: `const string PostgreSql` e `SqlServer`; `Task<ContentorSgbd> ObterAsync(string sgbd, CancellationToken)`, que arranca o contentor no primeiro pedido (um por SGBD); `DisposeAsync` pára os que arrancou.
-- `Testing.Contentores.ContentorSgbd` (abstracta): `string Sgbd`; `string NovaBase()`, cadeia de ligação para uma base com nome único, que o EF cria com `EnsureCreatedAsync` ou `MigrateAsync` (sem SQL à mão); `DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao)`.
-- Internos, na mesma pasta: `ContentorPostgreSql` (`postgres:19`) e `ContentorSqlServer` (`mcr.microsoft.com/mssql/server:2025-latest`; com `Architecture.Arm64`, `mcr.microsoft.com/azure-sql-edge` e espera por ligação aceite, porque não tem `sqlcmd`).
-- `Testing.Dados.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`).
+- `Core.Dados.ModeloExtensions`: `const string FiltroEmpresa = "Empresa"`; `const string AnotacaoTextoLivre`; `TextoLivre<T>()` sobre `PropertyBuilder<T>` e sobre `ComplexTypePropertyBuilder<T>`, que põe essa anotação; genérico para aceitar `string` e `string?` sem aviso de nulabilidade, e recusa com `InvalidOperationException` um `T` que não seja `string`.
+- `Testing.Contentores.ContentoresSgbd : IAsyncDisposable`: `const string PostgreSql` e `SqlServer`; `Task<ContentorSgbd> ObterAsync(string sgbd, CancellationToken)`, que valida o `sgbd` antes de tudo e arranca o contentor no primeiro pedido (um por SGBD); `DisposeAsync` espera pelos arranques em curso, pára todos os contentores criados, mesmo os que falharam ao arrancar, e junta as falhas num `AggregateException` no fim, para uma não impedir as outras.
+- `Testing.Contentores.ContentorSgbd` (abstracta): `string Sgbd`; `string NovaBase()`, cadeia de ligação para uma base com nome único, que o EF cria com `EnsureCreatedAsync` ou `MigrateAsync` (sem SQL à mão); `DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao)` e a sobrecarga `DbContextOptionsBuilder<TContext> Configurar<TContext>(DbContextOptionsBuilder<TContext> opcoes, string cadeiaLigacao)`, que mantém o tipo do contexto.
+- Internos, na mesma pasta: `ContentorPostgreSql` (`postgres:19`) e `ContentorSqlServer` (`mcr.microsoft.com/mssql/server:2025-latest`; com `RuntimeInformation.OSArchitecture == Architecture.Arm64`, `mcr.microsoft.com/azure-sql-edge` e espera por ligação aceite, porque não tem `sqlcmd`; cada tentativa da espera tem `ConnectTimeout` curto e qualquer falha de ligação, excepto o cancelamento, conta como «ainda não»).
+- `Testing.Dados.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`). Verifica todas as chaves declaradas (primária e alternativas) e as propriedades dos tipos complexos, recursivamente, com as mesmas regras das propriedades da entidade; as regras de `decimal` e de `string` usam o tipo guardado (`GetValueConverter()?.ProviderClrType ?? GetProviderClrType() ?? ClrType`, tirando o `Nullable`), para apanhar também os conversores explícitos; uma propriedade em chave, índice ou chave estrangeira tem de ter tamanho, mesmo com `.TextoLivre()`.
 
 ## Ficheiros a tocar
 - `Directory.Packages.props`: os quatro pacotes do critério 4.
@@ -49,6 +51,7 @@ Tipos novos, com comentário XML:
 - **Portabilidade:** o Azure SQL Edge, descontinuado e ao nível do 2019, pode divergir; uma falha só local em ARM64 investiga-se contra o CI (critério 5). As bases criam-se sem SQL próprio de um SGBD.
 - **Segurança:** as palavras-passe dos contentores são geradas pelo Testcontainers e nunca ficam em ficheiros.
 - **Concorrência:** as classes de testes correm em paralelo, cada uma com a sua base; os pedidos simultâneos a `ObterAsync` partilham o mesmo arranque.
+- **Paragem sem teste automático:** a paragem dos contentores que falharam ao arrancar e a junção das falhas no `DisposeAsync` não têm teste, porque exigiriam simular falhas do Docker e abrir o `ContentorSgbd` a implementações falsas só para isso. Verificam-se por revisão; um contentor que escape é apanhado pelo Ryuk do Testcontainers.
 
 ## Etapas condicionais
 - **Revisão de dados:** sim; o `VerificadorModelo` codifica as regras do ADR 0004 e o guardião confirma que estão todas.

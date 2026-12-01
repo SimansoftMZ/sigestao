@@ -91,11 +91,11 @@ Tabela `LoginExterno`.
 | `ChaveFornecedor` | `string(200)` | Google e Apple: o `sub`; Microsoft: `{tid}:{oid}`, como a Microsoft recomenda; Facebook: o `id` com âmbito da app |
 | `Email` | `string(256)`, nulo | O email que o fornecedor indicou ao associar, se indicou; só para mostrar. Pode faltar (por exemplo, um token Microsoft sem `email` ou uma conta Facebook criada com o número de telefone): a identidade é a chave do fornecedor |
 | `CriadoEm`, `UltimaUtilizacaoEm` | `DateTime`, `DateTime?` | UTC |
-| `RemovidoEm` | `DateTime?` | UTC. Preenchido quando o utilizador remove o login: a linha fica, para o par não voltar a associar-se automaticamente (secção 7). As listagens, a contagem das formas de entrar e a procura do login ao entrar ignoram as linhas removidas |
+| `RemovidoEm` | `DateTime?` | UTC. Preenchido quando o utilizador remove o login: a linha fica, para o par não voltar a associar-se automaticamente (secção 7). As listagens, a contagem das formas de entrar e o `FindByLoginAsync` do store ignoram as linhas removidas. A entrada pelo fornecedor não usa o `FindByLoginAsync`: procura o par com uma consulta própria, que inclui as linhas removidas, e um par removido pára no caso 2 da secção 7 |
 
 - Índice único `(Fornecedor, ChaveFornecedor)`: `IX_LoginExterno_Chave`. O nome por omissão teria 43 caracteres (ADR 0004). O índice inclui as linhas removidas, porque um índice filtrado não é portável (ADR 0004).
 - Um utilizador pode ter vários logins externos, de fornecedores diferentes ou do mesmo.
-- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas. No `IUserLoginStore`, remover preenche o `RemovidoEm` e associar um par removido reactiva a sua linha.
+- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas. No `IUserLoginStore`, remover preenche o `RemovidoEm` e associar um par removido reactiva a sua linha. Só a associação manual e a aceitação de um convite chegam a esse caminho com um par removido; a associação automática e o registo nunca, porque a entrada pára antes, no caso 2.
 
 ### Estado de uso único
 

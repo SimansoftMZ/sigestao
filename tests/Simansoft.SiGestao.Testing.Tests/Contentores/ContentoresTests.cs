@@ -13,7 +13,7 @@ public class ContentoresTests(ContentoresSgbd contentores)
         public Guid Id { get; set; }
     }
 
-    private sealed class MinimoContext(DbContextOptions opcoes) : DbContext(opcoes)
+    private sealed class MinimoContext(DbContextOptions<MinimoContext> opcoes) : DbContext(opcoes)
     {
         public DbSet<Item> Itens => Set<Item>();
     }

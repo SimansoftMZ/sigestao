@@ -65,6 +65,18 @@ public class VerificadorModeloTests
         public Morada Morada { get; set; } = new();
     }
 
+    public class Nota
+    {
+        public string Texto { get; set; } = "";
+    }
+
+    public class ComTextoLivre
+    {
+        public Guid Id { get; set; }
+        public string? Resumo { get; set; }
+        public Nota Nota { get; set; } = new();
+    }
+
     public class Factura : EntidadeDeEmpresa;
 
     private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
@@ -96,6 +108,9 @@ public class VerificadorModeloTests
         var violacoes = Verificar(m =>
         {
             ClienteConforme(m);
+            var t = m.Entity<ComTextoLivre>();
+            t.Property(x => x.Resumo).TextoLivre();
+            t.ComplexProperty(x => x.Nota).Property(n => n.Texto).TextoLivre();
             m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
         });
 

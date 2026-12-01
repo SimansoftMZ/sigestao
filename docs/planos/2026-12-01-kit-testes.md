@@ -21,8 +21,8 @@ Projecto novo `tests/Simansoft.SiGestao.Testing.Tests`, que refere o `Testing`, 
 |---|---|---|---|
 | `VerificadorModeloTests.cs` | `Verificar_ModeloConforme_ListaVazia` | `string` com `HasMaxLength`, `string` com `.TextoLivre()`, `decimal` com `HasPrecision`, `EntidadeDeEmpresa` com filtro «Empresa» | lista vazia |
 | | `Verificar_IdentificadorCom31Caracteres_UmaViolacao` (Theory) | 31 caracteres numa tabela, coluna, chave primária, chave alternativa, índice ou chave estrangeira | 1 violação, que cita o identificador |
-| | `Verificar_DecimalSemPrecisao_UmaViolacao` (Theory) | `decimal` e `decimal?` sem `HasPrecision` | 1 violação, que cita a propriedade |
-| | `Verificar_StringSemTamanho_UmaViolacao` (Theory) | `string` sem `HasMaxLength` nem `.TextoLivre()`; `enum` com `HasConversion<string>()` sem tamanho | 1 violação, que cita a propriedade |
+| | `Verificar_DecimalSemPrecisao_UmaViolacao` (Theory) | `decimal` e `decimal?` sem `HasPrecision`; tipo próprio com um `ValueConverter` para `decimal`, sem precisão | 1 violação, que cita a propriedade |
+| | `Verificar_StringSemTamanho_UmaViolacao` (Theory) | `string` sem `HasMaxLength` nem `.TextoLivre()`; `enum` sem tamanho com `HasConversion<string>()` e com `HasConversion(new EnumToStringConverter<…>())` | 1 violação, que cita a propriedade |
 | | `Verificar_TextoLivreEmChaveOuIndice_UmaViolacao` (Theory) | `string` com `.TextoLivre()` num índice e numa chave alternativa | 1 violação, que cita a propriedade |
 | | `Verificar_EntidadeDeEmpresaSemFiltro_UmaViolacao` | `EntidadeDeEmpresa` registada só com `Entity<T>()` | 1 violação, que cita a entidade |
 | | `Verificar_ConstrucaoDeSgbd_UmaViolacao` (Theory) | `HasColumnType`, `HasDefaultValueSql`, `HasComputedColumnSql` ou `IsRowVersion` | 1 violação, que cita a propriedade |
@@ -34,7 +34,7 @@ Tipos novos, com comentário XML:
 - `Testing.Contentores.ContentoresSgbd : IAsyncDisposable`: `const string PostgreSql` e `SqlServer`; `Task<ContentorSgbd> ObterAsync(string sgbd, CancellationToken)`, que valida o `sgbd` antes de tudo e arranca o contentor no primeiro pedido (um por SGBD); `DisposeAsync` espera pelos arranques em curso, pára todos os contentores criados, mesmo os que falharam ao arrancar, e junta as falhas num `AggregateException` no fim, para uma não impedir as outras.
 - `Testing.Contentores.ContentorSgbd` (abstracta): `string Sgbd`; `string NovaBase()`, cadeia de ligação para uma base com nome único, que o EF cria com `EnsureCreatedAsync` ou `MigrateAsync` (sem SQL à mão); `DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao)`.
 - Internos, na mesma pasta: `ContentorPostgreSql` (`postgres:19`) e `ContentorSqlServer` (`mcr.microsoft.com/mssql/server:2025-latest`; com `RuntimeInformation.OSArchitecture == Architecture.Arm64`, `mcr.microsoft.com/azure-sql-edge` e espera por ligação aceite, porque não tem `sqlcmd`; cada tentativa da espera tem `ConnectTimeout` curto e qualquer falha de ligação, excepto o cancelamento, conta como «ainda não»).
-- `Testing.Dados.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`). Verifica todas as chaves declaradas (primária e alternativas); as regras de `decimal` e de `string` usam o tipo guardado (`GetProviderClrType() ?? ClrType`, sem `Nullable`); uma propriedade em chave, índice ou chave estrangeira tem de ter tamanho, mesmo com `.TextoLivre()`.
+- `Testing.Dados.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`). Verifica todas as chaves declaradas (primária e alternativas); as regras de `decimal` e de `string` usam o tipo guardado (`GetValueConverter()?.ProviderClrType ?? GetProviderClrType() ?? ClrType`, sem `Nullable`), para apanhar também os conversores explícitos; uma propriedade em chave, índice ou chave estrangeira tem de ter tamanho, mesmo com `.TextoLivre()`.
 
 ## Ficheiros a tocar
 - `Directory.Packages.props`: os quatro pacotes do critério 4.
@@ -51,6 +51,7 @@ Tipos novos, com comentário XML:
 - **Portabilidade:** o Azure SQL Edge, descontinuado e ao nível do 2019, pode divergir; uma falha só local em ARM64 investiga-se contra o CI (critério 5). As bases criam-se sem SQL próprio de um SGBD.
 - **Segurança:** as palavras-passe dos contentores são geradas pelo Testcontainers e nunca ficam em ficheiros.
 - **Concorrência:** as classes de testes correm em paralelo, cada uma com a sua base; os pedidos simultâneos a `ObterAsync` partilham o mesmo arranque.
+- **Paragem sem teste automático:** a paragem dos contentores que falharam ao arrancar e a junção das falhas no `DisposeAsync` não têm teste, porque exigiriam simular falhas do Docker e abrir o `ContentorSgbd` a implementações falsas só para isso. Verificam-se por revisão; um contentor que escape é apanhado pelo Ryuk do Testcontainers.
 
 ## Etapas condicionais
 - **Revisão de dados:** sim; o `VerificadorModelo` codifica as regras do ADR 0004 e o guardião confirma que estão todas.

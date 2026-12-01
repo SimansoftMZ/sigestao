@@ -22,6 +22,15 @@ O siGestão é um monólito modular: há um módulo por área de negócio e cada
 
 Há um só modelo de dados. Cada módulo contribui com a configuração do seu modelo, e as migrações vivem na distro, num projecto por provedor. A base inclui uma distro de referência, a Comunidade, usada no CI e em demonstrações. Ver [ADR 0004](../adr/0004-sgbd.md) e [ADR 0007](../adr/0007-migracoes.md).
 
+### Composição do modelo
+
+- `Simansoft.SiGestao.Core` tem o `SiGestaoDbContext`, abstracto. Configura a `Empresa` e as convenções (datas em UTC ao microssegundo, `Versao`). No `SaveChanges` põe a `Versao` e aplica o isolamento: a entidade nova sem `EmpresaId` recebe a empresa actual, e a que pertence a outra empresa é recusada. O filtro «Empresa» limita as leituras à empresa actual. Os tipos base são `Entidade` (`Id`, `Versao`) e `EntidadeDeEmpresa` (`EmpresaId`).
+- Cada módulo expõe `AddXxx(this ModelBuilder, SiGestaoDbContext)`, que regista as suas entidades. As entidades de empresa usam `EntidadeDeEmpresa<T>`, que acrescenta o filtro, a chave estrangeira para `Empresa` e o índice.
+- Cada distro tem o seu `DbContext`, derivado do `SiGestaoDbContext`. Chama `base.OnModelCreating` e os `AddXxx` dos módulos que inclui.
+- Ainda não existem módulos nem distro no repositório, nem o interceptor de escritas em lote (fase 4 do plano de isolamento).
+
+Ver [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md) e [ADR 0015](../adr/0015-isolamento-entre-empresas.md).
+
 ## Consumidores
 
 A base pode ser usada a partir de qualquer linguagem .NET e de qualquer framework de interface. Regras:

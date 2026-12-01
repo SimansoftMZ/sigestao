@@ -145,4 +145,22 @@ public class LeituraEntreEmpresasTests(ContentoresSgbd contentores)
 
         Assert.Single(registos);
     }
+
+    /// <summary>false: subquery escrita no lambda; true: IQueryable guardado numa variável local.</summary>
+    public static IEnumerable<TheoryDataRow<string, bool>> VariantesSubquery => Sgbds.Com(false, true);
+
+    [Theory]
+    [MemberData(nameof(VariantesSubquery))]
+    public async Task Consultar_IgnorandoFiltroSoNaSubquery_Lanca(string sgbd, bool emVariavel)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var subquery = contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]);
+        var consulta = emVariavel
+            ? contexto.Set<Empresa>().Where(e => subquery.Any(r => r.EmpresaId == e.Id))
+            : contexto.Set<Empresa>().Where(e => contexto.Set<RegistoTeste>()
+                .IgnoreQueryFilters(new[] { ModeloExtensions.FiltroEmpresa }).Any(r => r.EmpresaId == e.Id));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => consulta.ToListAsync(Ct));
+    }
 }

@@ -115,4 +115,22 @@ public class EscritasEmLoteTests(ContentoresSgbd contentores)
         Assert.Equal(3, todos.Count);
         Assert.All(todos, r => Assert.Equal("teste", r.Descricao));
     }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecuteUpdate_ValorComSubqueryIgnorandoFiltro_Lanca(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            contexto.Set<RegistoTeste>().ExecuteUpdateAsync(
+                s => s.SetProperty(
+                    r => r.Descricao,
+                    r => contexto.Set<RegistoTeste>().IgnoreQueryFilters(new[] { ModeloExtensions.FiltroEmpresa })
+                        .Max(x => x.Descricao)!),
+                Ct));
+
+        Assert.All(await bd.LerTodosAsync(), r => Assert.Equal("teste", r.Descricao));
+    }
 }

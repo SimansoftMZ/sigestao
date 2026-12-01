@@ -28,17 +28,17 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com `Sg
 | | `SaveChanges_DuasAlteracoes_VersaoTres` | duas alterações gravadas | `Versao == 3` |
 | | `SaveChanges_AlteracaoEmSimultaneo_LancaDbUpdateConcurrencyException` | dois contextos de A alteram o mesmo registo | o segundo lança |
 | `ModeloTests.cs` | `Ler_DateTimeEmUtc_DevolveKindUtc` | `Momento` e `MomentoOpcional` em UTC; leitura noutro contexto | `Kind == Utc` nos dois |
-| | `Ler_DateTimeComTicks_DevolveValorAoMicrossegundo` | `Momento` com ticks abaixo do microssegundo; leitura noutro contexto | igual ao valor truncado ao microssegundo, nos dois SGBD |
+| | `Ler_DateTimeComTicks_DevolveValorAoMicrossegundo` | `Momento` com 9 ticks abaixo do microssegundo (mais de meio); leitura noutro contexto | igual ao valor truncado ao microssegundo, nos dois SGBD (o SQL Server arredondaria e o PostgreSQL truncaria; o `UtcConverter` trunca antes) |
 | | `Ler_EmpresaQueOConstrutorRecusaria_Materializa` | `Empresa` gravada e `Nome` posto a `""` com `ExecuteUpdate`; leitura noutro contexto | lê-se sem excepção (o EF usa o construtor privado) |
 | | `SaveChanges_PaisENumeroFiscalRepetidos_LancaDbUpdateException` | duas empresas `("MZ", "400000009")` | `DbUpdateException` |
 | | `Model_EntidadeDeEmpresa_RegistaFiltroChaveIndiceETokens` | modelo do `ContextoTeste` | filtro «Empresa»; FK `FK_RegistoTeste_Empresa` sem cascata; índice `IX_RegistoTeste_Empresa` em `EmpresaId`; `EmpresaId` e `Versao` tokens de concorrência |
 
 Tipos e membros novos em `Simansoft.SiGestao.Core`:
-- `abstract class SiGestaoDbContext : DbContext`: construtor `protected (DbContextOptions opcoes, EmpresaActual empresaActual)` com `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`; `Guid? EmpresaActualId`; `OnModelCreating` configura a `Empresa` (`Nome` 200, `Pais` 2, `NumeroFiscal` 20, índice único `(Pais, NumeroFiscal)`); `ConfigureConventions` aplica o `UtcConverter` e a precisão 6 (microssegundos, o máximo do PostgreSQL) a `DateTime` e `DateTime?`, para o mesmo valor se ler igual nos dois SGBD; `SaveChanges(bool)` e `SaveChangesAsync(bool, CancellationToken)` chamam `DetectChanges`, põem a `Versao` (1 na inserção, mais 1 em cada alteração) e aplicam as regras de escrita da secção 8.
+- `abstract class SiGestaoDbContext : DbContext`: construtor `protected (DbContextOptions opcoes, EmpresaActual empresaActual)` com `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`; `Guid? EmpresaActualId`; `OnModelCreating` configura a `Empresa` (`Nome` 200, `Pais` 2, `NumeroFiscal` 20, índice único `(Pais, NumeroFiscal)`); `ConfigureConventions` aplica o `UtcConverter` e a precisão 6 (microssegundos, o máximo do PostgreSQL) a `DateTime` e `DateTime?`, para o mesmo valor se ler igual nos dois SGBD; o `UtcConverter` passa a truncar ao microssegundo na escrita, porque com mais casas o SQL Server arredonda e o PostgreSQL trunca; `SaveChanges(bool)` e `SaveChangesAsync(bool, CancellationToken)` chamam `DetectChanges`, põem a `Versao` (1 na inserção, mais 1 em cada alteração) e aplicam as regras de escrita da secção 8.
 - `ModeloExtensions.EntidadeDeEmpresa<[DynamicallyAccessedMembers(…)] T>(this ModelBuilder, SiGestaoDbContext contexto) where T : EntidadeDeEmpresa`, que devolve `EntityTypeBuilder<T>`: `HasQueryFilter(FiltroEmpresa, e => e.EmpresaId == contexto.EmpresaActualId)`, chave estrangeira para `Empresa` com `DeleteBehavior.Restrict` e nome `FK_{Tabela}_Empresa`, índice em `EmpresaId` com o nome `IX_{Tabela}_Empresa` (o nome por omissão, `IX_{Tabela}_EmpresaId`, limitaria as tabelas a 17 caracteres; assim cabem 19, como na chave estrangeira).
 
 ## Ficheiros a tocar
-- `src/Simansoft.SiGestao.Core/SiGestaoDbContext.cs` (novo); `ModeloExtensions.cs`: `EntidadeDeEmpresa<T>`.
+- `src/Simansoft.SiGestao.Core/SiGestaoDbContext.cs` (novo); `ModeloExtensions.cs`: `EntidadeDeEmpresa<T>`; `UtcConverter.cs`: truncar ao microssegundo.
 - `tests/Simansoft.SiGestao.Core.Tests/`: `.csproj` (refere o `Testing`), `Sgbds.cs`, `RegistoTeste.cs`, `ContextoTeste.cs` e os quatro ficheiros de testes.
 
 ## Riscos

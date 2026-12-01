@@ -56,10 +56,20 @@ public static class VerificadorModelo
             violacoes.Add($"A entidade {nome} é de empresa e não tem o filtro «{ModeloExtensions.FiltroEmpresa}».");
         }
 
-        foreach (var propriedade in entidade.GetDeclaredProperties())
+        VerificarPropriedades(entidade, nome);
+
+        void VerificarPropriedades(ITypeBase tipo, string prefixo)
         {
-            VerificarPropriedade(nome, propriedade, violacoes);
-            Identificador("Coluna", propriedade.GetColumnName());
+            foreach (var propriedade in tipo.GetDeclaredProperties())
+            {
+                VerificarPropriedade(prefixo, propriedade, violacoes);
+                Identificador("Coluna", propriedade.GetColumnName());
+            }
+
+            foreach (var complexa in tipo.GetDeclaredComplexProperties())
+            {
+                VerificarPropriedades(complexa.ComplexType, $"{prefixo}.{complexa.Name}");
+            }
         }
 
         void Identificador(string tipo, string? identificador)

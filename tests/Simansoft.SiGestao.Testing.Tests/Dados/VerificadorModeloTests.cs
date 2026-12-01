@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Testing.Dados;
@@ -37,6 +38,14 @@ public class VerificadorModeloTests
     {
         public Guid Id { get; set; }
         public decimal? Valor { get; set; }
+    }
+
+    public readonly record struct Preco(decimal Valor);
+
+    public class ComPreco
+    {
+        public Guid Id { get; set; }
+        public Preco Preco { get; set; }
     }
 
     public class ComEstado
@@ -129,6 +138,7 @@ public class VerificadorModeloTests
     [Theory]
     [InlineData("decimal")]
     [InlineData("decimal?")]
+    [InlineData("conversor")]
     public void Verificar_DecimalSemPrecisao_UmaViolacao(string tipo)
     {
         var violacoes = Verificar(m =>
@@ -138,18 +148,30 @@ public class VerificadorModeloTests
                 m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
                 m.Entity<Cliente>().Property(x => x.Notas).TextoLivre();
             }
+            else if (tipo == "conversor")
+            {
+                m.Entity<ComPreco>().Property(x => x.Preco)
+                    .HasConversion(new ValueConverter<Preco, decimal>(p => p.Valor, v => new Preco(v)));
+            }
             else
             {
                 m.Entity<ComDecimalNulo>();
             }
         });
 
-        Assert.Contains(tipo == "decimal" ? nameof(Cliente.Saldo) : nameof(ComDecimalNulo.Valor), Assert.Single(violacoes));
+        var esperado = tipo switch
+        {
+            "decimal" => nameof(Cliente.Saldo),
+            "conversor" => nameof(ComPreco.Preco),
+            _ => nameof(ComDecimalNulo.Valor),
+        };
+        Assert.Contains(esperado, Assert.Single(violacoes));
     }
 
     [Theory]
     [InlineData("string")]
     [InlineData("enum")]
+    [InlineData("conversor")]
     public void Verificar_StringSemTamanho_UmaViolacao(string tipo)
     {
         var violacoes = Verificar(m =>
@@ -158,6 +180,10 @@ public class VerificadorModeloTests
             {
                 m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
                 m.Entity<Cliente>().Property(x => x.Saldo).HasPrecision(18, 2);
+            }
+            else if (tipo == "conversor")
+            {
+                m.Entity<ComEstado>().Property(x => x.Estado).HasConversion(new EnumToStringConverter<Estado>());
             }
             else
             {

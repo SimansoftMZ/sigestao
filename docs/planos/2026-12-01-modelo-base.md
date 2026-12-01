@@ -19,12 +19,15 @@ Unitários, em `tests/Simansoft.SiGestao.Core.Tests/`. Antes do código, falham 
 
 | Ficheiro | Teste | Entrada | Resultado esperado |
 |---|---|---|---|
-| `NumeroFiscalTests.cs` | `EValido_MzNoveAlgarismos_Verdadeiro` | `("MZ", "400000001")` | `true` |
+| `NumeroFiscalTests.cs` | `EValido_MzNoveAlgarismos_Verdadeiro` (Theory) | `("MZ", "400000001")`, `("MZ", "012345678")` | `true` |
 | | `EValido_MzInvalido_Falso` (Theory) | `"000000000"`, `"40000000A"`, 8 e 10 algarismos, `""`, `"٤٠٠٠٠٠٠٠١"` (algarismos árabes) | `false` |
-| | `EValido_OutroPaisAte20Caracteres_Verdadeiro` (Theory) | `("PT", "1")`, `("PT", 20 algarismos)` | `true` |
-| | `EValido_OutroPaisInvalido_Falso` (Theory) | `("PT", "")`, `("PT", "   ")`, `("PT", 21 caracteres)` | `false` |
+| | `EValido_OutroPaisAte20Caracteres_Verdadeiro` (Theory) | `("PT", "1")`, `("PT", 20 algarismos)`, `("PT", "ab12CD")` | `true` |
+| | `EValido_OutroPaisInvalido_Falso` (Theory) | `("PT", "")`, `("PT", "   ")`, `("PT", 21 caracteres)`, `("PT", " 123")`, `("PT", "12 34")`, `("PT", "12-34")`, `("PT", "É1")` | `false` |
+| | `EValido_NumeroNulo_Falso` (Theory) | `("MZ", null!)`, `("PT", null!)` | `false` |
 | `EmpresaTests.cs` | `Construtor_DadosValidos_GuardaValoresComIdVersao7` | `("Ferragens da Matola, Lda", "MZ", "400000001")` | propriedades iguais; `Id.Version == 7` |
 | | `Construtor_DadoInvalido_LancaArgumentException` (Theory) | nome `""`, `"  "` ou com 201 caracteres; país `"mz"`, `"MOZ"` ou `"M1"`; NUIT `"000000000"` | `ArgumentException` |
+| | `Construtor_NumeroFiscalNulo_LancaArgumentException` | `("Empresa", "MZ", null!)` | `ArgumentException` (não `NullReferenceException`) |
+| | `Construtor_OutroPaisMinusculas_GuardaEmMaiusculas` | `("Empresa", "PT", "ab12")` | `NumeroFiscal == "AB12"` |
 | | `Nome_ValorInvalido_LancaArgumentExceptionEMantemNome` | `empresa.Nome = ""` | `ArgumentException`; `Nome` inalterado |
 | `EmpresaActualTests.cs` | `Id_SemDefinir_ENulo` | `new EmpresaActual()` | `Id == null` |
 | | `Definir_PrimeiraVez_GuardaId` | `Definir(a)` | `Id == a` |
@@ -38,12 +41,13 @@ Tipos novos em `Simansoft.SiGestao.Core`, com comentário XML:
 - `abstract class Entidade`: `Guid Id { get; private set; } = Guid.CreateVersion7()`; `[ConcurrencyCheck] int Versao { get; private set; }`.
 - `abstract class EntidadeDeEmpresa : Entidade`: `[ConcurrencyCheck] Guid EmpresaId { get; private set; }`.
 - `sealed class Empresa : Entidade`: construtor `(string nome, string pais, string numeroFiscal)` que valida; `Nome` com `set` que valida; `Pais` e `NumeroFiscal` só se definem na criação; construtor privado sem parâmetros, para o EF materializar sem validar.
-- `static class NumeroFiscal`: `bool EValido(string pais, string numero)`, um só `switch` por país (D8).
+- `static class NumeroFiscal`: `bool EValido(string pais, string numero)`, um só `switch` por país (D8); um número nulo é inválido. `MZ`: 9 algarismos ASCII, diferente de `000000000`. Outro país: 1 a 20 letras e algarismos ASCII, sem espaços nem outros caracteres. A `Empresa` guarda o número em maiúsculas (`ToUpperInvariant`), para o índice único `(Pais, NumeroFiscal)` não depender da collation (ADR 0004).
 - `sealed class EmpresaActual`: `Guid? Id`; `void Definir(Guid empresaId)`, no máximo uma vez.
 - `sealed class UtcConverter : ValueConverter<DateTime, DateTime>`: recusa na escrita o `Kind` que não seja UTC; devolve sempre `Kind` UTC na leitura.
 
 ## Ficheiros a tocar
-- `Directory.Packages.props`: `Microsoft.EntityFrameworkCore.Relational`, última 11.x estável (pelo menos 11.0.0).
+- `Directory.Packages.props`: `Microsoft.EntityFrameworkCore.Relational`, última 11.x estável (pelo menos 11.0.0), por ordem alfabética.
+- `docs/especificacoes/2026-11-30-plataforma-design.md`: regra do número fiscal de outros países (secção 7 e critério 6), decidida pelo responsável na revisão.
 - `src/Simansoft.SiGestao.Core/Simansoft.SiGestao.Core.csproj`: `PackageReference` a esse pacote.
 - `src/Simansoft.SiGestao.Core/`: `Entidade.cs`, `EntidadeDeEmpresa.cs`, `Empresa.cs`, `NumeroFiscal.cs`, `EmpresaActual.cs` e `UtcConverter.cs` (novos); `InformacaoProduto.cs`: comentário de `Licenca`.
 - `tests/Simansoft.SiGestao.Core.Tests/`: os quatro ficheiros de testes (novos).

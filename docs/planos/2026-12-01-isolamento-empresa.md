@@ -28,11 +28,13 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com `Sg
 | | `SaveChanges_DuasAlteracoes_VersaoTres` | duas alterações gravadas | `Versao == 3` |
 | | `SaveChanges_AlteracaoEmSimultaneo_LancaDbUpdateConcurrencyException` | dois contextos de A alteram o mesmo registo | o segundo lança |
 | `ModeloTests.cs` | `Ler_DateTimeEmUtc_DevolveKindUtc` | `Momento` e `MomentoOpcional` em UTC; leitura noutro contexto | `Kind == Utc` nos dois |
+| | `Ler_DateTimeComTicks_DevolveValorAoMicrossegundo` | `Momento` com ticks abaixo do microssegundo; leitura noutro contexto | igual ao valor truncado ao microssegundo, nos dois SGBD |
+| | `Ler_EmpresaQueOConstrutorRecusaria_Materializa` | `Empresa` gravada e `Nome` posto a `""` com `ExecuteUpdate`; leitura noutro contexto | lê-se sem excepção (o EF usa o construtor privado) |
 | | `SaveChanges_PaisENumeroFiscalRepetidos_LancaDbUpdateException` | duas empresas `("MZ", "400000009")` | `DbUpdateException` |
 | | `Model_EntidadeDeEmpresa_RegistaFiltroChaveIndiceETokens` | modelo do `ContextoTeste` | filtro «Empresa»; FK `FK_RegistoTeste_Empresa` sem cascata; índice `IX_RegistoTeste_Empresa` em `EmpresaId`; `EmpresaId` e `Versao` tokens de concorrência |
 
 Tipos e membros novos em `Simansoft.SiGestao.Core`:
-- `abstract class SiGestaoDbContext : DbContext`: construtor `protected (DbContextOptions opcoes, EmpresaActual empresaActual)` com `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`; `Guid? EmpresaActualId`; `OnModelCreating` configura a `Empresa` (`Nome` 200, `Pais` 2, `NumeroFiscal` 20, índice único `(Pais, NumeroFiscal)`); `ConfigureConventions` aplica o `UtcConverter` a `DateTime` e `DateTime?`; `SaveChanges(bool)` e `SaveChangesAsync(bool, CancellationToken)` chamam `DetectChanges`, põem a `Versao` (1 na inserção, mais 1 em cada alteração) e aplicam as regras de escrita da secção 8.
+- `abstract class SiGestaoDbContext : DbContext`: construtor `protected (DbContextOptions opcoes, EmpresaActual empresaActual)` com `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`; `Guid? EmpresaActualId`; `OnModelCreating` configura a `Empresa` (`Nome` 200, `Pais` 2, `NumeroFiscal` 20, índice único `(Pais, NumeroFiscal)`); `ConfigureConventions` aplica o `UtcConverter` e a precisão 6 (microssegundos, o máximo do PostgreSQL) a `DateTime` e `DateTime?`, para o mesmo valor se ler igual nos dois SGBD; `SaveChanges(bool)` e `SaveChangesAsync(bool, CancellationToken)` chamam `DetectChanges`, põem a `Versao` (1 na inserção, mais 1 em cada alteração) e aplicam as regras de escrita da secção 8.
 - `ModeloExtensions.EntidadeDeEmpresa<[DynamicallyAccessedMembers(…)] T>(this ModelBuilder, SiGestaoDbContext contexto) where T : EntidadeDeEmpresa`, que devolve `EntityTypeBuilder<T>`: `HasQueryFilter(FiltroEmpresa, e => e.EmpresaId == contexto.EmpresaActualId)`, chave estrangeira para `Empresa` com `DeleteBehavior.Restrict` e nome `FK_{Tabela}_Empresa`, índice em `EmpresaId` com o nome `IX_{Tabela}_Empresa` (o nome por omissão, `IX_{Tabela}_EmpresaId`, limitaria as tabelas a 17 caracteres; assim cabem 19, como na chave estrangeira).
 
 ## Ficheiros a tocar
@@ -49,4 +51,4 @@ Tipos e membros novos em `Simansoft.SiGestao.Core`:
 
 ## Etapas condicionais
 - **Revisão de dados:** sim; cria o primeiro `DbContext` e a configuração da `Empresa`.
-- **Documentação:** sim; `docs/guias/convencoes.md` (tabelas no singular, `Set<T>()` sem `DbSet`, `EntidadeDeEmpresa<T>()`, `ApplyConfiguration` uma a uma, sem pooling) e `docs/arquitectura/visao-geral.md` (composição do modelo: `Core`, módulos e distro).
+- **Documentação:** sim; `docs/guias/convencoes.md` (tabelas no singular, `Set<T>()` sem `DbSet`, `EntidadeDeEmpresa<T>()`, `ApplyConfiguration` uma a uma, sem pooling, `Add` para linhas novas, porque o `Id` nasce preenchido e `Update` ou `Attach` marcam-nas como alteradas, datas ao microssegundo) e `docs/arquitectura/visao-geral.md` (composição do modelo: `Core`, módulos e distro).

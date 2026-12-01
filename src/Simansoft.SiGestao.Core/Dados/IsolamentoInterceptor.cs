@@ -24,6 +24,11 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             throw new InvalidOperationException("Não é permitido atribuir a empresa numa actualização em lote.");
         }
 
+        if (visitante.SettersDesconhecidos)
+        {
+            throw new InvalidOperationException("Forma não reconhecida de actualização em lote; recusada.");
+        }
+
         if (visitante.IgnoraFiltroEmpresa)
         {
             if (visitante.EscritaEmLote)
@@ -31,9 +36,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 throw new InvalidOperationException("Uma escrita em lote não pode ignorar o filtro da empresa.");
             }
 
-            var semTracking = visitante.Tracking
-                ?? eventData.Context?.ChangeTracker.QueryTrackingBehavior == QueryTrackingBehavior.NoTracking;
-            if (!semTracking)
+            if (visitante.AsTrackingPresente || !TrackingExteriorSemTracking(queryExpression))
             {
                 throw new InvalidOperationException(
                     "Ler entre empresas exige IgnoreQueryFilters([\"Empresa\"]) com AsNoTracking na própria query.");
@@ -41,6 +44,29 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         }
 
         return queryExpression;
+    }
+
+    // Segue a cadeia da fonte (Arguments[0]) sem entrar nos lambdas; sem operador de tracking não há garantia.
+    private static bool TrackingExteriorSemTracking(Expression raiz)
+    {
+        while (raiz is MethodCallExpression { Arguments.Count: > 0 } chamada)
+        {
+            if (chamada.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions))
+            {
+                switch (chamada.Method.Name)
+                {
+                    case nameof(EntityFrameworkQueryableExtensions.AsNoTracking):
+                    case nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution):
+                        return true;
+                    case nameof(EntityFrameworkQueryableExtensions.AsTracking):
+                        return false;
+                }
+            }
+
+            raiz = chamada.Arguments[0];
+        }
+
+        return false;
     }
 
     private sealed class Visitante : ExpressionVisitor
@@ -51,10 +77,9 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
         public bool EscritaEmLote { get; private set; }
 
-        /// <summary>Verdadeiro se o operador de tracking mais exterior é sem tracking; nulo se não houver operador.</summary>
-        public bool? Tracking { get; private set; }
+        public bool AsTrackingPresente { get; private set; }
 
-        private bool _trackingFixado;
+        public bool SettersDesconhecidos { get; private set; }
 
         protected override Expression VisitMethodCall(MethodCallExpression no)
         {
@@ -73,12 +98,8 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                     case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
                         IgnoraFiltroEmpresa |= IgnoraEmpresa(no);
                         break;
-                    case nameof(EntityFrameworkQueryableExtensions.AsNoTracking):
-                    case nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution):
-                        FixarTracking(true);
-                        break;
                     case nameof(EntityFrameworkQueryableExtensions.AsTracking):
-                        FixarTracking(false);
+                        AsTrackingPresente = true;
                         break;
                 }
             }
@@ -86,31 +107,26 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             return base.VisitMethodCall(no);
         }
 
-        // A visita é de fora para dentro, por isso o primeiro operador de tracking encontrado é o mais exterior.
-        private void FixarTracking(bool semTracking)
-        {
-            if (!_trackingFixado)
-            {
-                _trackingFixado = true;
-                Tracking = semTracking;
-            }
-        }
-
         private static bool IgnoraEmpresa(MethodCallExpression no) =>
             no.Arguments.Count == 1
-            || (no.Arguments[1] is ConstantExpression { Value: IEnumerable<string> nomes }
-                && nomes.Contains(ModeloExtensions.FiltroEmpresa));
+            || no.Arguments[1] is not ConstantExpression { Value: IEnumerable<string> nomes }
+            || nomes.Contains(ModeloExtensions.FiltroEmpresa);
 
         // No EF Core 11 os setters chegam como new[] { new Tuple(seletor, valor), ... }; só o seletor interessa.
-        private static bool TocaEmpresaId(MethodCallExpression no)
+        private bool TocaEmpresaId(MethodCallExpression no)
         {
             var procura = new ProcuraEmpresaId();
-            if (no.Arguments[1] is NewArrayExpression { Expressions: var pares })
+            if (no.Arguments[1] is NewArrayExpression { Expressions: var pares }
+                && pares.All(p => p is NewExpression { Arguments.Count: > 0 }))
             {
-                foreach (var par in pares.OfType<NewExpression>())
+                foreach (var par in pares.Cast<NewExpression>())
                 {
                     procura.Visit(par.Arguments[0]);
                 }
+            }
+            else
+            {
+                SettersDesconhecidos = true;
             }
 
             return procura.Encontrou;

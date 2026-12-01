@@ -2,10 +2,12 @@ namespace Simansoft.SiGestao.Core.Tests;
 
 public class NumeroFiscalTests
 {
-    [Fact]
-    public void EValido_MzNoveAlgarismos_Verdadeiro()
+    [Theory]
+    [InlineData("MZ", "400000001")]
+    [InlineData("MZ", "012345678")]
+    public void EValido_MzNoveAlgarismos_Verdadeiro(string pais, string numero)
     {
-        Assert.True(NumeroFiscal.EValido("MZ", "400000001"));
+        Assert.True(NumeroFiscal.EValido(pais, numero));
     }
 
     [Theory]
@@ -23,6 +25,7 @@ public class NumeroFiscalTests
     [Theory]
     [InlineData("PT", "1")]
     [InlineData("PT", "12345678901234567890")]
+    [InlineData("PT", "ab12CD")]
     public void EValido_OutroPaisAte20Caracteres_Verdadeiro(string pais, string numero)
     {
         Assert.True(NumeroFiscal.EValido(pais, numero));
@@ -32,8 +35,20 @@ public class NumeroFiscalTests
     [InlineData("PT", "")]
     [InlineData("PT", "   ")]
     [InlineData("PT", "123456789012345678901")]
+    [InlineData("PT", " 123")]
+    [InlineData("PT", "12 34")]
+    [InlineData("PT", "12-34")]
+    [InlineData("PT", "É1")]
     public void EValido_OutroPaisInvalido_Falso(string pais, string numero)
     {
         Assert.False(NumeroFiscal.EValido(pais, numero));
+    }
+
+    [Theory]
+    [InlineData("MZ")]
+    [InlineData("PT")]
+    public void EValido_NumeroNulo_Falso(string pais)
+    {
+        Assert.False(NumeroFiscal.EValido(pais, null!));
     }
 }

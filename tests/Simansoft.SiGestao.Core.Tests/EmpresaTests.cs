@@ -32,6 +32,22 @@ public class EmpresaTests
     }
 
     [Fact]
+    public void Construtor_NumeroFiscalNulo_LancaArgumentException()
+    {
+        var ex = Record.Exception(() => new Empresa("Empresa", "MZ", null!));
+
+        Assert.IsAssignableFrom<ArgumentException>(ex);
+    }
+
+    [Fact]
+    public void Construtor_OutroPaisMinusculas_GuardaEmMaiusculas()
+    {
+        var empresa = new Empresa("Empresa", "PT", "ab12");
+
+        Assert.Equal("AB12", empresa.NumeroFiscal);
+    }
+
+    [Fact]
     public void Nome_ValorInvalido_LancaArgumentExceptionEMantemNome()
     {
         var empresa = new Empresa("Ferragens da Matola, Lda", "MZ", "400000001");

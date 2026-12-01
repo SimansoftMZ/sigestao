@@ -55,7 +55,7 @@ Os cenários de dados fictícios crescem com cada sub-projecto: utilizadores no 
 | D4 | Tipos base | `Entidade`: `Id` (`Guid` v7, gerado pela aplicação) e `Versao` (`int`, token de concorrência). `EntidadeDeEmpresa`: acrescenta `EmpresaId`, que não muda depois de criado e também é token de concorrência. | 0014 |
 | D5 | Nomes de tabelas | A tabela tem o nome da entidade, no singular. Os contextos não declaram propriedades `DbSet` e usam `Set<T>()`. | 0014 |
 | D6 | `DateTime` | Há um conversor em todas as propriedades `DateTime` e `DateTime?`, por convenção. Na escrita, um `Kind` que não seja UTC dá excepção; na leitura, o `Kind` é sempre UTC. | 0014 |
-| D7 | Empresa | `Nome`, `Pais` (ISO 3166-1 alfa-2) e `NumeroFiscal`; o par `(Pais, NumeroFiscal)` é único. O número fiscal valida-se por país; nesta fase só `MZ` tem regra (NUIT, D8). | — |
+| D7 | Empresa | `Nome`, `Pais` (ISO 3166-1 alfa-2) e `NumeroFiscal`; o par `(Pais, NumeroFiscal)` é único. O número fiscal valida-se por país; nesta fase só `MZ` tem regra própria (NUIT, D8), e os outros países aceitam 1 a 20 letras e algarismos, guardados em maiúsculas (secção 7). | — |
 | D8 | NUIT | Exactamente 9 algarismos. `000000000` fica reservado ao consumidor final e não pode ser o número fiscal de uma empresa. Não há dígito de controlo conhecido; se a Autoridade Tributária publicar um, acrescenta-se num só sítio. | — |
 | D9 | Versões de SGBD | O Nível 1 testa-se na última versão estável de cada SGBD, que hoje é o PostgreSQL 19 e o SQL Server 2025 (ADR 0004, emendado em 2026-11-30). Só essas versões são suportadas: o SQL Server 2022 e as versões anteriores deixam de o ser, e a prova pendente desde os ADR 0004 e 0007 passa a fazer-se no SQL Server 2025. | 0004 e 0016 |
 | D10 | Integração no CI | Os testes de integração correm dentro do job «Compilar e testar», contra os dois SGBD, com Testcontainers. O nome do check obrigatório não muda e as definições do repositório ficam como estão. | 0016 |
@@ -167,9 +167,9 @@ Os avisos que o construtor anotado provoca aparecem no host, que corre em JIT pe
 | País | Regra |
 |---|---|
 | `MZ` | Exactamente 9 algarismos, diferente de `000000000` |
-| Outro | Não vazio, até 20 caracteres |
+| Outro | 1 a 20 letras e algarismos ASCII, sem espaços nem outros caracteres |
 
-Para acrescentar um país, junta-se um caso ao `switch` e os testes correspondentes.
+Um número nulo é inválido. A `Empresa` guarda o número fiscal em maiúsculas, para o índice único `(Pais, NumeroFiscal)` se comportar igual em qualquer collation (ADR 0004); decidido pelo responsável na revisão da implementação, em 2026-12-01. Para acrescentar um país, junta-se um caso ao `switch` e os testes correspondentes.
 
 ### Regras que a base aplica sozinha
 
@@ -296,7 +296,7 @@ Os nomes seguem `Metodo_Cenario_Resultado` (guia de testes).
    - o conflito de `Versao` dá excepção;
    - o `DateTime` lido tem `Kind` UTC;
    - o `(Pais, NumeroFiscal)` duplicado é recusado.
-6. Existem testes que provam que `NumeroFiscal.EValido` aceita 9 algarismos e recusa `000000000`, letras e outros tamanhos para `MZ`, e aceita até 20 caracteres não vazios para outro país; e que um `DateTime` que não seja UTC é recusado na escrita.
+6. Existem testes que provam que `NumeroFiscal.EValido` aceita 9 algarismos e recusa `000000000`, letras e outros tamanhos para `MZ`, e aceita 1 a 20 letras e algarismos ASCII para outro país, que a `Empresa` guarda em maiúsculas; e que um `DateTime` que não seja UTC é recusado na escrita.
 7. O gerador com a semente 42 produz os valores fixados no teste, os NUIT gerados são válidos e únicos, e o cenário `Demonstracao` é igual em cada execução.
 8. Num PostgreSQL 19 e num SQL Server 2025 vazios, `migrar` seguido de `semear --cenario Demonstracao` deixa a base com as 23 empresas do cenário; um segundo `semear` é recusado e não altera a base.
 9. Cada regra do `VerificadorModelo` tem um teste que falha quando a regra é violada, e o modelo da Comunidade não tem violações.

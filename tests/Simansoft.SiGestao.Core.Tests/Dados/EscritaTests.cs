@@ -16,6 +16,9 @@ public class EscritaTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Operacao>> TodosComOperacao =>
         Sgbds.Com(Operacao.Novo, Operacao.Alterado, Operacao.Eliminado);
 
+    public static IEnumerable<TheoryDataRow<string, Operacao>> AlterarEEliminar =>
+        Sgbds.Com(Operacao.Alterado, Operacao.Eliminado);
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task SaveChanges_NovoSemEmpresaId_RecebeEmpresaActiva(string sgbd)
@@ -94,8 +97,8 @@ public class EscritaTests(ContentoresSgbd contentores)
     }
 
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task SaveChanges_AnexadoComIdDeOutraEmpresa_LancaConcorrenciaELinhaIntacta(string sgbd)
+    [MemberData(nameof(AlterarEEliminar))]
+    public async Task SaveChanges_AnexadoComIdDeOutraEmpresa_LancaConcorrenciaELinhaIntacta(string sgbd, Operacao operacao)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         var deB = (await bd.GravarAsync(bd.B, 1))[0];
@@ -104,7 +107,17 @@ public class EscritaTests(ContentoresSgbd contentores)
         var entrada = contexto.Entry(forjado);
         entrada.Property(e => e.Id).CurrentValue = deB.Id;
         entrada.Property(e => e.EmpresaId).CurrentValue = bd.A;
-        contexto.Update(forjado);
+        if (operacao == Operacao.Alterado)
+        {
+            contexto.Update(forjado);
+        }
+        else
+        {
+            contexto.Attach(forjado);
+            contexto.Remove(forjado);
+        }
+
+        entrada.Property(e => e.Versao).OriginalValue = deB.Versao;
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => contexto.SaveChangesAsync(TestContext.Current.CancellationToken));
 
@@ -113,5 +126,66 @@ public class EscritaTests(ContentoresSgbd contentores)
         Assert.Equal(bd.B, linha.EmpresaId);
         Assert.Equal("teste", linha.Descricao);
         Assert.Equal(deB.Versao, linha.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(AlterarEEliminar))]
+    public async Task SaveChanges_EmpresaIdOriginalDeOutraEmpresa_Lanca(string sgbd, Operacao operacao)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var deB = (await bd.GravarAsync(bd.B, 1))[0];
+        await using var contexto = bd.Abrir(bd.A);
+        var forjado = new RegistoTeste { Descricao = "forjado" };
+        var entrada = contexto.Entry(forjado);
+        entrada.Property(e => e.Id).CurrentValue = deB.Id;
+        entrada.Property(e => e.EmpresaId).CurrentValue = bd.B;
+        entrada.Property(e => e.Versao).CurrentValue = deB.Versao;
+        contexto.Attach(forjado);
+        entrada.Property(e => e.EmpresaId).CurrentValue = bd.A;
+        if (operacao == Operacao.Alterado)
+        {
+            forjado.Descricao = "alterado";
+        }
+        else
+        {
+            contexto.Remove(forjado);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        var linha = Assert.Single(await bd.LerTodosAsync());
+        Assert.Equal(deB.Id, linha.Id);
+        Assert.Equal(bd.B, linha.EmpresaId);
+        Assert.Equal("teste", linha.Descricao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SaveChangesSincrono_EmpresaIdDeOutraEmpresa_Lanca(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var forjado = new RegistoTeste { Descricao = "forjado" };
+        contexto.Entry(forjado).Property(e => e.EmpresaId).CurrentValue = bd.B;
+        contexto.Add(forjado);
+
+        Assert.Throws<InvalidOperationException>(() => contexto.SaveChanges());
+
+        Assert.Empty(await bd.LerTodosAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SaveChangesAsync_Recusa_DevolveTarefaComFalha(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var forjado = new RegistoTeste { Descricao = "forjado" };
+        contexto.Entry(forjado).Property(e => e.EmpresaId).CurrentValue = bd.B;
+        contexto.Add(forjado);
+
+        var tarefa = contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tarefa);
     }
 }

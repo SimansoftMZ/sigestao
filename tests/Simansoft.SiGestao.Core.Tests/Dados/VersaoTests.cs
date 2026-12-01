@@ -20,23 +20,38 @@ public class VersaoTests(ContentoresSgbd contentores)
         Assert.Equal(1, registo.Versao);
     }
 
+    public static IEnumerable<TheoryDataRow<string, bool>> TodosSincronoOuAssincrono =>
+        Sgbds.Com(false, true);
+
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task SaveChanges_DuasAlteracoes_VersaoTres(string sgbd)
+    [MemberData(nameof(TodosSincronoOuAssincrono))]
+    public async Task SaveChanges_DuasAlteracoes_VersaoTres(string sgbd, bool assincrono)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         await using var contexto = bd.Abrir(bd.A);
         var registo = new RegistoTeste();
         contexto.Add(registo);
-        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await Gravar(contexto, assincrono);
 
         registo.Descricao = "um";
-        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await Gravar(contexto, assincrono);
         registo.Descricao = "dois";
-        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await Gravar(contexto, assincrono);
 
         Assert.Equal(3, registo.Versao);
         Assert.Equal(3, Assert.Single(await bd.LerTodosAsync()).Versao);
+    }
+
+    private static async Task Gravar(DbContext contexto, bool assincrono)
+    {
+        if (assincrono)
+        {
+            await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            contexto.SaveChanges();
+        }
     }
 
     [Theory]

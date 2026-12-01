@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Dados;
 
 namespace Simansoft.SiGestao.Core.Tests.Dados;
 
@@ -89,5 +92,17 @@ public class ModeloTests(ContentoresSgbd contentores)
         Assert.Equal("IX_RegistoTeste_Empresa", indice.GetDatabaseName());
         Assert.True(entidade.FindProperty("EmpresaId")!.IsConcurrencyToken);
         Assert.True(entidade.FindProperty("Versao")!.IsConcurrencyToken);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Verificar_ModeloDoContextoTeste_SemViolacoes(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(null);
+
+        var violacoes = VerificadorModelo.Verificar(contexto.GetService<IDesignTimeModel>().Model);
+
+        Assert.Empty(violacoes);
     }
 }

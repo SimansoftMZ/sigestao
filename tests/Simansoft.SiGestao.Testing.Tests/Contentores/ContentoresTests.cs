@@ -34,4 +34,18 @@ public class ContentoresTests(ContentoresSgbd contentores)
         await contexto.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
         Assert.StartsWith(prefixo, contexto.Database.GetDbConnection().ServerVersion);
     }
+
+    [Fact]
+    public async Task ObterAsync_SgbdDesconhecido_LancaArgumentException()
+    {
+        await using var novos = new ContentoresSgbd();
+        Task<ContentorSgbd>? tarefa = null;
+
+        Assert.Throws<ArgumentException>(() =>
+        {
+            tarefa = novos.ObterAsync("Oracle", TestContext.Current.CancellationToken);
+        });
+
+        Assert.Null(tarefa);
+    }
 }

@@ -27,6 +27,24 @@ public class VerificadorModeloTests
         public Cliente? Cliente { get; set; }
     }
 
+    public enum Estado
+    {
+        Aberto,
+        Fechado,
+    }
+
+    public class ComDecimalNulo
+    {
+        public Guid Id { get; set; }
+        public decimal? Valor { get; set; }
+    }
+
+    public class ComEstado
+    {
+        public Guid Id { get; set; }
+        public Estado Estado { get; set; }
+    }
+
     public class Factura : EntidadeDeEmpresa;
 
     private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
@@ -70,6 +88,7 @@ public class VerificadorModeloTests
     [InlineData("chave primária")]
     [InlineData("índice")]
     [InlineData("chave estrangeira")]
+    [InlineData("chave alternativa")]
     public void Verificar_IdentificadorCom31Caracteres_UmaViolacao(string tipo)
     {
         var nome = new string('x', 31);
@@ -92,6 +111,9 @@ public class VerificadorModeloTests
                     case "índice":
                         c.HasIndex(x => x.Nome).HasDatabaseName(nome);
                         break;
+                    case "chave alternativa":
+                        c.HasAlternateKey(x => x.Contagem).HasName(nome);
+                        break;
                     default:
                         m.Entity<Pedido>().HasOne(p => p.Cliente).WithMany()
                             .HasForeignKey(p => p.ClienteId).HasConstraintName(nome);
@@ -104,25 +126,66 @@ public class VerificadorModeloTests
         Assert.Contains(nome, violacao);
     }
 
-    [Fact]
-    public void Verificar_DecimalSemPrecisao_UmaViolacao()
+    [Theory]
+    [InlineData("decimal")]
+    [InlineData("decimal?")]
+    public void Verificar_DecimalSemPrecisao_UmaViolacao(string tipo)
     {
         var violacoes = Verificar(m =>
         {
-            m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
-            m.Entity<Cliente>().Property(x => x.Notas).TextoLivre();
+            if (tipo == "decimal")
+            {
+                m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
+                m.Entity<Cliente>().Property(x => x.Notas).TextoLivre();
+            }
+            else
+            {
+                m.Entity<ComDecimalNulo>();
+            }
         });
 
-        Assert.Contains(nameof(Cliente.Saldo), Assert.Single(violacoes));
+        Assert.Contains(tipo == "decimal" ? nameof(Cliente.Saldo) : nameof(ComDecimalNulo.Valor), Assert.Single(violacoes));
     }
 
-    [Fact]
-    public void Verificar_StringSemTamanho_UmaViolacao()
+    [Theory]
+    [InlineData("string")]
+    [InlineData("enum")]
+    public void Verificar_StringSemTamanho_UmaViolacao(string tipo)
     {
         var violacoes = Verificar(m =>
         {
-            m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
-            m.Entity<Cliente>().Property(x => x.Saldo).HasPrecision(18, 2);
+            if (tipo == "string")
+            {
+                m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
+                m.Entity<Cliente>().Property(x => x.Saldo).HasPrecision(18, 2);
+            }
+            else
+            {
+                m.Entity<ComEstado>().Property(x => x.Estado).HasConversion<string>();
+            }
+        });
+
+        Assert.Contains(tipo == "string" ? nameof(Cliente.Notas) : nameof(ComEstado.Estado), Assert.Single(violacoes));
+    }
+
+    [Theory]
+    [InlineData("índice")]
+    [InlineData("chave alternativa")]
+    public void Verificar_TextoLivreEmChaveOuIndice_UmaViolacao(string tipo)
+    {
+        var violacoes = Verificar(m =>
+        {
+            ClienteConforme(m, c =>
+            {
+                if (tipo == "índice")
+                {
+                    c.HasIndex(x => x.Notas);
+                }
+                else
+                {
+                    c.HasAlternateKey(x => x.Notas);
+                }
+            });
         });
 
         Assert.Contains(nameof(Cliente.Notas), Assert.Single(violacoes));

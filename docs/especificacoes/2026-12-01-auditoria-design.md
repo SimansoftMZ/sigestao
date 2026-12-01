@@ -130,7 +130,9 @@ A base marca:
 
 ### Escritas em lote (A8)
 
-O mesmo interceptor, numa entidade auditada, só aceita o `ExecuteUpdate` que altera apenas a `Versao`, e recusa antes de ir à base qualquer outro `ExecuteUpdate` e qualquer `ExecuteDelete`. Todos os usos previstos são bloqueios desses: a série do numerador (sub-projecto 2), o perfil Administrador e os administradores da instalação (3), os convites (3b) e o utilizador ao retirar formas de entrar (3c). As entidades fora da auditoria seguem só as regras dos ADR 0015 e 0018.
+O mesmo interceptor, numa entidade auditada, só aceita o `ExecuteUpdate` que altera apenas a `Versao`, e recusa antes de ir à base qualquer outro `ExecuteUpdate` e qualquer `ExecuteDelete`. Os bloqueios previstos são todos desses: a série do numerador (sub-projecto 2), o perfil Administrador, que o 3b também usa para os convites, e os administradores da instalação (3), e o utilizador ao retirar formas de entrar (3c). As entidades fora da auditoria seguem só as regras dos ADR 0015 e 0018.
+
+O único `ExecuteUpdate` previsto que mudava outro campo era o cancelamento dos convites pendentes quando se dá um acesso (3b), que passava o `Estado` a `Cancelado`. Esta especificação revê-o: depois do bloqueio do perfil Administrador, a operação lê os convites pendentes (no máximo um por empresa e email) e cancela-os pelo `SaveChanges`, na mesma transacção, e cada cancelamento fica registado. O bloqueio já serializa as operações que dão acessos e criam convites; um conflito de `Versao` com outra operação responde 409, como as restantes.
 
 ### Limites
 
@@ -144,6 +146,7 @@ O mesmo interceptor, numa entidade auditada, só aceita o `ExecuteUpdate` que al
 Serviço do `Core`, com âmbito por pedido, que o `SaveChanges` lê: `AutorId`, `Ip`, `Origem` (por omissão `Sistema`) e `Correlacao` (`Guid` v7, criado com o âmbito).
 
 - O middleware do `Api` preenche `Origem = Api` e o `Ip` em todos os pedidos e, depois de ler o utilizador (secção 7 da especificação da identidade), o `AutorId`. Nos endpoints anónimos o `AutorId` fica nulo.
+- Os endpoints de entrada, que são anónimos, preenchem o `AutorId` com o utilizador logo que validam a credencial, antes de gravar. Assim, o `Seguranca.Entrada` e as alterações gravadas com ele, como o `LoginExterno` criado pela associação automática do 3c, ficam com esse autor. Numa falha, o autor fica nulo.
 - Os comandos do host (`criar-administrador`, `semear`, `migrar`) preenchem `Origem = Comando`, sem autor.
 
 ### Registar um evento
@@ -203,12 +206,12 @@ Sem dependências novas.
 | Projecto | Tipo | O que prova |
 |---|---|---|
 | `Core.Tests` | Integração, nos dois SGBD | Criação, alteração e eliminação geram registos com os valores certos; alterar só a `Versao` não gera registo; campo oculto sem valor; campo fora da auditoria não aparece; alterar só campos fora não gera registo; entidade fora da auditoria não gera registo; `byte[]` oculto; a `Empresa` criada ou alterada leva o seu `Id`; o `AfectadoId` vem da marca; gravação falhada por conflito de `Versao` não deixa registos e a nova tentativa não os duplica; transacção revertida não deixa registos; `RegistoAuditoria` alterado ou eliminado recusado, e `ExecuteUpdate` e `ExecuteDelete` sobre ele também; em entidade auditada, `ExecuteUpdate` de outro campo e `ExecuteDelete` recusados antes de ir à base, e o bloqueio da `Versao` passa; filtro com empresa activa só mostra os registos dela, e sem empresa só os sem empresa; os registos de uma gravação têm o mesmo `Momento` e a mesma `Correlacao` |
-| `Api.Tests` | Integração, nos dois SGBD | Cada forma de entrar regista `Seguranca.Entrada`, com o IP e o autor; falha numa conta conhecida regista `Seguranca.FalhaEntrada`, numa desconhecida não regista nada; a 5.ª falha regista `Seguranca.Bloqueio`; renovar não regista; a redefinição pelo IT regista o evento na empresa do pedido e a alteração sem empresa, que o utilizador vê em `eu/actividade`; a do administrador da instalação regista o evento sem empresa; a recuperação regista `Seguranca.RecuperacaoConcluida`; consulta sem a permissão dá 403; os registos de outra empresa nunca aparecem; o administrador da instalação vê só os registos sem empresa, e `X-Empresa` na sua rota dá 400; filtros e cursor; nenhum hash, carimbo, token ou nonce aparece nos `Dados` |
+| `Api.Tests` | Integração, nos dois SGBD | Cada forma de entrar regista `Seguranca.Entrada`, com o IP e o próprio utilizador como autor; o `LoginExterno` criado pela associação automática fica com o mesmo autor; dar um acesso regista o cancelamento do convite pendente; falha numa conta conhecida regista `Seguranca.FalhaEntrada`, numa desconhecida não regista nada; a 5.ª falha regista `Seguranca.Bloqueio`; renovar não regista; a redefinição pelo IT regista o evento na empresa do pedido e a alteração sem empresa, que o utilizador vê em `eu/actividade`; a do administrador da instalação regista o evento sem empresa; a recuperação regista `Seguranca.RecuperacaoConcluida`; consulta sem a permissão dá 403; os registos de outra empresa nunca aparecem; o administrador da instalação vê só os registos sem empresa, e `X-Empresa` na sua rota dá 400; filtros e cursor; nenhum hash, carimbo, token ou nonce aparece nos `Dados` |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `Auditoria` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações; as rotas novas estão documentadas no OpenAPI |
 
 ## 9. Documentação
 
-**Neste pull request:** esta especificação; ADR 0024 (auditoria); glossário com os termos novos; `ROADMAP.md`.
+**Neste pull request:** esta especificação; ADR 0024 (auditoria); glossário com os termos novos; `ROADMAP.md`; e, na especificação do 3b, o cancelamento dos convites pendentes pelo `SaveChanges` (secção 5).
 
 **Na implementação** (etapa do `documentador`):
 

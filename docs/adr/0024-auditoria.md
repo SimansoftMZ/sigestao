@@ -32,6 +32,7 @@ A especificação da plataforma reservou o sub-projecto 4 para a Auditoria: quem
 ## Consequências
 
 - Cada gravação faz uma inserção a mais por entidade alterada.
+- O cancelamento dos convites pendentes quando se dá um acesso (ADR 0021) passa a ler os convites e a gravá-los pelo `SaveChanges`, em vez de um `ExecuteUpdate`.
 - Um módulo que queira alterar muitas linhas de uma vez lê-as e grava-as pelo `SaveChanges`, ou marca a entidade como fora da auditoria, o que fica visível na revisão.
 - As linhas que a base apaga em cascata, sem passar pelo contexto, não têm registo próprio.
 - O «antes» de uma entidade anexada sem consulta é o valor anexado; os módulos lêem antes de alterar.

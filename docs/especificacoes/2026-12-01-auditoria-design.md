@@ -1,6 +1,6 @@
 # siGestão — Auditoria (Fase 1, sub-projecto 4): desenho
 
-- **Estado:** proposta, em revisão pelo responsável
+- **Estado:** aprovada pelo responsável em 2026-12-01
 - **Data:** 2026-12-01
 - **Âmbito:** sub-projecto 4 da Fase 1, previsto na secção 2 da [especificação da plataforma](2026-11-30-plataforma-design.md), no repositório `sigestao`
 - **Depende de:** sub-projectos 1, «Dados e distro», e 3, «Identidade e acessos», com o 3b e o 3c

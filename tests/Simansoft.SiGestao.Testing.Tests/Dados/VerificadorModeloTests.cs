@@ -154,6 +154,24 @@ public class VerificadorModeloTests
     }
 
     [Fact]
+    public void Verificar_ChaveEstrangeiraEntreEmpresasSemEmpresaIdComTabelaLonga_ViolacaoDaTabelaEDaChave()
+    {
+        var tabela = new string('x', 31);
+
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+            m.Entity<Linha>().ToTable(tabela).HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty)
+                .HasOne(l => l.Factura).WithMany().HasForeignKey(l => l.FacturaId)
+                .HasPrincipalKey(f => f.Id).HasConstraintName("FK_Linha_Factura");
+        });
+
+        Assert.Equal(2, violacoes.Count);
+        Assert.Contains(violacoes, v => v.Contains(tabela, StringComparison.Ordinal));
+        Assert.Contains(violacoes, v => v.Contains("FK_Linha_Factura", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Verificar_SetNullComEmpresaId_UmaViolacao()
     {
         var violacoes = Verificar(m =>

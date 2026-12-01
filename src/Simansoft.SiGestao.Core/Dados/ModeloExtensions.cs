@@ -18,7 +18,7 @@ public static class ModeloExtensions
     /// <summary>Nome da anotação que marca um texto sem limite de tamanho.</summary>
     public const string AnotacaoTextoLivre = "SiGestao:TextoLivre";
 
-    private const string NomeEmpresaId = "EmpresaId";
+    private const string NomeEmpresaId = nameof(global::Simansoft.SiGestao.Core.Dados.EntidadeDeEmpresa.EmpresaId);
 
     private const DynamicallyAccessedMemberTypes MembrosDoModelo =
         DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
@@ -76,7 +76,7 @@ public static class ModeloExtensions
     /// </summary>
     /// <param name="entidade">Construtor da entidade dependente.</param>
     /// <param name="referencia">Propriedade com o <c>Id</c> da entidade referida.</param>
-    /// <param name="eliminacao">Comportamento ao apagar a referida: <c>Restrict</c>, <c>Cascade</c> ou <c>ClientSetNull</c>.</param>
+    /// <param name="eliminacao">Comportamento ao apagar a referida: <c>Restrict</c>, <c>Cascade</c> ou <c>ClientSetNull</c>. O SQL Server recusa dois caminhos de cascata para a mesma tabela (erro 1785): duas referências <c>Cascade</c> da mesma entidade para a mesma referida, ou <c>A→B→C</c> e <c>A→C</c>; nesses casos só um caminho pode ser <c>Cascade</c> e os outros usam <c>Restrict</c> ou <c>ClientSetNull</c>.</param>
     /// <param name="navegacao">Navegação para a referida, se existir.</param>
     /// <returns>O construtor da entidade, para encadear.</returns>
     /// <typeparam name="T">Tipo da entidade dependente.</typeparam>

@@ -44,3 +44,11 @@
 - Linhas novas com `Add`. O `Id` nasce preenchido, por isso o EF trata a linha como existente: `Update` marca-a toda como alterada, e `Attach` deixa-a inalterada, sem gravar nada até se alterarem ou marcarem as propriedades. Para alterar ou eliminar uma entidade anexada, ela tem de trazer a `Versao` lida; senão a gravação dá conflito (`DbUpdateConcurrencyException`).
 - Datas: `DateTime` em UTC, guardadas ao microssegundo. O `UtcConverter` trunca na escrita e nos parâmetros das consultas; o objecto em memória mantém os ticks até ser lido de novo.
 - Se o `SaveChanges` recusar uma gravação, as entidades já vistas podem ficar com `EmpresaId` e `Versao` acertados em memória. Uma nova tentativa dá o mesmo resultado.
+- Escritas em lote e leituras entre empresas: o `IsolamentoInterceptor` recusa, antes de ir à base, o que o [ADR 0015](../adr/0015-isolamento-entre-empresas.md) proíbe.
+- Quem usa `ExecuteUpdate` incrementa a `Versao` no mesmo comando (`SetProperty(r => r.Versao, r => r.Versao + 1)`) e nunca atribui `EmpresaId` ([ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)). Até à auditoria é convenção, não recusa do interceptor.
+- Os seletores do `SetProperty` são lambdas de membros (`r => r.Descricao`, `r => r.Dados.Campo`). Nunca `EF.Property`: o interceptor recusa-o, mesmo que não toque em `EmpresaId`.
+- Ler entre empresas usa `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking()` ou `AsNoTrackingWithIdentityResolution()` na própria query. Não há `AsTracking` em nenhum ponto da query, subqueries incluídas. O modo por omissão do contexto não conta: sem o operador na query, a leitura é recusada.
+- `IgnoreQueryFilters()` sem nomes também ignora o filtro «Empresa», e conta para estas regras.
+- Para escrever noutra empresa abre-se um âmbito novo, com o contexto dessa empresa. Não se altera o `EmpresaId` de uma entidade existente.
+- O `OnConfiguring` do `SiGestaoDbContext` está selado (`sealed override`). As distros configuram as opções por `AddDbContext`, não por herança.
+- O interceptor só vê LINQ. O SQL escrito à mão (`FromSql`, `SqlQuery`, `ExecuteSql`), já proibido pelo [ADR 0004](../adr/0004-sgbd.md), também contornaria o isolamento.

@@ -102,7 +102,7 @@ Tabela `Perfil`: `Nome` (`string(100)`) e `Administrador` (`bool`).
 Tabela `PerfilPermissao`: `PerfilId` e `Permissao` (`string(100)`).
 
 - Índice único `(PerfilId, Permissao)`: `IX_PerfilPermissao_PerfilPerm`.
-- Chave estrangeira para `Perfil`: `FK_PerfilPermissao_Perfil`, com eliminação em cascata (as permissões vão com o perfil).
+- Referência de empresa para `Perfil` (ADR 0025): `FK_PerfilPermissao_Perfil`, com eliminação em cascata (as permissões vão com o perfil).
 
 ### `Acesso : EntidadeDeEmpresa`
 
@@ -110,7 +110,7 @@ Tabela `Acesso`: `UtilizadorId` e `PerfilId`.
 
 - Índice único `(EmpresaId, UtilizadorId)`: `IX_Acesso_Empresa_Utilizador`.
 - Chave estrangeira para `Utilizador`: `FK_Acesso_Utilizador`, sem cascata.
-- Chave estrangeira para `Perfil`, sem cascata: um perfil em uso não se apaga.
+- Referência de empresa para `Perfil` (ADR 0025): `FK_Acesso_Perfil`, sem cascata. Um perfil em uso não se apaga.
 
 Os nomes dados à mão cabem nos 30 caracteres do ADR 0004; os nomes por omissão teriam até 37. Os restantes identificadores cabem com o nome por omissão.
 

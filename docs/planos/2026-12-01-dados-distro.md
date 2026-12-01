@@ -1,6 +1,6 @@
 # Dados e distro — índice das fases
 
-Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md). São seis fases, pela ordem das dependências. Cada uma tem plano, branch `feat/<tema>` e pull request próprios, e deixa sozinha `dotnet build`, `dotnet test --no-build --coverlet` e `dotnet format --verify-no-changes` verdes. Nenhuma altera definições do repositório no GitHub nem publica pacotes.
+Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md). São sete fases, pela ordem das dependências. Cada uma tem plano, branch `feat/<tema>` e pull request próprios, e deixa sozinha `dotnet build`, `dotnet test --no-build --coverlet` e `dotnet format --verify-no-changes` verdes. Nenhuma altera definições do repositório no GitHub nem publica pacotes.
 
 | Ordem | Tema e plano | Entrega | Pacotes novos | Depende de |
 |---|---|---|---|---|
@@ -10,6 +10,7 @@ Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [
 | 4 | [`escritas-lote`](2026-12-01-escritas-lote.md) | Interceptor de queries: escritas em lote e leituras entre empresas | — | 3 |
 | 5 | [`distro-comunidade`](2026-12-01-distro-comunidade.md) | Host `Comunidade`, `Comunidade.Data`, migração `Inicial` nos dois provedores, comando `migrar`; evidência no ADR 0016 | `Microsoft.EntityFrameworkCore.Design`; ferramenta `dotnet-ef` | 2 e 4 |
 | 6 | [`dados-ficticios`](2026-12-01-dados-ficticios.md) | `SampleData` (gerador, cenário `Demonstracao`, `Semeador`) e comando `semear` | — | 5 |
+| 7 | `referencias-empresa` (plano por fazer) | No `EntidadeDeEmpresa<T>()`, a chave alternativa `(EmpresaId, Id)` substitui o índice; `ReferenciaDeEmpresa` e duas regras novas no `VerificadorModelo` (ADR 0025), testadas nos dois SGBD | — | 3 |
 
 Pastas: o `Core`, o `Testing` e o `SampleData` organizam-se em pastas por conceito (no `Core`: `Dados/` e `Empresas/`), com namespaces iguais às pastas, e os projectos de testes espelham-nas ([convenções](../guias/convencoes.md#pastas-e-namespaces)); o build recusa um namespace diferente da pasta (IDE0130).
 
@@ -17,7 +18,7 @@ Licenças: MIT, excepto o Npgsql, que tem a PostgreSQL License (ADR 0017). As ve
 
 ## Critérios da secção 12 da especificação, por fase
 
-1 e 10: todas. 2: fases 1, 2, 5 e 6. 3: fases 2 a 6. 4: fase 5. 5: fase 1 (empresa actual), 3 e 4. 6: fase 1. 7 e 8: fase 6. 9: fases 2 e 5. 11: fase 2 (verificação manual em ARM64). 12: os ADR já estão aceites e o ADR 0001 substituído; os guias são do documentador das fases 2 a 6. 13: todas.
+1 e 10: todas. 2: fases 1, 2, 5 e 6. 3: fases 2 a 7. 4: fase 5. 5: fase 1 (empresa actual), 3, 4 e 7. 6: fase 1. 7 e 8: fase 6. 9: fases 2, 5 e 7. 11: fase 2 (verificação manual em ARM64). 12: os ADR já estão aceites e o ADR 0001 substituído; os guias são do documentador das fases 2 a 7. 13: todas.
 
 ## Emendas posteriores ao sub-projecto 1
 
@@ -25,6 +26,7 @@ Licenças: MIT, excepto o Npgsql, que tem a PostgreSQL License (ADR 0017). As ve
 - **Identidade:** as regras de escrita na `Empresa` e a `EmpresaActual` vinda do utilizador autenticado ficam para o sub-projecto 3. A fase 1 só deixa `Pais` e `NumeroFiscal` fixos depois da criação (só o `Nome` muda), o que o ADR 0019 já decide.
 - **Auditoria:** nada entra; o `SaveChanges` e o interceptor das fases 3 e 4 não levam ganchos para o sub-projecto 4.
 - **`InformacaoProduto.Licenca`:** fase 1.
+- **Referências entre empresas (ADR 0025):** fase 7. A Comunidade não tem entidades de empresa, por isso a migração `Inicial` não muda, e a fase pode correr em paralelo com as fases 4 a 6. Tem de estar integrada antes do sub-projecto 2, onde está a primeira referência (`ContadorSerie` → `Serie`). O teste da fase 3 que espera o índice `IX_RegistoTeste_Empresa` passa a esperar a chave alternativa.
 
 ## Desvios e interpretações, para aprovação
 

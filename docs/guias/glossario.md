@@ -24,6 +24,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Empresa actual | `EmpresaActual` | Empresa em nome da qual corre o pedido; delimita os dados visíveis e onde se grava |
 | Entidade | `Entidade` | Registo com identificador próprio (`Id`) e `Versao` |
 | Entidade de empresa | `EntidadeDeEmpresa` | Entidade que pertence a uma só empresa e só é visível nela |
+| Referência de empresa | `ReferenciaDeEmpresa` | Ligação de uma entidade de empresa a outra da mesma empresa; a base de dados garante-a, porque a chave estrangeira inclui o `EmpresaId` |
 | Versão | `Versao` | Número que sobe em cada alteração gravada de uma entidade e detecta alterações em simultâneo |
 | Texto livre | `TextoLivre` | Texto sem tamanho máximo, que não é chave, não entra em índice e não é pesquisado |
 | Distro | — | Produto instalável que compõe a base com módulos próprios (por exemplo, a Comunidade e o siGestão Pro) |

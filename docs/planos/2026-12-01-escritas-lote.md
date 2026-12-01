@@ -22,12 +22,12 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/Dados/`, Theory por SGBD, c
 | | `ExecuteUpdate_AtribuiEmpresaId_Lanca` | contexto A; `SetProperty(r => r.EmpresaId, B)` | recusa |
 | | `EscritaEmLote_IgnorandoFiltroEmpresa_Lanca` (Theory) | `ExecuteDelete` e `ExecuteUpdate`, cada um com `IgnoreQueryFilters()` e com `IgnoreQueryFilters(["Empresa"])` | recusa |
 | `LeituraEntreEmpresasTests.cs` | `Consultar_IgnorandoFiltroComAsNoTracking_LeTodasSemTracking` | contexto A; `IgnoreQueryFilters(["Empresa"]).AsNoTracking()` | 3 registos; `ChangeTracker` vazio |
-| | `Consultar_IgnorandoFiltroComTracking_Lanca` (Theory) | `IgnoreQueryFilters()` e `IgnoreQueryFilters(["Empresa"])`, sem `AsNoTracking` | recusa |
+| | `Consultar_IgnorandoFiltroComTracking_Lanca` (Theory) | `IgnoreQueryFilters()` e `IgnoreQueryFilters(["Empresa"])`, sem `AsNoTracking`; e `IgnoreQueryFilters(["Empresa"]).AsNoTracking().AsTracking()` | recusa |
 | | `Consultar_RaizSemFiltroComTracking_Lanca` | `Set<Empresa>().IgnoreQueryFilters().SelectMany(e => Set<RegistoTeste>().Where(r => r.EmpresaId == e.Id))` | recusa |
 | | `Consultar_IgnorandoOutroFiltroComTracking_DevolveSoEmpresaActiva` | contexto A; `IgnoreQueryFilters(["Outro"])` com tracking | 1 registo |
 
 Tipos e membros novos em `Simansoft.SiGestao.Core.Dados` (pasta `Dados/`):
-- `internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor`, sem estado, com uma instância estática. Em `QueryCompilationStarting` percorre a árvore com um `ExpressionVisitor` e recusa: (a) `ExecuteUpdate` com um `SetProperty` sobre `EmpresaId`; (b) `ExecuteUpdate` ou `ExecuteDelete` que ignore o filtro «Empresa»; (c) qualquer outra query que ignore o filtro «Empresa» sem `AsNoTracking` nem `AsNoTrackingWithIdentityResolution` na árvore, seja qual for a raiz, o resultado (incluindo `Count`) ou o comportamento por omissão do contexto.
+- `internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor`, sem estado, com uma instância estática. Em `QueryCompilationStarting` percorre a árvore com um `ExpressionVisitor` e recusa: (a) `ExecuteUpdate` com um `SetProperty` sobre `EmpresaId`; (b) `ExecuteUpdate` ou `ExecuteDelete` que ignore o filtro «Empresa»; (c) qualquer outra query que ignore o filtro «Empresa» e cujo modo de tracking efectivo não seja sem tracking, seja qual for a raiz, o resultado (incluindo `Count`) ou o comportamento por omissão do contexto. O modo efectivo é o do último operador de tracking na cadeia (o mais exterior): `AsNoTracking` ou `AsNoTrackingWithIdentityResolution` aceitam-se; `AsTracking()`, `AsTracking(QueryTrackingBehavior.TrackAll)` ou nenhum operador recusam. Assim, `AsNoTracking().AsTracking()` é recusado.
 - Ignorar o filtro «Empresa» é usar `IgnoreQueryFilters()` sem nomes, ou com `ModeloExtensions.FiltroEmpresa` na lista (ADR 0015).
 - `SiGestaoDbContext.OnConfiguring` passa a `protected sealed override` e regista a instância com `AddInterceptors`.
 

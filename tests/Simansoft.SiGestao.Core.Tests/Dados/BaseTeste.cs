@@ -1,0 +1,71 @@
+using Microsoft.EntityFrameworkCore;
+
+using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Testing.Contentores;
+
+namespace Simansoft.SiGestao.Core.Tests.Dados;
+
+/// <summary>Base nova num SGBD, com as empresas A e B já gravadas.</summary>
+public sealed class BaseTeste
+{
+    private readonly ContentorSgbd _contentor;
+    private readonly string _cadeia;
+
+    private BaseTeste(ContentorSgbd contentor, string cadeia, Empresa a, Empresa b)
+    {
+        _contentor = contentor;
+        _cadeia = cadeia;
+        A = a.Id;
+        B = b.Id;
+    }
+
+    public Guid A { get; }
+
+    public Guid B { get; }
+
+    public static async Task<BaseTeste> CriarAsync(ContentoresSgbd contentores, string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        var a = new Empresa("Empresa A", "MZ", "400000001");
+        var b = new Empresa("Empresa B", "MZ", "400000009");
+        var resultado = new BaseTeste(contentor, cadeia, a, b);
+        await using var contexto = resultado.Abrir(null);
+        await contexto.Database.EnsureCreatedAsync(ct);
+        contexto.AddRange(a, b);
+        await contexto.SaveChangesAsync(ct);
+        return resultado;
+    }
+
+    /// <summary>Abre um contexto; sem <paramref name="empresa"/> fica sem empresa activa.</summary>
+    public ContextoTeste Abrir(Guid? empresa)
+    {
+        var activa = new EmpresaActual();
+        if (empresa is { } id)
+        {
+            activa.Definir(id);
+        }
+
+        var opcoes = _contentor.Configurar(new DbContextOptionsBuilder<ContextoTeste>(), _cadeia);
+        return new ContextoTeste(opcoes.Options, activa);
+    }
+
+    /// <summary>Grava registos novos como se fossem da empresa dada.</summary>
+    public async Task<RegistoTeste[]> GravarAsync(Guid empresa, int quantidade)
+    {
+        var registos = Enumerable.Range(0, quantidade).Select(_ => new RegistoTeste()).ToArray();
+        await using var contexto = Abrir(empresa);
+        contexto.AddRange(registos);
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return registos;
+    }
+
+    /// <summary>Lê todos os registos, de todas as empresas.</summary>
+    public async Task<List<RegistoTeste>> LerTodosAsync()
+    {
+        await using var contexto = Abrir(null);
+        return await contexto.Set<RegistoTeste>().IgnoreQueryFilters().AsNoTracking()
+            .ToListAsync(TestContext.Current.CancellationToken);
+    }
+}

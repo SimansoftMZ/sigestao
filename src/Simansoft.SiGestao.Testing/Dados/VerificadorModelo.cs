@@ -74,7 +74,7 @@ public static class VerificadorModelo
     private static void VerificarPropriedade(string entidade, IProperty propriedade, List<string> violacoes)
     {
         var nome = $"{entidade}.{propriedade.Name}";
-        var tipo = propriedade.GetProviderClrType() ?? propriedade.ClrType;
+        var tipo = propriedade.GetValueConverter()?.ProviderClrType ?? propriedade.GetProviderClrType() ?? propriedade.ClrType;
         tipo = Nullable.GetUnderlyingType(tipo) ?? tipo;
         var indexada = propriedade.IsKey() || propriedade.IsIndex() || propriedade.IsForeignKey();
 

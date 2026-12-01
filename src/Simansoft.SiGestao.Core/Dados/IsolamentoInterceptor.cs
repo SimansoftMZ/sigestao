@@ -115,13 +115,13 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         // No EF Core 11 os setters chegam como new[] { new Tuple(seletor, valor), ... }; só o seletor interessa.
         private bool TocaEmpresaId(MethodCallExpression no)
         {
-            var procura = new ProcuraEmpresaId();
+            var empresa = false;
             if (no.Arguments[1] is NewArrayExpression { Expressions: var pares }
                 && pares.All(p => p is NewExpression { Arguments.Count: > 0 }))
             {
                 foreach (var par in pares.Cast<NewExpression>())
                 {
-                    procura.Visit(par.Arguments[0]);
+                    empresa |= SeletorTocaEmpresaId(par.Arguments[0]);
                 }
             }
             else
@@ -129,22 +129,32 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 SettersDesconhecidos = true;
             }
 
-            return procura.Encontrou;
+            return empresa;
         }
-    }
 
-    private sealed class ProcuraEmpresaId : ExpressionVisitor
-    {
-        public bool Encontrou { get; private set; }
-
-        protected override Expression VisitMember(MemberExpression no)
+        // Só se aceita uma lambda (possivelmente num Quote) cujo corpo é uma cadeia de membros sobre o parâmetro.
+        private bool SeletorTocaEmpresaId(Expression seletor)
         {
-            if (no.Member.Name == nameof(EntidadeDeEmpresa.EmpresaId))
+            if (seletor is UnaryExpression { NodeType: ExpressionType.Quote, Operand: var interior })
             {
-                Encontrou = true;
+                seletor = interior;
             }
 
-            return base.VisitMember(no);
+            if (seletor is not LambdaExpression { Parameters: [var parametro], Body: var corpo })
+            {
+                SettersDesconhecidos = true;
+                return false;
+            }
+
+            var empresa = false;
+            while (corpo is MemberExpression membro)
+            {
+                empresa |= membro.Member.Name == nameof(EntidadeDeEmpresa.EmpresaId);
+                corpo = membro.Expression!;
+            }
+
+            SettersDesconhecidos |= corpo != parametro;
+            return empresa;
         }
     }
 }

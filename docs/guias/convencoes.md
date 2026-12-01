@@ -41,6 +41,6 @@
 - A tabela tem o nome da entidade, no singular (`Factura`). Os contextos não declaram propriedades `DbSet`: acedem-se com `Set<T>()`.
 - Não se usa `ToTable` (regra D5 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md)), porque os nomes `FK_{Tabela}_Empresa` e `IX_{Tabela}_Empresa` vêm do nome da tabela.
 - As entidades de empresa registam-se com `modelBuilder.EntidadeDeEmpresa<T>(contexto)`. As configurações aplicam-se uma a uma com `ApplyConfiguration`. Não se usa pooling de contextos ([ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)).
-- Linhas novas com `Add`. O `Id` nasce preenchido, por isso `Update` e `Attach` marcam a linha como alterada. Um `Attach` tem de trazer a `Versao` lida; senão a gravação dá conflito (`DbUpdateConcurrencyException`).
+- Linhas novas com `Add`. O `Id` nasce preenchido, por isso o EF trata a linha como existente: `Update` marca-a toda como alterada, e `Attach` deixa-a inalterada, sem gravar nada até se alterarem ou marcarem as propriedades. Para alterar ou eliminar uma entidade anexada, ela tem de trazer a `Versao` lida; senão a gravação dá conflito (`DbUpdateConcurrencyException`).
 - Datas: `DateTime` em UTC, guardadas ao microssegundo. O `UtcConverter` trunca na escrita e nos parâmetros das consultas; o objecto em memória mantém os ticks até ser lido de novo.
 - Se o `SaveChanges` recusar uma gravação, as entidades já vistas podem ficar com `EmpresaId` e `Versao` acertados em memória. Uma nova tentativa dá o mesmo resultado.

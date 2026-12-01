@@ -5,7 +5,7 @@ Fase 4 de 6 do sub-projecto 1 ([índice](2026-12-01-dados-distro.md)); especific
 ## Objectivo
 Registar no `SiGestaoDbContext` o interceptor de queries do ADR 0015, que recusa antes de ir à base as escritas em lote que atribuam `EmpresaId` ou ignorem o filtro «Empresa», e qualquer query com tracking que ignore esse filtro. A leitura entre empresas passa a exigir `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` na própria query.
 
-**Fora:** as regras da numeração e da auditoria no mesmo interceptor (sub-projectos 2 e 4).
+**Fora:** as regras da numeração e da auditoria no mesmo interceptor (sub-projectos 2 e 4). Até à auditoria, que só deixa o `ExecuteUpdate` da `Versao` nas entidades auditadas, incrementar a `Versao` num `ExecuteUpdate` é convenção documentada, não recusa. As escritas na `Empresa`, que não é entidade de empresa e por isso não tem filtro, são do sub-projecto 3.
 
 ## Critérios de aceitação
 1. Os testes abaixo passam nos dois SGBD, localmente com Docker e no CI; os das fases 1 e 3 continuam verdes.
@@ -22,12 +22,14 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/Dados/`, Theory por SGBD, c
 | | `ExecuteUpdate_AtribuiEmpresaId_Lanca` (Theory) | contexto A; `SetProperty(r => r.EmpresaId, B)` e `SetProperty(r => EF.Property<Guid>(r, "EmpresaId"), B)` | recusa; base intacta |
 | | `ExecuteUpdate_SeletorNaoReconhecido_Lanca` | contexto A; `SetProperty(r => EF.Property<string>(r, "Descricao"), "mudada")` | recusa; base intacta |
 | | `EscritaEmLote_IgnorandoFiltroEmpresa_Lanca` (Theory) | `ExecuteDelete` e `ExecuteUpdate`, cada um com `IgnoreQueryFilters()` e com `IgnoreQueryFilters(["Empresa"])` | recusa |
+| | `ExecuteUpdate_ValorComSubqueryIgnorandoFiltro_Lanca` | contexto A; `SetProperty(r => r.Descricao, r => Set<RegistoTeste>().IgnoreQueryFilters(["Empresa"]).Where(o => o.Id != r.Id).Select(o => o.Descricao).FirstOrDefault())` | recusa; base intacta |
 | `LeituraEntreEmpresasTests.cs` | `Consultar_IgnorandoFiltroComAsNoTracking_LeTodasSemTracking` | contexto A; `IgnoreQueryFilters(["Empresa"]).AsNoTracking()` | 3 registos; `ChangeTracker` vazio |
 | | `Consultar_IgnorandoFiltroComIdentityResolution_LeTodasSemTracking` | contexto A; `IgnoreQueryFilters(["Empresa"]).AsNoTrackingWithIdentityResolution()` | 3 registos; `ChangeTracker` vazio |
 | | `Consultar_IgnorandoFiltroComTracking_Lanca` (Theory) | `IgnoreQueryFilters()` e `IgnoreQueryFilters(["Empresa"])`, sem `AsNoTracking`; `IgnoreQueryFilters(["Empresa"]).AsNoTracking().AsTracking()`; `IgnoreQueryFilters(["Empresa"]).AsTracking(QueryTrackingBehavior.TrackAll)`; e `IgnoreQueryFilters(["Empresa"])` sem operador num contexto com `ChangeTracker.QueryTrackingBehavior = NoTracking` | recusa |
 | | `Consultar_AsNoTrackingSoNaSubquery_Lanca` | `IgnoreQueryFilters(["Empresa"]).Where(r => Set<Empresa>().AsNoTracking().Any(e => e.Id == r.EmpresaId))` | recusa |
 | | `Consultar_AsTrackingNaSubquery_Lanca` | `IgnoreQueryFilters(["Empresa"]).AsNoTracking().Where(r => Set<Empresa>().AsTracking().Any(e => e.Id == r.EmpresaId))` | recusa |
 | | `Contar_IgnorandoFiltro` (Theory: com e sem `AsNoTracking`) | contexto A; `IgnoreQueryFilters(["Empresa"])` e `CountAsync` | sem: recusa; com: 3 |
+| | `Consultar_IgnorandoFiltroSoNaSubquery_Lanca` (Theory: subquery escrita no lambda; `IQueryable` guardado numa variável e usado no lambda) | `Set<Empresa>().Where(e => Set<RegistoTeste>().IgnoreQueryFilters(["Empresa"]).Any(r => r.EmpresaId == e.Id))`, com tracking | recusa |
 | | `Consultar_RaizSemFiltroComTracking_Lanca` | `Set<Empresa>().IgnoreQueryFilters().SelectMany(e => Set<RegistoTeste>().Where(r => r.EmpresaId == e.Id))` | recusa |
 | | `Consultar_IgnorandoOutroFiltroComTracking_DevolveSoEmpresaActiva` | contexto A; `IgnoreQueryFilters(["Outro"])` com tracking | 1 registo |
 

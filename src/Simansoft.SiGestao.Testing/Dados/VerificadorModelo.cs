@@ -33,15 +33,19 @@ public static class VerificadorModelo
         Identificador("Tabela", entidade.GetTableName());
         if (!tabelaLonga)
         {
-            Identificador("Chave primária", entidade.FindPrimaryKey()?.GetName());
+            foreach (var chave in entidade.GetDeclaredKeys())
+            {
+                Identificador("Chave", chave.GetName());
+            }
+
             foreach (var indice in entidade.GetDeclaredIndexes())
             {
                 Identificador("Índice", indice.GetDatabaseName());
             }
 
-            foreach (var chave in entidade.GetDeclaredForeignKeys())
+            foreach (var chaveEstrangeira in entidade.GetDeclaredForeignKeys())
             {
-                Identificador("Chave estrangeira", chave.GetConstraintName());
+                Identificador("Chave estrangeira", chaveEstrangeira.GetConstraintName());
             }
         }
 
@@ -70,16 +74,21 @@ public static class VerificadorModelo
     private static void VerificarPropriedade(string entidade, IProperty propriedade, List<string> violacoes)
     {
         var nome = $"{entidade}.{propriedade.Name}";
+        var tipo = propriedade.GetProviderClrType() ?? propriedade.ClrType;
+        tipo = Nullable.GetUnderlyingType(tipo) ?? tipo;
+        var indexada = propriedade.IsKey() || propriedade.IsIndex() || propriedade.IsForeignKey();
 
-        if (propriedade.ClrType == typeof(decimal) && propriedade.GetPrecision() is null)
+        if (tipo == typeof(decimal) && propriedade.GetPrecision() is null)
         {
             violacoes.Add($"A propriedade {nome} é decimal sem HasPrecision.");
         }
 
-        if (propriedade.ClrType == typeof(string) && propriedade.GetMaxLength() is null
-            && propriedade.FindAnnotation(ModeloExtensions.AnotacaoTextoLivre) is null)
+        if (tipo == typeof(string) && propriedade.GetMaxLength() is null
+            && (indexada || propriedade.FindAnnotation(ModeloExtensions.AnotacaoTextoLivre) is null))
         {
-            violacoes.Add($"A propriedade {nome} é texto sem HasMaxLength nem TextoLivre().");
+            violacoes.Add(indexada
+                ? $"A propriedade {nome} é texto em chave, índice ou chave estrangeira sem HasMaxLength."
+                : $"A propriedade {nome} é texto sem HasMaxLength nem TextoLivre().");
         }
 
         foreach (var anotacao in new[]

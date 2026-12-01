@@ -51,7 +51,7 @@ internal sealed class ContentorSqlServer : ContentorSgbd
             try
             {
                 var cadeia = ((MsSqlContainer)container).GetConnectionString();
-                var ligacao = new SqlConnection(new SqlConnectionStringBuilder(cadeia) { TrustServerCertificate = true }.ConnectionString);
+                var ligacao = new SqlConnection(new SqlConnectionStringBuilder(cadeia) { TrustServerCertificate = true, ConnectTimeout = 2 }.ConnectionString);
                 await using (ligacao)
                 {
                     await ligacao.OpenAsync();
@@ -59,7 +59,7 @@ internal sealed class ContentorSqlServer : ContentorSgbd
 
                 return true;
             }
-            catch (SqlException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return false;
             }

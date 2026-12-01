@@ -55,7 +55,7 @@ await using var contexto = new MeuContexto(opcoes.Options);
 await contexto.Database.EnsureCreatedAsync(ct);
 ```
 
-**Dados** (`Dados/VerificadorModelo`): `Verificar(IModel)` devolve uma mensagem por violação das regras do ADR 0004. Lista vazia quer dizer modelo conforme. Passa-se o modelo de desenho, porque o `DbContext.Model` de execução pode não ter anotações como `HasDefaultValueSql`:
+**Dados** (`Dados/VerificadorModelo`): `Verificar(IModel)` devolve uma mensagem por violação das regras abaixo, que vêm do ADR 0004 (não verifica as outras regras do ADR, como as datas em UTC, que se aplicam por convenção no `SiGestaoDbContext`). Lista vazia quer dizer modelo conforme. Passa-se o modelo de desenho, porque o `DbContext.Model` de execução pode não ter anotações como `HasDefaultValueSql`:
 
 ```csharp
 var modelo = contexto.GetService<IDesignTimeModel>().Model;

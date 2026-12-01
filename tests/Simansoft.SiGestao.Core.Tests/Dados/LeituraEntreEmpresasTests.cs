@@ -32,8 +32,25 @@ public class LeituraEntreEmpresasTests(ContentoresSgbd contentores)
         Assert.Empty(contexto.ChangeTracker.Entries());
     }
 
-    /// <summary>0: sem nomes; 1: com o filtro «Empresa»; 2: com o filtro e AsNoTracking().AsTracking().</summary>
-    public static IEnumerable<TheoryDataRow<string, int>> VariantesComTracking => Sgbds.Com(0, 1, 2);
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Consultar_IgnorandoFiltroComIdentityResolution_LeTodasSemTracking(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+
+        var registos = await contexto.Set<RegistoTeste>()
+            .IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]).AsNoTrackingWithIdentityResolution().ToListAsync(Ct);
+
+        Assert.Equal(3, registos.Count);
+        Assert.Empty(contexto.ChangeTracker.Entries());
+    }
+
+    /// <summary>
+    /// 0: sem nomes; 1: com o filtro «Empresa»; 2: com o filtro e AsNoTracking().AsTracking();
+    /// 3: com o filtro e AsTracking(TrackAll); 4: com o filtro, sem operador, com o contexto em NoTracking.
+    /// </summary>
+    public static IEnumerable<TheoryDataRow<string, int>> VariantesComTracking => Sgbds.Com(0, 1, 2, 3, 4);
 
     [Theory]
     [MemberData(nameof(VariantesComTracking))]
@@ -41,15 +58,68 @@ public class LeituraEntreEmpresasTests(ContentoresSgbd contentores)
     {
         var bd = await PrepararAsync(sgbd);
         await using var contexto = bd.Abrir(bd.A);
+        if (variante == 4)
+        {
+            contexto.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        }
+
         var consulta = variante switch
         {
             0 => contexto.Set<RegistoTeste>().IgnoreQueryFilters(),
             1 => contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]),
-            _ => contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa])
+            2 => contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa])
                 .AsNoTracking().AsTracking(),
+            3 => contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa])
+                .AsTracking(QueryTrackingBehavior.TrackAll),
+            _ => contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]),
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => consulta.ToListAsync(Ct));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Consultar_AsNoTrackingSoNaSubquery_Lanca(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var consulta = contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa])
+            .Where(r => contexto.Set<Empresa>().AsNoTracking().Any(e => e.Id == r.EmpresaId));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => consulta.ToListAsync(Ct));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Consultar_AsTrackingNaSubquery_Lanca(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var consulta = contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]).AsNoTracking()
+            .Where(r => contexto.Set<Empresa>().AsTracking().Any(e => e.Id == r.EmpresaId));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => consulta.ToListAsync(Ct));
+    }
+
+    /// <summary>false: sem AsNoTracking (recusa); true: com AsNoTracking (3 registos).</summary>
+    public static IEnumerable<TheoryDataRow<string, bool>> VariantesContar => Sgbds.Com(false, true);
+
+    [Theory]
+    [MemberData(nameof(VariantesContar))]
+    public async Task Contar_IgnorandoFiltro(string sgbd, bool semTracking)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var consulta = contexto.Set<RegistoTeste>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]);
+
+        if (semTracking)
+        {
+            Assert.Equal(3, await consulta.AsNoTracking().CountAsync(Ct));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => consulta.CountAsync(Ct));
+        }
     }
 
     [Theory]

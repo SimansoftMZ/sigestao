@@ -54,6 +54,17 @@ public class VerificadorModeloTests
         public Estado Estado { get; set; }
     }
 
+    public class Morada
+    {
+        public string Rua { get; set; } = "";
+    }
+
+    public class ComMorada
+    {
+        public Guid Id { get; set; }
+        public Morada Morada { get; set; } = new();
+    }
+
     public class Factura : EntidadeDeEmpresa;
 
     private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
@@ -172,6 +183,7 @@ public class VerificadorModeloTests
     [InlineData("string")]
     [InlineData("enum")]
     [InlineData("conversor")]
+    [InlineData("tipo complexo")]
     public void Verificar_StringSemTamanho_UmaViolacao(string tipo)
     {
         var violacoes = Verificar(m =>
@@ -180,6 +192,10 @@ public class VerificadorModeloTests
             {
                 m.Entity<Cliente>().Property(x => x.Nome).HasMaxLength(50);
                 m.Entity<Cliente>().Property(x => x.Saldo).HasPrecision(18, 2);
+            }
+            else if (tipo == "tipo complexo")
+            {
+                m.Entity<ComMorada>().ComplexProperty(x => x.Morada);
             }
             else if (tipo == "conversor")
             {
@@ -191,7 +207,13 @@ public class VerificadorModeloTests
             }
         });
 
-        Assert.Contains(tipo == "string" ? nameof(Cliente.Notas) : nameof(ComEstado.Estado), Assert.Single(violacoes));
+        var esperado = tipo switch
+        {
+            "string" => nameof(Cliente.Notas),
+            "tipo complexo" => nameof(Morada.Rua),
+            _ => nameof(ComEstado.Estado),
+        };
+        Assert.Contains(esperado, Assert.Single(violacoes));
     }
 
     [Theory]

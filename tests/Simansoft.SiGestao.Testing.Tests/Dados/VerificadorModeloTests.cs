@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Testing.Dados;
@@ -30,7 +31,7 @@ public class VerificadorModeloTests
     private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
     {
         protected override void OnConfiguring(DbContextOptionsBuilder opcoes) =>
-            opcoes.UseSqlServer("Server=.;Database=nao_existe");
+            opcoes.UseSqlServer("Server=.;Database=nao_existe").EnableServiceProviderCaching(false);
 
         protected override void OnModelCreating(ModelBuilder modelo) => configurar(modelo);
     }

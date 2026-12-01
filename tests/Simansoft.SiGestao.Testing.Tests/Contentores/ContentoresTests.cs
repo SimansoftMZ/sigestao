@@ -29,6 +29,7 @@ public class ContentoresTests(ContentoresSgbd contentores)
         Assert.True(await contexto.Database.CanConnectAsync(TestContext.Current.CancellationToken));
         var arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64;
         var prefixo = sgbd == ContentoresSgbd.PostgreSql ? "19" : arm64 ? "15." : "17.";
+        await contexto.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
         Assert.StartsWith(prefixo, contexto.Database.GetDbConnection().ServerVersion);
     }
 }

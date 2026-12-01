@@ -1,0 +1,49 @@
+# Escritas em lote e leituras entre empresas — Plano
+
+Fase 4 de 6 do sub-projecto 1 ([índice](2026-12-01-dados-distro.md)); especificação: [plataforma](../especificacoes/2026-11-30-plataforma-design.md), secções 8, 13 e 14; ADR 0015. Branch `feat/escritas-lote`.
+
+## Objectivo
+Registar no `SiGestaoDbContext` o interceptor de queries do ADR 0015, que recusa antes de ir à base as escritas em lote que atribuam `EmpresaId` ou ignorem o filtro «Empresa», e qualquer query com tracking que ignore esse filtro. A leitura entre empresas passa a exigir `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` na própria query.
+
+**Fora:** as regras da numeração e da auditoria no mesmo interceptor (sub-projectos 2 e 4).
+
+## Critérios de aceitação
+1. Os testes abaixo passam nos dois SGBD, localmente com Docker e no CI; os das fases 1 e 3 continuam verdes.
+2. Build sem avisos nem supressões IL; `dotnet format --verify-no-changes` passa.
+3. `rg -n "Expression\.(Lambda|Compile)" src` não encontra nada.
+
+## Testes a escrever
+Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com o apoio da fase 3 (1 registo em A e 2 em B). As recusas são `InvalidOperationException` com mensagem em português, e a base fica intacta.
+
+| Ficheiro | Teste | Entrada | Resultado esperado |
+|---|---|---|---|
+| `EscritasEmLoteTests.cs` | `ExecuteDelete_ComEmpresaActiva_SoApagaDessaEmpresa` | contexto A; `ExecuteDeleteAsync()` sobre `RegistoTeste` | A fica com 0 registos; B com 2 |
+| | `ExecuteUpdate_OutraPropriedade_SoActualizaEmpresaActiva` | contexto A; `SetProperty` de `Descricao` e de `Versao + 1` | só o registo de A muda |
+| | `ExecuteUpdate_AtribuiEmpresaId_Lanca` | contexto A; `SetProperty(r => r.EmpresaId, B)` | recusa |
+| | `EscritaEmLote_IgnorandoFiltroEmpresa_Lanca` (Theory) | `ExecuteDelete` e `ExecuteUpdate`, cada um com `IgnoreQueryFilters()` e com `IgnoreQueryFilters(["Empresa"])` | recusa |
+| `LeituraEntreEmpresasTests.cs` | `Consultar_IgnorandoFiltroComAsNoTracking_LeTodasSemTracking` | contexto A; `IgnoreQueryFilters(["Empresa"]).AsNoTracking()` | 3 registos; `ChangeTracker` vazio |
+| | `Consultar_IgnorandoFiltroComTracking_Lanca` (Theory) | `IgnoreQueryFilters()` e `IgnoreQueryFilters(["Empresa"])`, sem `AsNoTracking` | recusa |
+| | `Consultar_RaizSemFiltroComTracking_Lanca` | `Set<Empresa>().IgnoreQueryFilters().SelectMany(e => Set<RegistoTeste>().Where(r => r.EmpresaId == e.Id))` | recusa |
+| | `Consultar_IgnorandoOutroFiltroComTracking_DevolveSoEmpresaActiva` | contexto A; `IgnoreQueryFilters(["Outro"])` com tracking | 1 registo |
+
+Tipos e membros novos em `Simansoft.SiGestao.Core`:
+- `internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor`, sem estado, com uma instância estática. Em `QueryCompilationStarting` percorre a árvore com um `ExpressionVisitor` e recusa: (a) `ExecuteUpdate` com um `SetProperty` sobre `EmpresaId`; (b) `ExecuteUpdate` ou `ExecuteDelete` que ignore o filtro «Empresa»; (c) qualquer outra query que ignore o filtro «Empresa» sem `AsNoTracking` nem `AsNoTrackingWithIdentityResolution` na árvore, seja qual for a raiz, o resultado (incluindo `Count`) ou o comportamento por omissão do contexto.
+- Ignorar o filtro «Empresa» é usar `IgnoreQueryFilters()` sem nomes, ou com `ModeloExtensions.FiltroEmpresa` na lista (ADR 0015).
+- `SiGestaoDbContext.OnConfiguring` passa a `protected sealed override` e regista a instância com `AddInterceptors`.
+
+## Ficheiros a tocar
+- `src/Simansoft.SiGestao.Core/IsolamentoInterceptor.cs` (novo); `SiGestaoDbContext.cs`: `OnConfiguring`.
+- `tests/Simansoft.SiGestao.Core.Tests/`: `EscritasEmLoteTests.cs` e `LeituraEntreEmpresasTests.cs` (novos).
+
+## Riscos
+- **Regressão:** uma query que ignore o filtro com tracking passa a falhar; ainda não há nenhuma. O `OnConfiguring` selado impede que uma distro tire o interceptor; as distros configuram as opções por `AddDbContext`.
+- **Versão do EF:** o interceptor depende da forma da árvore de expressão; os testes falham se deixar de ver as recusas, e reavalia-se em cada actualização do EF Core (secção 13).
+- **Cache de queries:** o interceptor só corre quando a query é compilada; uma query recusada não entra na cache, e o `AsNoTracking` e os nomes ignorados fazem parte da forma que a cache distingue.
+- **Desempenho:** a instância estática evita que o EF crie um fornecedor de serviços interno por contexto.
+- **AOT:** o `ExpressionVisitor` só lê a árvore; não cria nem compila lambdas (secção 14: sem avisos).
+- **Portabilidade:** a recusa acontece antes de ir à base, igual nos dois SGBD.
+- **Concorrência e segurança:** o interceptor não tem estado; as mensagens não dizem nada de outra empresa.
+
+## Etapas condicionais
+- **Revisão de dados:** sim; altera o `SiGestaoDbContext`.
+- **Documentação:** sim; `docs/guias/convencoes.md`: quem usa `ExecuteUpdate` incrementa a `Versao` no mesmo comando e nunca atribui `EmpresaId` (ADR 0014); a leitura entre empresas usa `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking`; para escrever noutra empresa abre-se um âmbito novo.

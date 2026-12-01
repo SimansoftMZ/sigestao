@@ -44,4 +44,9 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
 | Forma de entrar | — | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
 | Sessão recente | — | Sessão iniciada há menos de 10 minutos, exigida para acrescentar ou retirar formas de entrar |
+| Registo de auditoria | `RegistoAuditoria` | Linha que diz quem criou, alterou ou apagou uma entidade, ou que evento de segurança aconteceu, quando e de onde; nunca se altera nem se apaga |
+| Autor | `AutorId` | Utilizador que fez a acção registada na auditoria; falta nas acções anónimas e do sistema |
+| Utilizador afectado | `AfectadoId` | Utilizador cuja conta a acção registada na auditoria toca |
+| Origem | `Origem` | De onde veio a acção registada na auditoria: `Api`, `Comando` ou `Sistema` |
+| Correlação | `Correlacao` | Identificador comum aos registos de auditoria do mesmo pedido HTTP ou comando |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |

@@ -40,9 +40,9 @@ Deixar entrar no siGestão sem palavra-passe: com uma chave de acesso (passkey) 
 | P3 | Troca de token | A app faz o login no fornecedor e envia o token à API, com um nonce que a API emitiu (10 minutos, uso único). | 0023 |
 | P4 | Validação OIDC | `Microsoft.IdentityModel` (metadados e chaves em cache, assinatura, emissor, audiência, validade, nonce). A Microsoft aceita qualquer inquilino, salvo lista configurada. | 0023 |
 | P5 | Facebook | Login clássico validado no Facebook (`debug_token`, emitido há menos de 10 minutos, `/me` com `appsecret_proof`); Limited Login (iOS) por OIDC com nonce. Nunca associa automaticamente nem cria conta. | 0023 |
-| P6 | Associação automática | Só quando o fornecedor garante o email e a conta com esse email tem o email confirmado. O fornecedor garante o email: Google com `email_verified` e um endereço `@gmail.com`, ou com a afirmação `hd` (Workspace) igual ao domínio do email; Apple com `email_verified`; Microsoft com `xms_edov`. | 0019 e 0023 |
+| P6 | Associação automática | Só quando o fornecedor garante o email e a conta com esse email tem o email confirmado. O fornecedor garante o email: Google com `email_verified` e um endereço `@gmail.com`, ou com a afirmação `hd` (Workspace) igual ao domínio do email; Apple com `email_verified`; Microsoft com `xms_edov`. Um login que o utilizador removeu nunca volta a associar-se automaticamente. | 0019 e 0023 |
 | P7 | Registo | Sem conta e com o auto-registo ligado, entrar com um fornecedor que garante o email devolve um token de registo, que o `registo/concluir` do 3b aceita sem palavra-passe. | 0023 |
-| P8 | Associação manual | Autenticada e com sessão recente; único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`. | 0023 |
+| P8 | Associação manual | Autenticada e com sessão recente; único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`, e para voltar a ligar um login removido. | 0023 |
 | P9 | Sessão recente | Acrescentar ou retirar formas de entrar exige ter entrado há menos de 10 minutos; renovar a sessão não conta como entrar. | 0023 |
 | P10 | Configuração | Cada forma de entrar só fica activa se estiver configurada; o cliente pergunta quais estão activas. | 0023 |
 
@@ -91,10 +91,11 @@ Tabela `LoginExterno`.
 | `ChaveFornecedor` | `string(200)` | Google e Apple: o `sub`; Microsoft: `{tid}:{oid}`, como a Microsoft recomenda; Facebook: o `id` com âmbito da app |
 | `Email` | `string(256)`, nulo | O email que o fornecedor indicou ao associar, se indicou; só para mostrar. Pode faltar (por exemplo, um token Microsoft sem `email` ou uma conta Facebook criada com o número de telefone): a identidade é a chave do fornecedor |
 | `CriadoEm`, `UltimaUtilizacaoEm` | `DateTime`, `DateTime?` | UTC |
+| `RemovidoEm` | `DateTime?` | UTC. Preenchido quando o utilizador remove o login: a linha fica, para o par não voltar a associar-se automaticamente (secção 7). As listagens, a contagem das formas de entrar e a procura do login ao entrar ignoram as linhas removidas |
 
-- Índice único `(Fornecedor, ChaveFornecedor)`: `IX_LoginExterno_Chave`. O nome por omissão teria 43 caracteres (ADR 0004).
+- Índice único `(Fornecedor, ChaveFornecedor)`: `IX_LoginExterno_Chave`. O nome por omissão teria 43 caracteres (ADR 0004). O índice inclui as linhas removidas, porque um índice filtrado não é portável (ADR 0004).
 - Um utilizador pode ter vários logins externos, de fornecedores diferentes ou do mesmo.
-- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas.
+- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas. No `IUserLoginStore`, remover preenche o `RemovidoEm` e associar um par removido reactiva a sua linha.
 
 ### Estado de uso único
 
@@ -125,7 +126,7 @@ Tabela `LoginExterno`.
 
 **Gerir** (autenticado):
 
-- `GET /v1/seguranca/eu/passkeys`: nome, criação, última utilização. A chave pública não sai da base.
+- `GET /v1/seguranca/eu/passkeys`: `Id`, nome, criação, última utilização. A chave pública não sai da base.
 - `PUT /v1/seguranca/eu/passkeys/{id}`: renomeia.
 - `DELETE /v1/seguranca/eu/passkeys/{id}`: exige sessão recente; a última forma de entrar dá 409 (secção 8); envia o aviso «chave de acesso removida».
 
@@ -151,20 +152,20 @@ Tabela `LoginExterno`.
 | Facebook clássico (Android e web) | `debug_token` com o token da app (`AppId|AppSecret`): app certa, token válido, `issued_at` há menos de 10 minutos (sem `issued_at`, recusa). Depois `/me?fields=id,name,email` com `appsecret_proof`; o `id` tem de ser o do `debug_token`. O nonce não se aplica a este caminho |
 | Facebook Limited Login (iOS) | OIDC, com nonce, como os outros |
 
-2. **Login já associado** (pelo par fornecedor e chave): emite os tokens pelo ponto único. Utilizador inactivo: 401.
+2. **Login já associado** (pelo par fornecedor e chave): emite os tokens pelo ponto único. Utilizador inactivo: 401. Se o utilizador removeu esse login (`RemovidoEm` preenchido), responde como no caso 5, sem associação automática nem registo: remover um login diz que essa conta externa já não deve entrar (por exemplo, por estar comprometida), e só a associação manual a volta a ligar.
 3. **Associação automática** (P6): o fornecedor garante o email e há um utilizador com esse email e `EmailConfirmado`. No Google, só garante o email com `email_verified` e um endereço `@gmail.com`, ou com `hd` igual ao domínio do email: segundo a documentação do Google, nos outros endereços o `email_verified` pode manter-se depois de o endereço mudar de dono, e o antigo titular entraria na conta do novo. Um token do Google sem estas condições segue para o caso 5, e a pessoa associa o Google manualmente. Cria o `LoginExterno`, envia o aviso «forma de entrar associada» e emite os tokens. O Facebook nunca chega aqui.
 4. **Registo** (P7): o fornecedor garante o email, nenhum utilizador o tem e o auto-registo do 3b está ligado. Responde 202 com um token de registo (Data Protection, 24 horas, com o email, o fornecedor, a chave e o nome). `POST /v1/seguranca/registo/concluir` aceita esse token em vez do do email, sem palavra-passe, e cria o utilizador (`EmailConfirmado = true`, sem palavra-passe), o `LoginExterno`, a empresa e o acesso, como no 3b. A política `registos-concluidos` do 3b aplica-se. O Facebook nunca chega aqui.
 5. **Os outros casos** respondem 401: «Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se.» A mensagem não diz se o email existe.
 
 ### Associar manualmente
 
-- `POST /v1/seguranca/eu/logins-externos` (autenticado, com sessão recente) recebe o fornecedor, o token e o nonce, valida como acima e associa o login ao utilizador actual. É o único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`. Par já associado a outro utilizador: 409. Envia o aviso «forma de entrar associada».
-- `GET /v1/seguranca/eu/logins-externos`: fornecedor, email, associação e última utilização.
-- `DELETE /v1/seguranca/eu/logins-externos/{id}`: exige sessão recente; a última forma de entrar dá 409; envia o aviso «forma de entrar removida».
+- `POST /v1/seguranca/eu/logins-externos` (autenticado, com sessão recente) recebe o fornecedor, o token e o nonce, valida como acima e associa o login ao utilizador actual. É o único caminho, numa conta existente, para o Facebook, para a Microsoft sem `xms_edov` e para o Google sem `@gmail.com` nem `hd`, e para voltar a ligar um login removido. Par já associado a outro utilizador: 409. Par removido, deste ou de outro utilizador: a sua linha reactiva-se para o utilizador actual. Envia o aviso «forma de entrar associada».
+- `GET /v1/seguranca/eu/logins-externos`: `Id`, fornecedor, email, associação e última utilização. Sem linhas removidas.
+- `DELETE /v1/seguranca/eu/logins-externos/{id}`: exige sessão recente; a última forma de entrar dá 409; preenche o `RemovidoEm` em vez de apagar a linha; envia o aviso «forma de entrar removida».
 
 ### Aceitar um convite com um fornecedor
 
-`POST /v1/seguranca/convites/aceitar` (3b) aceita, em vez da palavra-passe, o bloco `externo` (fornecedor, token, nonce). A conta nasce com esse login externo e sem palavra-passe; o email do convite fica confirmado, porque o link o prova. Aceita-se qualquer fornecedor, incluindo o Facebook, porque aqui a prova do email é o link e não o fornecedor. O par fornecedor e chave já associado a outro utilizador dá 409.
+`POST /v1/seguranca/convites/aceitar` (3b) aceita, em vez da palavra-passe, o bloco `externo` (fornecedor, token, nonce). A conta nasce com esse login externo e sem palavra-passe; o email do convite fica confirmado, porque o link o prova. Aceita-se qualquer fornecedor, incluindo o Facebook, porque aqui a prova do email é o link e não o fornecedor. O par fornecedor e chave já associado a outro utilizador dá 409; um par removido reactiva-se para a conta nova, como na associação manual.
 
 Se o email do convite já tiver uma conta com o email confirmado (o 3b dá-lhe o acesso e responde 200 sem tokens), o bloco `externo` ignora-se: não se associa nenhum login a essa conta, porque juntar uma forma de entrar a uma conta existente exige a associação manual, com sessão recente. A resposta diz que entre com a conta que já tem e, se quiser, associe lá o fornecedor.
 
@@ -172,7 +173,7 @@ Se o email do convite já tiver uma conta com o email confirmado (o 3b dá-lhe o
 
 ### Formas de entrar
 
-- `GET /v1/seguranca/eu/metodos`: se tem palavra-passe, as passkeys e os logins externos.
+- `GET /v1/seguranca/eu/metodos`: se tem palavra-passe, as passkeys e os logins externos, com os campos das suas listagens.
 - `POST /v1/seguranca/eu/palavra-passe` (sub-projecto 3): muda a palavra-passe, pedindo a actual. Numa conta sem palavra-passe, define uma, sem pedir a actual, mas com sessão recente. Envia o aviso «palavra-passe definida».
 - `DELETE /v1/seguranca/eu/palavra-passe`: retira a palavra-passe; pede a actual e sessão recente; envia o aviso «palavra-passe retirada».
 - **Nunca a última:** retirar a palavra-passe, apagar uma passkey ou remover um login externo dá 409 se não sobrar nenhuma forma de entrar. Antes de contar, a operação bloqueia a linha do `Utilizador` com um `ExecuteUpdate` que soma 1 à `Versao`, na mesma transacção, para dois pedidos em simultâneo não retirarem as duas últimas formas de entrar.
@@ -206,9 +207,9 @@ Novos, só para emails confirmados: chave de acesso registada ou removida; forma
 
 | Projecto | Tipo | O que prova |
 |---|---|---|
-| `Core.Tests` | Integração, nos dois SGBD | Índices únicos de `ChaveAcesso` e `LoginExterno`; `Contador` acima de `int`; a última forma de entrar não sai, também com duas remoções em simultâneo |
+| `Core.Tests` | Integração, nos dois SGBD | Índices únicos de `ChaveAcesso` e `LoginExterno`; `Contador` acima de `int`; a última forma de entrar não sai, também com duas remoções em simultâneo; um login removido não conta como forma de entrar |
 | `Testing.Tests` | Unitários | O emissor falso produz tokens que o `JsonWebTokenHandler` valida com os seus metadados; o autenticador falso produz atestações e asserções que o `IPasskeyHandler` aceita |
-| `Api.Tests` | Integração, nos dois SGBD, sem chamadas a fornecedores reais | **Passkeys:** registar; entrar; estado reutilizado, expirado ou de outro utilizador; contador que desce e contador igual ao guardado (não sendo zero) são recusados, contador zero de uma passkey sincronizada entra; utilizador inactivo; limite de 20; credencial repetida; 11 pedidos de opções por minuto do mesmo IP passam. **Fornecedores:** assinatura, emissor, audiência e validade; nonce em falta, reutilizado ou não emitido; SHA-256 do nonce; inquilino Microsoft fora da lista; Facebook com token antigo, de outra app ou com `id` diferente; associação automática só com email garantido e conta confirmada (com conta por confirmar, 401); Google com `email_verified` num endereço que não é `@gmail.com` e sem `hd` não associa nem regista (401), com `hd` igual ao domínio associa; login externo sem email associa-se manualmente e guarda `Email` nulo; registo com o auto-registo ligado (202 e conclusão sem palavra-passe) e desligado (401); Facebook nunca regista nem associa sozinho; associação manual e par de outro utilizador (409); convite aceite com um fornecedor; convite com o bloco `externo` para um email que já tem conta confirmada não associa o login; 11 nonces por minuto do mesmo IP passam. **Formas de entrar:** a última não sai; definir e retirar a palavra-passe; sessão recente (403 depois de 10 minutos; `renovar` não a refresca); os avisos de segurança; as falhas de entrada contam nos três caminhos; fornecedor ou passkeys sem configuração (404) |
+| `Api.Tests` | Integração, nos dois SGBD, sem chamadas a fornecedores reais | **Passkeys:** registar; entrar; estado reutilizado, expirado ou de outro utilizador; contador que desce e contador igual ao guardado (não sendo zero) são recusados, contador zero de uma passkey sincronizada entra; utilizador inactivo; limite de 20; credencial repetida; 11 pedidos de opções por minuto do mesmo IP passam. **Fornecedores:** assinatura, emissor, audiência e validade; nonce em falta, reutilizado ou não emitido; SHA-256 do nonce; inquilino Microsoft fora da lista; Facebook com token antigo, de outra app ou com `id` diferente; associação automática só com email garantido e conta confirmada (com conta por confirmar, 401); Google com `email_verified` num endereço que não é `@gmail.com` e sem `hd` não associa nem regista (401), com `hd` igual ao domínio associa; login externo sem email associa-se manualmente e guarda `Email` nulo; um login removido não volta a associar-se automaticamente nem regista (401) e volta pela associação manual, também noutra conta; registo com o auto-registo ligado (202 e conclusão sem palavra-passe) e desligado (401); Facebook nunca regista nem associa sozinho; associação manual e par de outro utilizador (409); convite aceite com um fornecedor; convite com o bloco `externo` para um email que já tem conta confirmada não associa o login; 11 nonces por minuto do mesmo IP passam. **Formas de entrar:** a última não sai; definir e retirar a palavra-passe; sessão recente (403 depois de 10 minutos; `renovar` não a refresca); os avisos de segurança; as falhas de entrada contam nos três caminhos; fornecedor ou passkeys sem configuração (404) |
 | `Comunidade.Tests` | Integração, nos dois SGBD | A migração `FormasEntrada` aplica-se; `HasPendingModelChanges()` é falso; o `VerificadorModelo` não encontra violações; o OpenAPI tem os endpoints novos documentados |
 
 ## 10. Documentação
@@ -246,6 +247,7 @@ Novos, só para emails confirmados: chave de acesso registada ou removida; forma
 | Os emails privados da Apple (`privaterelay.appleid.com`) nunca coincidem com contas existentes | Quem usa um email privado associa a Apple manualmente; com o auto-registo ligado, criaria uma conta nova com esse email |
 | Uma pessoa sem palavra-passe perde o telemóvel e as passkeys | Recupera pelo email (3b) ou pelo IT (sub-projecto 3), que lhe definem uma palavra-passe |
 | Bloquear a linha do `Utilizador` ao retirar formas de entrar dá conflito de `Versao` a uma alteração em simultâneo do administrador da instalação | Raro; a alteração responde 409 e repete-se |
+| Uma conta comprometida num fornecedor que garante o email da conta entra por associação automática, mesmo que o utilizador nunca a tenha associado | É o preço da associação automática, que o responsável pediu; o aviso «forma de entrar associada» vai para o email confirmado, e o utilizador remove o login, que deixa de se associar sozinho |
 | Uma passkey sincronizada (contador sempre zero) não permite detectar clones | É o comportamento normal das passkeys sincronizadas; a verificação do utilizador exigida compensa |
 
 ## 13. Evidência

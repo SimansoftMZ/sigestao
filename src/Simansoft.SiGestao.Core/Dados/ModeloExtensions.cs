@@ -1,4 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
+
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+using Simansoft.SiGestao.Core.Empresas;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
@@ -33,6 +38,30 @@ public static class ModeloExtensions
     {
         ExigirTexto<T>();
         return propriedade.HasAnnotation(AnotacaoTextoLivre, true);
+    }
+
+    /// <summary>Configura uma entidade de empresa: filtro «Empresa», chave estrangeira sem cascata e índice em <c>EmpresaId</c>.</summary>
+    /// <param name="modelBuilder">Construtor do modelo.</param>
+    /// <param name="contexto">Contexto que fornece a empresa activa ao filtro.</param>
+    /// <returns>O construtor da entidade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da entidade.</typeparam>
+    [CLSCompliant(false)]
+    public static EntityTypeBuilder<T> EntidadeDeEmpresa<[DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
+            | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+            | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+            | DynamicallyAccessedMemberTypes.Interfaces)] T>(
+        this ModelBuilder modelBuilder, SiGestaoDbContext contexto)
+        where T : EntidadeDeEmpresa
+    {
+        var entidade = modelBuilder.Entity<T>();
+        var tabela = entidade.Metadata.GetTableName() ?? typeof(T).Name;
+        entidade.HasQueryFilter(FiltroEmpresa, e => e.EmpresaId == contexto.EmpresaActualId);
+        entidade.HasOne<Empresa>().WithMany().HasForeignKey(e => e.EmpresaId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName($"FK_{tabela}_Empresa");
+        entidade.HasIndex(e => e.EmpresaId, $"IX_{tabela}_Empresa");
+        return entidade;
     }
 
     private static void ExigirTexto<T>()

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Converte datas: só aceita UTC na escrita e devolve sempre UTC na leitura.</summary>
+/// <summary>Converte datas: só aceita UTC na escrita (truncada ao microssegundo) e devolve sempre UTC na leitura.</summary>
 [CLSCompliant(false)]
 public sealed class UtcConverter : ValueConverter<DateTime, DateTime>
 {
@@ -14,6 +14,6 @@ public sealed class UtcConverter : ValueConverter<DateTime, DateTime>
 
     private static DateTime ParaBase(DateTime valor) =>
         valor.Kind == DateTimeKind.Utc
-            ? valor
+            ? valor.AddTicks(-(valor.Ticks % 10))
             : throw new ArgumentException("A data deve estar em UTC.", nameof(valor));
 }

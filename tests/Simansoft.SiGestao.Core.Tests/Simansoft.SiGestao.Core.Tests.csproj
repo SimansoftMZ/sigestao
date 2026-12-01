@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Simansoft.SiGestao.Core\Simansoft.SiGestao.Core.csproj" />
+    <ProjectReference Include="..\..\src\Simansoft.SiGestao.Testing\Simansoft.SiGestao.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" />

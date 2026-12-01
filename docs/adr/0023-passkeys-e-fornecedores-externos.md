@@ -9,7 +9,7 @@ O ADR `0019-identidade-e-acessos.md` deixou para o sub-projecto 3c as passkeys e
 
 ## Decisão
 
-- **Formas de entrar equivalentes.** Palavra-passe, passkeys e logins externos valem o mesmo. Uma conta pode ficar sem palavra-passe, mas nunca sem nenhuma forma de entrar; a operação que retira uma bloqueia antes a linha do utilizador. A recuperação por email e a redefinição pelo IT definem sempre uma palavra-passe.
+- **Formas de entrar equivalentes.** Palavra-passe, passkeys e logins externos valem o mesmo. Uma conta pode ficar sem palavra-passe, mas nunca sem nenhuma forma de entrar activa na configuração (um login de um fornecedor desligado não conta); a operação que retira uma bloqueia antes a linha do utilizador. A recuperação por email e a redefinição pelo IT definem sempre uma palavra-passe.
 - **Passkeys.** Usa-se o `IPasskeyHandler` do Identity, que devolve o estado do desafio como texto: o servidor protege-o com a Data Protection, entrega-o ao cliente e aceita-o uma só vez. Verificação do utilizador exigida, credencial residente, atestação `none`, ES256 e RS256, no máximo 20 por utilizador. Um contador que não sobe (quando o novo ou o guardado não é zero) recusa a entrada, como manda o WebAuthn.
 - **Troca de token com nonce.** A app faz o login no fornecedor e envia o token à API com um nonce que a API emitiu (10 minutos, uso único; aceita-se o SHA-256). Os tokens OIDC validam-se com o `Microsoft.IdentityModel`: metadados e chaves em cache, assinatura, emissor, audiência, validade e nonce.
 - **Microsoft.** Aceita qualquer inquilino, incluindo contas pessoais, salvo lista configurada. A chave do login é `{tid}:{oid}`.
@@ -35,6 +35,7 @@ O ADR `0019-identidade-e-acessos.md` deixou para o sub-projecto 3c as passkeys e
 
 - O registo de uso único fica em memória: com várias instâncias, um nonce ou um estado podia servir duas vezes dentro da validade.
 - Uma conta comprometida num fornecedor que garante o email da conta entra por associação automática, mesmo nunca associada; o aviso de segurança vai para o email confirmado, e remover o login impede que se associe de novo.
+- A chave do fornecedor guarda-se em bytes (UTF-8), para a comparação distinguir maiúsculas de minúsculas em qualquer SGBD e collation.
 - Os logins externos removidos ficam na tabela, porque o índice único do par fornecedor e chave não pode ser filtrado de forma portável.
 - Os fornecedores externos precisam de ligação à Internet.
 - A Microsoft só se associa automaticamente se a afirmação `xms_edov` estiver configurada no registo da app.

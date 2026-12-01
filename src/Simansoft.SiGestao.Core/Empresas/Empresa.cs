@@ -1,4 +1,6 @@
-namespace Simansoft.SiGestao.Core;
+using Simansoft.SiGestao.Core.Dados;
+
+namespace Simansoft.SiGestao.Core.Empresas;
 
 /// <summary>Empresa (locatário) do sistema.</summary>
 public sealed class Empresa : Entidade
@@ -14,7 +16,7 @@ public sealed class Empresa : Entidade
             throw new ArgumentException("O país deve ser um código ISO de duas letras maiúsculas.", nameof(pais));
         }
 
-        if (!Core.NumeroFiscal.EValido(pais, numeroFiscal))
+        if (!Empresas.NumeroFiscal.EValido(pais, numeroFiscal))
         {
             throw new ArgumentException("O número fiscal é inválido para o país.", nameof(numeroFiscal));
         }

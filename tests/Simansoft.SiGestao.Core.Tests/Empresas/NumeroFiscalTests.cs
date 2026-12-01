@@ -1,4 +1,6 @@
-namespace Simansoft.SiGestao.Core.Tests;
+using Simansoft.SiGestao.Core.Empresas;
+
+namespace Simansoft.SiGestao.Core.Tests.Empresas;
 
 public class NumeroFiscalTests
 {

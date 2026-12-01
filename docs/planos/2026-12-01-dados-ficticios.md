@@ -23,7 +23,7 @@ Projecto novo `tests/Simansoft.SiGestao.SampleData.Tests` (unitários) e `Semear
 | | `GerarEmpresa_SementesDiferentes_NuitDiferentes` | sementes 1 e 2, 20 empresas cada | sequências de NUIT diferentes |
 | | `GerarEmpresa_MilEmpresas_NuitValidosEUnicos` | 1000 empresas, semente 42 | todos válidos para `MZ`, distintos, nenhum `000000000` |
 | | `GerarEmpresa_VinteEmpresas_PaisMzEFormaJuridica` | 20 empresas, semente 42 | `Pais == "MZ"`; o nome acaba em `Lda`, `SA` ou `& Filhos` |
-| `DemonstracaoTests.cs` | `CriarEmpresas_Sempre_TresFixasEVinteGeradas` | `new Demonstracao().CriarEmpresas()` | 23; as três primeiras são as fixas abaixo; as outras vinte, as primeiras de `GeradorDadosFicticios(42)` |
+| `Cenarios/DemonstracaoTests.cs` | `CriarEmpresas_Sempre_TresFixasEVinteGeradas` | `new Demonstracao().CriarEmpresas()` | 23; as três primeiras são as fixas abaixo; as outras vinte, as primeiras de `GeradorDadosFicticios(42)` |
 | | `CriarEmpresas_DuasVezes_MesmosNomesENuit` | duas chamadas | iguais, pela mesma ordem |
 | | `CriarEmpresas_Sempre_NuitUnicos` | uma chamada | 23 NUIT distintos |
 | `SemearTests.cs` | `ExecutarAsync_SemearDemonstracao_Grava23Empresas` | `semear --cenario Demonstracao` | 0; 23 empresas lidas, com os nomes e NUIT do cenário |
@@ -42,7 +42,7 @@ Tipos e membros novos:
 ## Ficheiros a tocar
 - `src/Simansoft.SiGestao.SampleData/` (novo): `.csproj` (refere o `Core`), `GeradorDadosFicticios.cs`, `Cenarios/Cenario.cs`, `Cenarios/Demonstracao.cs`, `Semeador.cs`.
 - `src/Simansoft.SiGestao.Comunidade/`: o `.csproj` refere o `SampleData`; `Comandos.cs` ganha o `semear` e a lista de cenários `[new Demonstracao()]`.
-- `tests/Simansoft.SiGestao.SampleData.Tests/` (novo) e `tests/Simansoft.SiGestao.Comunidade.Tests/SemearTests.cs`; `SiGestao.slnx`.
+- `tests/Simansoft.SiGestao.SampleData.Tests/` (novo, com `Cenarios/` a espelhar o `SampleData`) e `tests/Simansoft.SiGestao.Comunidade.Tests/SemearTests.cs`; `SiGestao.slnx`.
 
 ## Riscos
 - **Desvio à especificação:** o `Semeador` recebe um contexto, não uma fábrica de contextos. Sem dados por empresa nesta fase, um só `SaveChanges` grava o cenário inteiro ou nada; a fábrica com `Database.UseTransaction` entra no sub-projecto 2, com as séries.

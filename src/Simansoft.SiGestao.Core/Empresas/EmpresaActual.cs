@@ -1,4 +1,4 @@
-namespace Simansoft.SiGestao.Core;
+namespace Simansoft.SiGestao.Core.Empresas;
 
 /// <summary>Empresa do pedido em curso; define-se no máximo uma vez.</summary>
 public sealed class EmpresaActual

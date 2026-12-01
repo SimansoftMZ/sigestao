@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Simansoft.SiGestao.Core;
+namespace Simansoft.SiGestao.Core.Dados;
 
 /// <summary>Base de todas as entidades persistidas.</summary>
 public abstract class Entidade

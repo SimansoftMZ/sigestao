@@ -11,6 +11,8 @@ Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [
 | 5 | [`distro-comunidade`](2026-12-01-distro-comunidade.md) | Host `Comunidade`, `Comunidade.Data`, migração `Inicial` nos dois provedores, comando `migrar`; evidência no ADR 0016 | `Microsoft.EntityFrameworkCore.Design`; ferramenta `dotnet-ef` | 2 e 4 |
 | 6 | [`dados-ficticios`](2026-12-01-dados-ficticios.md) | `SampleData` (gerador, cenário `Demonstracao`, `Semeador`) e comando `semear` | — | 5 |
 
+Pastas: o `Core`, o `Testing` e o `SampleData` organizam-se em pastas por conceito (no `Core`: `Dados/` e `Empresas/`), com namespaces iguais às pastas, e os projectos de testes espelham-nas ([convenções](../guias/convencoes.md#pastas-e-namespaces)); o build recusa um namespace diferente da pasta (IDE0130).
+
 Licenças: MIT, excepto o Npgsql, que tem a PostgreSQL License (ADR 0017). As versões ficam em `Directory.Packages.props`, na última estável compatível com o EF Core 11.
 
 ## Critérios da secção 12 da especificação, por fase

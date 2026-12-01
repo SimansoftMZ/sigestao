@@ -13,7 +13,7 @@ Criar o `SiGestaoDbContext` abstracto, com a `Empresa`, as convenções (UTC, ta
 3. `rg -n "DbSet<|ApplyConfigurationsFromAssembly|Expression\.Lambda|AddDbContextPool" src` não encontra nada.
 
 ## Testes a escrever
-Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com `Sgbds.cs` e a fixture de assembly `ContentoresSgbd` como na fase 2 (referência nova ao `Testing`). Apoio: `RegistoTeste : EntidadeDeEmpresa` (`Descricao` `string(100)`, `Momento` `DateTime`, `MomentoOpcional` `DateTime?`) e `ContextoTeste : SiGestaoDbContext`, com `modelBuilder.EntidadeDeEmpresa<RegistoTeste>(this)`. Cada classe cria a sua base com `EnsureCreatedAsync` e grava as empresas A e B num contexto sem empresa activa. Os valores forjados (`EmpresaId` de outra empresa, `Id` de outra linha) põem-se com `Entry(...).Property(...).CurrentValue`, porque os setters são privados. As recusas de isolamento são `InvalidOperationException`, com mensagem em português sem o `Id` de outra empresa.
+Integração em `tests/Simansoft.SiGestao.Core.Tests/Dados/`, Theory por SGBD, com `Sgbds.cs` na raiz e a fixture de assembly `ContentoresSgbd` como na fase 2 (referência nova ao `Testing`). Apoio: `RegistoTeste : EntidadeDeEmpresa` (`Descricao` `string(100)`, `Momento` `DateTime`, `MomentoOpcional` `DateTime?`) e `ContextoTeste : SiGestaoDbContext`, com `modelBuilder.EntidadeDeEmpresa<RegistoTeste>(this)`. Cada classe cria a sua base com `EnsureCreatedAsync` e grava as empresas A e B num contexto sem empresa activa. Os valores forjados (`EmpresaId` de outra empresa, `Id` de outra linha) põem-se com `Entry(...).Property(...).CurrentValue`, porque os setters são privados. As recusas de isolamento são `InvalidOperationException`, com mensagem em português sem o `Id` de outra empresa.
 
 | Ficheiro | Teste | Entrada | Resultado esperado |
 |---|---|---|---|
@@ -33,13 +33,13 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com `Sg
 | | `SaveChanges_PaisENumeroFiscalRepetidos_LancaDbUpdateException` | duas empresas `("MZ", "400000009")` | `DbUpdateException` |
 | | `Model_EntidadeDeEmpresa_RegistaFiltroChaveIndiceETokens` | modelo do `ContextoTeste` | filtro «Empresa»; FK `FK_RegistoTeste_Empresa` sem cascata; índice `IX_RegistoTeste_Empresa` em `EmpresaId`; `EmpresaId` e `Versao` tokens de concorrência |
 
-Tipos e membros novos em `Simansoft.SiGestao.Core`:
+Tipos e membros novos em `Simansoft.SiGestao.Core.Dados` (pasta `Dados/`):
 - `abstract class SiGestaoDbContext : DbContext`: construtor `protected (DbContextOptions opcoes, EmpresaActual empresaActual)` com `[RequiresUnreferencedCode]` e `[RequiresDynamicCode]`; `Guid? EmpresaActualId`; `OnModelCreating` configura a `Empresa` (`Nome` 200, `Pais` 2, `NumeroFiscal` 20, índice único `(Pais, NumeroFiscal)`); `ConfigureConventions` aplica o `UtcConverter` e a precisão 6 (microssegundos, o máximo do PostgreSQL) a `DateTime` e `DateTime?`, para o mesmo valor se ler igual nos dois SGBD; o `UtcConverter` passa a truncar ao microssegundo na escrita, porque com mais casas o SQL Server arredonda e o PostgreSQL trunca; `SaveChanges(bool)` e `SaveChangesAsync(bool, CancellationToken)` chamam `DetectChanges`, põem a `Versao` (1 na inserção, mais 1 em cada alteração) e aplicam as regras de escrita da secção 8.
 - `ModeloExtensions.EntidadeDeEmpresa<[DynamicallyAccessedMembers(…)] T>(this ModelBuilder, SiGestaoDbContext contexto) where T : EntidadeDeEmpresa`, que devolve `EntityTypeBuilder<T>`: `HasQueryFilter(FiltroEmpresa, e => e.EmpresaId == contexto.EmpresaActualId)`, chave estrangeira para `Empresa` com `DeleteBehavior.Restrict` e nome `FK_{Tabela}_Empresa`, índice em `EmpresaId` com o nome `IX_{Tabela}_Empresa` (o nome por omissão, `IX_{Tabela}_EmpresaId`, limitaria as tabelas a 17 caracteres; assim cabem 19, como na chave estrangeira).
 
 ## Ficheiros a tocar
-- `src/Simansoft.SiGestao.Core/SiGestaoDbContext.cs` (novo); `ModeloExtensions.cs`: `EntidadeDeEmpresa<T>`; `UtcConverter.cs`: truncar ao microssegundo.
-- `tests/Simansoft.SiGestao.Core.Tests/`: `.csproj` (refere o `Testing`), `Sgbds.cs`, `RegistoTeste.cs`, `ContextoTeste.cs` e os quatro ficheiros de testes.
+- `src/Simansoft.SiGestao.Core/Dados/`: `SiGestaoDbContext.cs` (novo); `ModeloExtensions.cs`: `EntidadeDeEmpresa<T>`; `UtcConverter.cs`: truncar ao microssegundo.
+- `tests/Simansoft.SiGestao.Core.Tests/`: `.csproj` (refere o `Testing`) e `Sgbds.cs`; em `Dados/`, `RegistoTeste.cs`, `ContextoTeste.cs` e os quatro ficheiros de testes.
 
 ## Riscos
 - **Regressão:** só acrescenta; o `Core.Tests` passa a precisar de Docker para os testes novos.

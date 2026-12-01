@@ -10,6 +10,14 @@
 - Toda a API pública tem comentário XML de documentação; o build falha sem ele (CS1591).
 - O [glossário](glossario.md) fixa o termo de cada conceito, para não haver sinónimos no código.
 
+## Pastas e namespaces
+
+- Dentro de cada projecto, os ficheiros agrupam-se em pastas por conceito. No `Core`: `Dados/` (tipos base e acesso a dados), `Empresas/` e, com os sub-projectos seguintes, `Numeracao/`, `Identidade/` e `Auditoria/`.
+- O nome da pasta é o termo do glossário, sem acentos, no plural quando agrupa entidades (`Empresas`).
+- Na raiz do projecto ficam só os tipos que não pertencem a nenhum conceito, como o `InformacaoProduto`.
+- O namespace é igual ao caminho: `src/Simansoft.SiGestao.Core/Empresas/Empresa.cs` está em `Simansoft.SiGestao.Core.Empresas`. O build falha se não for (IDE0130, com `dotnet_style_namespace_match_folder = true:warning` no `.editorconfig`).
+- Os projectos de testes espelham as pastas do projecto que testam: `tests/Simansoft.SiGestao.Core.Tests/Empresas/EmpresaTests.cs`, em `Simansoft.SiGestao.Core.Tests.Empresas`.
+
 ## Exemplos
 
 | Certo | Errado | Porquê |
@@ -21,3 +29,4 @@
 | `Simansoft.SiGestao.Core` | `Simansoft.SiGestao.Nucleo` | Nome de projecto com padrão universal |
 | `AddVendas()` | `AdicionarVendas()` | Padrão do framework |
 | `ObterFacturaAsync` | `ObterFactura` (assíncrono) | Sufixo `Async` |
+| `Core/Empresas/Empresa.cs` em `Simansoft.SiGestao.Core.Empresas` | `Core/Empresa.cs` ou namespace `Simansoft.SiGestao.Core` | Pasta por conceito, namespace igual à pasta |

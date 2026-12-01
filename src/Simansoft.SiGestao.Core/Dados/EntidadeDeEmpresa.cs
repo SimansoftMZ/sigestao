@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Simansoft.SiGestao.Core;
+namespace Simansoft.SiGestao.Core.Dados;
 
 /// <summary>Base das entidades que pertencem a uma empresa.</summary>
 public abstract class EntidadeDeEmpresa : Entidade

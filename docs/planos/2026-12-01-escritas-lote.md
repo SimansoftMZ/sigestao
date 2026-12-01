@@ -13,7 +13,7 @@ Registar no `SiGestaoDbContext` o interceptor de queries do ADR 0015, que recusa
 3. `rg -n "Expression\.(Lambda|Compile)" src` não encontra nada.
 
 ## Testes a escrever
-Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com o apoio da fase 3 (1 registo em A e 2 em B). As recusas são `InvalidOperationException` com mensagem em português, e a base fica intacta.
+Integração em `tests/Simansoft.SiGestao.Core.Tests/Dados/`, Theory por SGBD, com o apoio da fase 3 (1 registo em A e 2 em B). As recusas são `InvalidOperationException` com mensagem em português, e a base fica intacta.
 
 | Ficheiro | Teste | Entrada | Resultado esperado |
 |---|---|---|---|
@@ -26,14 +26,14 @@ Integração em `tests/Simansoft.SiGestao.Core.Tests/`, Theory por SGBD, com o a
 | | `Consultar_RaizSemFiltroComTracking_Lanca` | `Set<Empresa>().IgnoreQueryFilters().SelectMany(e => Set<RegistoTeste>().Where(r => r.EmpresaId == e.Id))` | recusa |
 | | `Consultar_IgnorandoOutroFiltroComTracking_DevolveSoEmpresaActiva` | contexto A; `IgnoreQueryFilters(["Outro"])` com tracking | 1 registo |
 
-Tipos e membros novos em `Simansoft.SiGestao.Core`:
+Tipos e membros novos em `Simansoft.SiGestao.Core.Dados` (pasta `Dados/`):
 - `internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor`, sem estado, com uma instância estática. Em `QueryCompilationStarting` percorre a árvore com um `ExpressionVisitor` e recusa: (a) `ExecuteUpdate` com um `SetProperty` sobre `EmpresaId`; (b) `ExecuteUpdate` ou `ExecuteDelete` que ignore o filtro «Empresa»; (c) qualquer outra query que ignore o filtro «Empresa» sem `AsNoTracking` nem `AsNoTrackingWithIdentityResolution` na árvore, seja qual for a raiz, o resultado (incluindo `Count`) ou o comportamento por omissão do contexto.
 - Ignorar o filtro «Empresa» é usar `IgnoreQueryFilters()` sem nomes, ou com `ModeloExtensions.FiltroEmpresa` na lista (ADR 0015).
 - `SiGestaoDbContext.OnConfiguring` passa a `protected sealed override` e regista a instância com `AddInterceptors`.
 
 ## Ficheiros a tocar
-- `src/Simansoft.SiGestao.Core/IsolamentoInterceptor.cs` (novo); `SiGestaoDbContext.cs`: `OnConfiguring`.
-- `tests/Simansoft.SiGestao.Core.Tests/`: `EscritasEmLoteTests.cs` e `LeituraEntreEmpresasTests.cs` (novos).
+- `src/Simansoft.SiGestao.Core/Dados/IsolamentoInterceptor.cs` (novo); `Dados/SiGestaoDbContext.cs`: `OnConfiguring`.
+- `tests/Simansoft.SiGestao.Core.Tests/Dados/`: `EscritasEmLoteTests.cs` e `LeituraEntreEmpresasTests.cs` (novos).
 
 ## Riscos
 - **Regressão:** uma query que ignore o filtro com tracking passa a falhar; ainda não há nenhuma. O `OnConfiguring` selado impede que uma distro tire o interceptor; as distros configuram as opções por `AddDbContext`.

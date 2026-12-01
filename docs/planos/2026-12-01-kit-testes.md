@@ -28,17 +28,17 @@ Projecto novo `tests/Simansoft.SiGestao.Testing.Tests`, que refere o `Testing`, 
 | `ContentoresTests.cs` | `NovaBase_Sgbd_CriaBaseNoMotorEsperado` (Theory por SGBD) | contexto mínimo com `Configurar(opcoes, NovaBase())` e `EnsureCreatedAsync` | `CanConnectAsync` verdadeiro; `ServerVersion` começa por `19` (PostgreSQL), `17.` (SQL Server 2025) ou `15.` (Azure SQL Edge, só em ARM64) |
 
 Tipos novos, com comentário XML:
-- `Core.ModeloExtensions`: `const string FiltroEmpresa = "Empresa"`; `const string AnotacaoTextoLivre`; `PropertyBuilder<string> TextoLivre(this PropertyBuilder<string>)`, que põe essa anotação.
-- `Testing.ContentoresSgbd : IAsyncDisposable`: `const string PostgreSql` e `SqlServer`; `Task<ContentorSgbd> ObterAsync(string sgbd, CancellationToken)`, que arranca o contentor no primeiro pedido (um por SGBD); `DisposeAsync` pára os que arrancou.
-- `Testing.ContentorSgbd` (abstracta): `string Sgbd`; `string NovaBase()`, cadeia de ligação para uma base com nome único, que o EF cria com `EnsureCreatedAsync` ou `MigrateAsync` (sem SQL à mão); `DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao)`.
-- Internos: `ContentorPostgreSql` (`postgres:19`) e `ContentorSqlServer` (`mcr.microsoft.com/mssql/server:2025-latest`; com `Architecture.Arm64`, `mcr.microsoft.com/azure-sql-edge` e espera por ligação aceite, porque não tem `sqlcmd`).
-- `Testing.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`).
+- `Core.Dados.ModeloExtensions`: `const string FiltroEmpresa = "Empresa"`; `const string AnotacaoTextoLivre`; `PropertyBuilder<string> TextoLivre(this PropertyBuilder<string>)`, que põe essa anotação.
+- `Testing.Contentores.ContentoresSgbd : IAsyncDisposable`: `const string PostgreSql` e `SqlServer`; `Task<ContentorSgbd> ObterAsync(string sgbd, CancellationToken)`, que arranca o contentor no primeiro pedido (um por SGBD); `DisposeAsync` pára os que arrancou.
+- `Testing.Contentores.ContentorSgbd` (abstracta): `string Sgbd`; `string NovaBase()`, cadeia de ligação para uma base com nome único, que o EF cria com `EnsureCreatedAsync` ou `MigrateAsync` (sem SQL à mão); `DbContextOptionsBuilder Configurar(DbContextOptionsBuilder opcoes, string cadeiaLigacao)`.
+- Internos, na mesma pasta: `ContentorPostgreSql` (`postgres:19`) e `ContentorSqlServer` (`mcr.microsoft.com/mssql/server:2025-latest`; com `Architecture.Arm64`, `mcr.microsoft.com/azure-sql-edge` e espera por ligação aceite, porque não tem `sqlcmd`).
+- `Testing.Dados.VerificadorModelo`: `static IReadOnlyList<string> Verificar(IModel modelo)`, uma mensagem em português por violação; lê as anotações relacionais (`RelationalAnnotationNames`).
 
 ## Ficheiros a tocar
 - `Directory.Packages.props`: os quatro pacotes do critério 4.
-- `src/Simansoft.SiGestao.Testing/` (novo): `.csproj` (refere o `Core` e os quatro pacotes), `ContentoresSgbd.cs`, `ContentorSgbd.cs`, `ContentorPostgreSql.cs`, `ContentorSqlServer.cs`, `VerificadorModelo.cs`.
-- `src/Simansoft.SiGestao.Core/ModeloExtensions.cs` (novo).
-- `tests/Simansoft.SiGestao.Testing.Tests/` (novo): `.csproj`, `Sgbds.cs`, `VerificadorModeloTests.cs`, `ContentoresTests.cs`.
+- `src/Simansoft.SiGestao.Testing/` (novo): `.csproj` (refere o `Core` e os quatro pacotes), `Contentores/ContentoresSgbd.cs`, `Contentores/ContentorSgbd.cs`, `Contentores/ContentorPostgreSql.cs`, `Contentores/ContentorSqlServer.cs`, `Dados/VerificadorModelo.cs`.
+- `src/Simansoft.SiGestao.Core/Dados/ModeloExtensions.cs` (novo).
+- `tests/Simansoft.SiGestao.Testing.Tests/` (novo): `.csproj`, `Sgbds.cs`, `Dados/VerificadorModeloTests.cs`, `Contentores/ContentoresTests.cs` (espelham as pastas do `Testing`).
 - `SiGestao.slnx`: os dois projectos.
 
 ## Riscos

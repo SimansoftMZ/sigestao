@@ -1,4 +1,6 @@
-namespace Simansoft.SiGestao.Core.Tests;
+using Simansoft.SiGestao.Core.Dados;
+
+namespace Simansoft.SiGestao.Core.Tests.Dados;
 
 public class UtcConverterTests
 {

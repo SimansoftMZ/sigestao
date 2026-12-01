@@ -1,4 +1,4 @@
-namespace Simansoft.SiGestao.Core;
+namespace Simansoft.SiGestao.Core.Empresas;
 
 /// <summary>Validação do número fiscal por país.</summary>
 public static class NumeroFiscal

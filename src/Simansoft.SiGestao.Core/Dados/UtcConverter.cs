@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
-namespace Simansoft.SiGestao.Core;
+namespace Simansoft.SiGestao.Core.Dados;
 
 /// <summary>Converte datas: só aceita UTC na escrita e devolve sempre UTC na leitura.</summary>
 [CLSCompliant(false)]

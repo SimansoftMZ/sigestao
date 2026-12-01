@@ -15,7 +15,7 @@ Criar no `Core` os tipos de dados que não precisam de base de dados (`Entidade`
 5. A única dependência nova é `Microsoft.EntityFrameworkCore.Relational` (MIT), no `Core`, sem provedor.
 
 ## Testes a escrever
-Unitários, em `tests/Simansoft.SiGestao.Core.Tests/`. Antes do código, falham por erro de compilação nos símbolos novos.
+Unitários, em `tests/Simansoft.SiGestao.Core.Tests/`, nas pastas `Dados/` (`UtcConverterTests.cs`) e `Empresas/` (os outros três), como o `Core`. Antes do código, falham por erro de compilação nos símbolos novos.
 
 | Ficheiro | Teste | Entrada | Resultado esperado |
 |---|---|---|---|
@@ -37,7 +37,7 @@ Unitários, em `tests/Simansoft.SiGestao.Core.Tests/`. Antes do código, falham 
 | | `ConvertToProvider_NaoUtc_LancaArgumentException` (Theory) | `Kind` `Local` e `Unspecified` | `ArgumentException` |
 | | `ConvertFromProvider_Unspecified_DevolveKindUtc` | `DateTime` com `Kind` `Unspecified` | os mesmos `Ticks`, `Kind` UTC |
 
-Tipos novos em `Simansoft.SiGestao.Core`, com comentário XML:
+Tipos novos, com comentário XML, em `Simansoft.SiGestao.Core.Dados` (`Entidade`, `EntidadeDeEmpresa`, `UtcConverter`) e `Simansoft.SiGestao.Core.Empresas` (`Empresa`, `NumeroFiscal`, `EmpresaActual`), uma pasta por namespace:
 - `abstract class Entidade`: `Guid Id { get; private set; } = Guid.CreateVersion7()`; `[ConcurrencyCheck] int Versao { get; private set; }`.
 - `abstract class EntidadeDeEmpresa : Entidade`: `[ConcurrencyCheck] Guid EmpresaId { get; private set; }`.
 - `sealed class Empresa : Entidade`: construtor `(string nome, string pais, string numeroFiscal)` que valida; `Nome` com `set` que valida; `Pais` e `NumeroFiscal` só se definem na criação; construtor privado sem parâmetros, para o EF materializar sem validar.
@@ -49,14 +49,15 @@ Tipos novos em `Simansoft.SiGestao.Core`, com comentário XML:
 - `Directory.Packages.props`: `Microsoft.EntityFrameworkCore.Relational`, última 11.x estável (pelo menos 11.0.0), por ordem alfabética.
 - `docs/especificacoes/2026-11-30-plataforma-design.md`: regra do número fiscal de outros países (secção 7 e critério 6), decidida pelo responsável na revisão.
 - `src/Simansoft.SiGestao.Core/Simansoft.SiGestao.Core.csproj`: `PackageReference` a esse pacote.
-- `src/Simansoft.SiGestao.Core/`: `Entidade.cs`, `EntidadeDeEmpresa.cs`, `Empresa.cs`, `NumeroFiscal.cs`, `EmpresaActual.cs` e `UtcConverter.cs` (novos); `InformacaoProduto.cs`: comentário de `Licenca`.
-- `tests/Simansoft.SiGestao.Core.Tests/`: os quatro ficheiros de testes (novos).
+- `src/Simansoft.SiGestao.Core/`: `Dados/Entidade.cs`, `Dados/EntidadeDeEmpresa.cs`, `Dados/UtcConverter.cs`, `Empresas/Empresa.cs`, `Empresas/NumeroFiscal.cs` e `Empresas/EmpresaActual.cs` (novos); `InformacaoProduto.cs`: comentário de `Licenca`.
+- `tests/Simansoft.SiGestao.Core.Tests/`: os quatro ficheiros de testes (novos), em `Dados/` e `Empresas/`.
+- `.editorconfig`: `dotnet_style_namespace_match_folder = true:warning`, para o build recusar um namespace diferente da pasta; `docs/guias/convencoes.md`: a regra das pastas por conceito (decidida pelo responsável na revisão do PR).
 
 ## Riscos
 - **Regressão:** nenhuma; só acrescenta tipos. **Concorrência:** não se aplica, não há base.
 - **AOT:** `[ConcurrencyCheck]` e `ValueConverter` não dão avisos (secção 14 da especificação).
 - **CLS:** se o EF Core não se declarar CLS-compliant, o `UtcConverter` dá CS3009. Marca-se o tipo com `[CLSCompliant(false)]`, como as regras CLS pedem para elementos não conformes (ADR 0011); nunca `NoWarn`.
-- **Nomes:** dentro de `Empresa`, a propriedade `NumeroFiscal` esconde a classe; chama-se `Core.NumeroFiscal.EValido`.
+- **Nomes:** dentro de `Empresa`, a propriedade `NumeroFiscal` esconde a classe; chama-se `Empresas.NumeroFiscal.EValido`.
 - **Portabilidade e segurança:** NUIT só com algarismos ASCII (`char.IsAsciiDigit`, não `char.IsDigit`); mensagens em português, sem dados de outra empresa.
 
 ## Etapas condicionais

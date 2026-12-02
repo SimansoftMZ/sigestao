@@ -6,7 +6,7 @@
 
 ## Contexto
 
-O ADR 0016 pôs os testes de integração no job «Compilar e testar», contra o PostgreSQL 19 e o SQL Server 2025 em contentores Testcontainers, sem matriz de jobs. Esse job corre só em Linux, por isso o código não era testado em Windows nem em macOS, e o `Microsoft.Data.SqlClient` só era provado no Linux, onde a sua biblioteca nativa (`Microsoft.Data.SqlClient.SNI.dll`) é a de Linux. O check obrigatório da `main` chama-se «Compilar e testar» e não pode mudar de nome sem alterar a protecção da `main`.
+O ADR 0016 pôs os testes de integração no job «Compilar e testar», contra o PostgreSQL 19 e o SQL Server 2025 em contentores Testcontainers, sem matriz de jobs. Esse job corre só em Linux, por isso o código não era testado em Windows nem em macOS, e o `Microsoft.Data.SqlClient` só era provado no Linux, onde usa a implementação gerida do SNI. A `Microsoft.Data.SqlClient.SNI.dll` é uma dependência nativa só de Windows, e nenhuma execução do CI ligava ao SQL Server por essa via. O check obrigatório da `main` chama-se «Compilar e testar» e não pode mudar de nome sem alterar a protecção da `main`.
 
 Restam duas forças. Os runners Windows têm o SQL Server LocalDB da imagem, que prova a ligação pela DLL nativa de Windows sem custo de instalação. A versão do motor vem da imagem do runner e o repositório não a controla: na primeira execução era a do motor 17.0, o mesmo do SQL Server 2025, mas isso pode mudar com a imagem. Instalar o SQL Server 2025 Express no runner levaria de 5 a 10 minutos por execução e uma descarga externa. O PostgreSQL 17 da imagem Windows não é a versão suportada, por isso o PostgreSQL não corre fora do Linux.
 

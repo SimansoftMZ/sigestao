@@ -54,3 +54,4 @@ Registados depois da aprovação, sem reescrever o plano acima.
 
 1. **Runner de macOS.** Usa-se `macos-26-intel` (macOS 26, x64) em vez de `macos-latest`, por decisão do responsável (2026-12-02): o `macos-latest` é arm64 e não arrancou em três tentativas, por falta de capacidade nos runners macOS arm64. Volta-se ao `macos-latest` quando a capacidade normalizar. Ver ADR 0027.
 2. **Critério 5 (ARM64).** A verificação manual em Windows ARM64 não se faz: o .NET arm64 não liga ao LocalDB (erro 56, falta o `SQLUserInstance.dll` para arm64). O job de Windows do CI (x64, com LocalDB) cobre a ligação pela DLL nativa; em ARM64 usa-se o Docker, como indica o guia de testes.
+3. **Motor do LocalDB.** O risco «Portabilidade» dizia que o motor do LocalDB «pode ser 16.x». Na imagem `windows-latest` é o 17.0.4025.3, o motor do SQL Server 2025; a versão continua a vir da imagem do runner, e a referência para o SQL Server é o contentor de Linux. Ver ADR 0027.

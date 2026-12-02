@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
+using Simansoft.SiGestao.Testing.Contentores;
 using Simansoft.SiGestao.Testing.Dados;
 
 namespace Simansoft.SiGestao.Comunidade.Tests;
@@ -26,5 +27,18 @@ public class ModeloTests
         var violacoes = VerificadorModelo.Verificar(contexto.GetService<IDesignTimeModel>().Model);
 
         Assert.Empty(violacoes);
+    }
+
+    [Fact]
+    public void CreateDbContext_SemSgbd_LancaArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => new ComunidadeDesignTimeFactory().CreateDbContext([]));
+    }
+
+    [Fact]
+    public void Sgbd_ValoresDoHost_IguaisAosDoTesting()
+    {
+        Assert.Equal(ContentoresSgbd.PostgreSql, Sgbd.PostgreSql);
+        Assert.Equal(ContentoresSgbd.SqlServer, Sgbd.SqlServer);
     }
 }

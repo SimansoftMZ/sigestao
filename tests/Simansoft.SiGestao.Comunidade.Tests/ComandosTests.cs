@@ -54,4 +54,17 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.NotEqual(0, codigo);
         Assert.Contains("migrar", erro.ToString());
     }
+
+    [Fact]
+    public async Task ExecutarAsync_SemCadeiaLigacao_SaiComErro()
+    {
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+
+        var codigo = await Comandos.ExecutarAsync(
+            ["migrar", "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao="], saida, erro);
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("ConnectionStrings:SiGestao", erro.ToString());
+    }
 }

@@ -10,7 +10,7 @@ Toda a documentação, comentários, mensagens de commit e de erro são em **por
 
 - **Alterações mínimas.** Antes de escrever, procura o que já existe no repositório e reutiliza.
 - **AOT.** Sem reflexão, sem geração de código em tempo de execução, JSON só por source generators. Nunca suprimir avisos `IL2xxx` ou `IL3xxx`; corrige a causa.
-- **Portabilidade entre SGBD.** O modelo EF Core não usa funcionalidades específicas de um SGBD nem SQL escrito à mão. Ver `docs/adr/0004-sgbd.md`.
+- **Portabilidade entre SGBD.** O modelo EF Core não usa funcionalidades específicas de um SGBD nem SQL escrito à mão. Ver `docs/adr/0028-sgbd-e-azure.md`.
 - **Nomes.** Conceitos de negócio em português sem acentos nos identificadores; sufixos técnicos do framework em inglês. Projectos e pacotes de estrutura têm o nome universal do .NET (`Core`, `Contracts`, `Tests`); módulos de negócio, o nome do conceito em português. O termo de cada conceito está em `docs/guias/glossario.md`.
 - **Dependências.** Só com licença MIT, Apache-2.0, BSD ou PostgreSQL (ADR 0017). As versões ficam em `Directory.Packages.props`.
 - **Segredos.** Nunca em código, configuração versionada ou logs.

@@ -8,7 +8,9 @@ namespace Simansoft.SiGestao.Testing.Contentores;
 
 internal sealed class ContentorPostgreSql : ContentorSgbd
 {
-    private readonly PostgreSqlContainer _contentor = new PostgreSqlBuilder("postgres:19").Build();
+    private readonly PostgreSqlContainer _contentor;
+
+    public ContentorPostgreSql(string imagem) => _contentor = new PostgreSqlBuilder(imagem).Build();
 
     public override string Sgbd => ContentoresSgbd.PostgreSql;
 

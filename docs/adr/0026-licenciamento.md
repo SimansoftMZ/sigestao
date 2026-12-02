@@ -35,7 +35,7 @@ O que dizem os termos da Microsoft (resumo, não é parecer jurídico): permitem
 
 ## Consequências
 
-- O repositório e os pacotes `Simansoft.SiGestao.*` distribuem só código-fonte e metadados; é o NuGet que entrega a DLL a quem restaura.
+- O repositório e os pacotes `Simansoft.SiGestao.*` distribuem o código-fonte e as suas próprias assemblies, e não incluem a DLL do SNI; é o NuGet que a entrega a quem restaura.
 - Distribuir binários Windows com a DLL (por exemplo uma publicação `win-*` da distro Comunidade) junta termos proprietários a uma obra AGPL-3.0. Isto fica em aberto e tem de ser validado por jurista antes de a Simansoft distribuir binários Windows.
 - A excepção reavalia-se quando o SqlClient mudar a licença ou o pacote do SNI. Se o SqlClient passar a pedir outra versão ou licença do SNI, a excepção nominal tem de ser revista; o revisor confirma a licença ao actualizar o provedor.
 - As listas de licenças de `AGENTS.md`, `CONTRIBUTING.md` e da especificação de plataforma acompanham este ADR.

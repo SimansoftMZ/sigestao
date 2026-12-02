@@ -1,6 +1,6 @@
 # ADR 0016 — Testes de integração no CI
 
-- **Estado:** aceite
+- **Estado:** substituído por ADR 0027
 - **Data:** 2026-11-30
 
 ## Contexto

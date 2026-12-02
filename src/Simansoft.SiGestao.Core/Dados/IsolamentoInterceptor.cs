@@ -24,7 +24,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             throw new InvalidOperationException("Não é permitido atribuir a empresa numa actualização em lote.");
         }
 
-        if (visitante.SettersDesconhecidos)
+        if (visitante.FormaDesconhecida)
         {
             throw new InvalidOperationException("Forma não reconhecida de actualização em lote; recusada.");
         }
@@ -79,7 +79,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
         public bool AsTrackingPresente { get; private set; }
 
-        public bool SettersDesconhecidos { get; private set; }
+        public bool FormaDesconhecida { get; private set; }
 
         protected override Expression VisitMethodCall(MethodCallExpression no)
         {
@@ -94,6 +94,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteUpdate):
                         EscritaEmLote = true;
                         AtribuiEmpresaId |= TocaEmpresaId(no);
+                        FormaDesconhecida |= !FonteSemProjeccao(no.Arguments[0]);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
                         IgnoraFiltroEmpresa |= IgnoraEmpresa(no);
@@ -105,6 +106,36 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             }
 
             return base.VisitMethodCall(no);
+        }
+
+        // Uma projecção (Select, Join, ...) dá outro nome às colunas, e o seletor deixava de mostrar o EmpresaId.
+        // Na fonte de um ExecuteUpdate só se aceitam operadores que mantêm a entidade.
+        private static readonly HashSet<string> OperadoresDaFonte =
+        [
+            nameof(Queryable.Where), nameof(Queryable.OrderBy), nameof(Queryable.OrderByDescending),
+            nameof(Queryable.ThenBy), nameof(Queryable.ThenByDescending), nameof(Queryable.Skip), nameof(Queryable.Take),
+            nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters),
+            nameof(EntityFrameworkQueryableExtensions.AsNoTracking),
+            nameof(EntityFrameworkQueryableExtensions.AsNoTrackingWithIdentityResolution),
+            nameof(EntityFrameworkQueryableExtensions.AsTracking),
+            nameof(EntityFrameworkQueryableExtensions.TagWith), nameof(EntityFrameworkQueryableExtensions.TagWithCallSite),
+        ];
+
+        private static bool FonteSemProjeccao(Expression fonte)
+        {
+            while (fonte is MethodCallExpression chamada)
+            {
+                var tipo = chamada.Method.DeclaringType;
+                if ((tipo != typeof(Queryable) && tipo != typeof(EntityFrameworkQueryableExtensions))
+                    || !OperadoresDaFonte.Contains(chamada.Method.Name))
+                {
+                    return false;
+                }
+
+                fonte = chamada.Arguments[0];
+            }
+
+            return true;
         }
 
         private static bool IgnoraEmpresa(MethodCallExpression no) =>
@@ -126,7 +157,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             }
             else
             {
-                SettersDesconhecidos = true;
+                FormaDesconhecida = true;
             }
 
             return empresa;
@@ -142,7 +173,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
             if (seletor is not LambdaExpression { Parameters: [var parametro], Body: var corpo })
             {
-                SettersDesconhecidos = true;
+                FormaDesconhecida = true;
                 return false;
             }
 
@@ -153,7 +184,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 corpo = membro.Expression!;
             }
 
-            SettersDesconhecidos |= corpo != parametro;
+            FormaDesconhecida |= corpo != parametro;
             return empresa;
         }
     }

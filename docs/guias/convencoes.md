@@ -55,6 +55,7 @@
 - Escritas em lote e leituras entre empresas: o `IsolamentoInterceptor` recusa, antes de ir à base, o que o [ADR 0015](../adr/0015-isolamento-entre-empresas.md) proíbe.
 - Quem usa `ExecuteUpdate` incrementa a `Versao` no mesmo comando (`SetProperty(r => r.Versao, r => r.Versao + 1)`) e nunca atribui `EmpresaId` ([ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)). Até à auditoria é convenção, não recusa do interceptor.
 - Os seletores do `SetProperty` são lambdas de membros (`r => r.Descricao`, `r => r.Dados.Campo`). Nunca `EF.Property`: o interceptor recusa-o, mesmo que não toque em `EmpresaId`.
+- O `ExecuteUpdate` aplica-se à própria entidade: antes dele só `Where`, ordenação, `Skip`, `Take`, filtros, tracking e `TagWith`. Uma projecção (`Select`, `Join`, ...) dá outro nome às colunas e esconderia o `EmpresaId`, por isso o interceptor recusa-a.
 - Ler entre empresas usa `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking()` ou `AsNoTrackingWithIdentityResolution()` na própria query. Não há `AsTracking` em nenhum ponto da query, subqueries incluídas. O modo por omissão do contexto não conta: sem o operador na query, a leitura é recusada.
 - `IgnoreQueryFilters()` sem nomes também ignora o filtro «Empresa», e conta para estas regras.
 - Para escrever noutra empresa abre-se um âmbito novo, com o contexto dessa empresa. Não se altera o `EmpresaId` de uma entidade existente.

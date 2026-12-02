@@ -38,7 +38,7 @@ public class EscritasEmLoteTests(ContentoresSgbd contentores)
         var bd = await PrepararAsync(sgbd);
         await using var contexto = bd.Abrir(bd.A);
 
-        await contexto.Set<RegistoTeste>().ExecuteUpdateAsync(
+        await contexto.Set<RegistoTeste>().Where(r => r.Descricao == "teste").ExecuteUpdateAsync(
             s => s.SetProperty(r => r.Descricao, "mudada").SetProperty(r => r.Versao, r => r.Versao + 1), Ct);
 
         var todos = await bd.LerTodosAsync();
@@ -86,6 +86,31 @@ public class EscritasEmLoteTests(ContentoresSgbd contentores)
                 s => s.SetProperty(r => EF.Property<string>(r, "Descricao"), "mudada"), Ct));
 
         Assert.All(await bd.LerTodosAsync(), r => Assert.Equal("teste", r.Descricao));
+    }
+
+    private sealed class Projeccao
+    {
+        public Guid Id { get; set; }
+
+        public Guid Empresa { get; set; }
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecuteUpdate_SobreProjeccao_Lanca(string sgbd)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+        var destino = bd.B;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoTeste>()
+            .Select(r => new { r.Id, Empresa = r.EmpresaId })
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Empresa, destino), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoTeste>()
+            .Select(r => new Projeccao { Id = r.Id, Empresa = r.EmpresaId })
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Empresa, destino), Ct));
+
+        Assert.Equal(1, (await bd.LerTodosAsync()).Count(r => r.EmpresaId == bd.A));
     }
 
     private static readonly bool[] Booleanos = [false, true];

@@ -1,6 +1,6 @@
 # Escritas em lote e leituras entre empresas — Plano
 
-Fase 4 de 6 do sub-projecto 1 ([índice](2026-12-01-dados-distro.md)); especificação: [plataforma](../especificacoes/2026-11-30-plataforma-design.md), secções 8, 13 e 14; ADR 0015. Branch `feat/escritas-lote`.
+Fase 4 de 7 do sub-projecto 1 ([índice](2026-12-01-dados-distro.md)); especificação: [plataforma](../especificacoes/2026-11-30-plataforma-design.md), secções 8, 13 e 14; ADR 0015. Branch `feat/escritas-lote`.
 
 ## Objectivo
 Registar no `SiGestaoDbContext` o interceptor de queries do ADR 0015, que recusa antes de ir à base as escritas em lote que atribuam `EmpresaId` ou ignorem o filtro «Empresa», e qualquer query com tracking que ignore esse filtro. A leitura entre empresas passa a exigir `IgnoreQueryFilters(["Empresa"])` com `AsNoTracking` na própria query.

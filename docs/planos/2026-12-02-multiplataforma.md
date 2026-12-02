@@ -47,3 +47,10 @@ Só se prova no CI do PR (sem teste automático): a matriz, os filtros, o LocalD
 ## Etapas condicionais
 - **Revisão de dados:** não; não toca em modelo EF Core nem em migrações (só na cadeia de ligação do kit).
 - **Documentação:** sim; ADR 0027 e marca no 0016 (contrariar «Não há matriz de jobs» exige substituí-lo), guia de testes e planos pendentes que citam o 0016.
+
+## Desvios
+
+Registados depois da aprovação, sem reescrever o plano acima.
+
+1. **Runner de macOS.** Usa-se `macos-26-intel` (macOS 26, x64) em vez de `macos-latest`, por decisão do responsável (2026-12-02): o `macos-latest` é arm64 e não arrancou em três tentativas, por falta de capacidade nos runners macOS arm64. Volta-se ao `macos-latest` quando a capacidade normalizar. Ver ADR 0027.
+2. **Critério 5 (ARM64).** A verificação manual em Windows ARM64 não se faz: o .NET arm64 não liga ao LocalDB (erro 56, falta o `SQLUserInstance.dll` para arm64). O job de Windows do CI (x64, com LocalDB) cobre a ligação pela DLL nativa; em ARM64 usa-se o Docker, como indica o guia de testes.

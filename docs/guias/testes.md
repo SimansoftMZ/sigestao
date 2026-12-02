@@ -47,7 +47,9 @@ O job «Compilar e testar» corre em três sistemas ([ADR 0027](../adr/0027-ci-m
 |---|---|---|---|
 | `ubuntu-latest` | Todos | Sim (Testcontainers) | Contentor `mssql/server:2025-latest` |
 | `windows-latest` | Sem `Sgbd=PostgreSql` | Não | SQL Server LocalDB da imagem (`MSSQLLocalDB`) |
-| `macos-latest` | Sem `Sgbd=PostgreSql` nem `Sgbd=SqlServer` | Não | Não |
+| `macos-26-intel` (x64) | Sem `Sgbd=PostgreSql` nem `Sgbd=SqlServer` | Não | Não |
+
+O runner de macOS é `macos-26-intel` porque o `macos-latest` (arm64) não arrancou por falta de capacidade ([ADR 0027](../adr/0027-ci-multiplataforma.md)). Volta-se ao `macos-latest` quando a capacidade normalizar; até lá, o macOS em arm64 não tem prova no CI.
 
 O check obrigatório da `main` é o agregador «Compilar e testar», que só passa se os três passarem. Só o artefacto de cobertura de Linux é carregado.
 

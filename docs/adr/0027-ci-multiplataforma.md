@@ -12,7 +12,8 @@ Restam duas forças. Os runners Windows têm o SQL Server LocalDB da imagem, que
 
 ## Decisão
 
-- **Matriz de três sistemas.** O job `compilar-e-testar-so` corre em `ubuntu-latest`, `windows-latest` e `macos-latest`, com o nome «Compilar e testar (`<sistema>`)». Com `fail-fast: false`, cada sistema corre até ao fim.
+- **Matriz de três sistemas.** O job `compilar-e-testar-so` corre em `ubuntu-latest`, `windows-latest` e `macos-26-intel`, com o nome «Compilar e testar (`<sistema>`)». Com `fail-fast: false`, cada sistema corre até ao fim.
+- **Runner de macOS: `macos-26-intel` (macOS 26, x64), não `macos-latest`.** O `macos-latest` é arm64 e não arrancou em três tentativas: o GitHub cancelou o job ao fim de 15 minutos na fila («The job was not acquired by Runner of type hosted even after multiple attempts», com aviso de restrições de capacidade nos runners macOS arm64). O `macos-26-intel` arrancou em segundos. Decisão do responsável, 2026-12-02. Volta-se ao `macos-latest` quando a capacidade normalizar; até lá, o macOS em arm64 fica sem prova no CI.
 - **Alcance por sistema** (`matrix.filtro`):
   - **Linux:** tudo, com Testcontainers: `postgres:19` e `mcr.microsoft.com/mssql/server:2025-latest` (ou o Azure SQL Edge em ARM64, como no ADR 0016). É a referência para o SQL Server.
   - **Windows:** sem os testes `Sgbd=PostgreSql`. Os `Sgbd=SqlServer` correm contra o SQL Server LocalDB da imagem (`Server=(localdb)\MSSQLLocalDB;Integrated Security=true`), por uma variável de ambiente, sem contentores. O passo «Arrancar LocalDB» faz `sqllocaldb start MSSQLLocalDB` e `sqllocaldb info MSSQLLocalDB`.
@@ -40,6 +41,8 @@ Mantêm-se as decisões do 0016 que não mudam:
 - **Só a matriz de sistemas, sem LocalDB:** rejeitada; o SqlClient ficava sem prova na DLL nativa de Windows.
 - **Instalar o SQL Server 2025 Express no runner Windows:** rejeitada; 5 a 10 minutos por execução e uma descarga externa.
 - **Só Linux como check obrigatório:** rejeitada; Windows e macOS deixavam de bloquear o merge.
+- **Manter `macos-latest`:** rejeitada; o runner arm64 não arrancou e nenhum pull request passava.
+- **Tirar o macOS do agregador:** rejeitada; o macOS deixava de bloquear o merge.
 - **Três checks obrigatórios:** rejeitada; obriga a alterar a protecção da `main` por cada sistema.
 - **PostgreSQL em Windows e macOS:** fora deste alcance; a imagem Windows tem o PostgreSQL 17, que não é a versão suportada.
 - **Acções de terceiros:** fora deste alcance; só se usam funcionalidades de origem do GitHub Actions.
@@ -54,8 +57,9 @@ Mantêm-se as decisões do 0016 que não mudam:
 - **Evidência da primeira execução** (execução 46908258945 do PR #33, 2026-12-02):
   - `ubuntu-latest` (imagem ubuntu-26.04): 197 testes, 0 falhados; 53 s de testes; job em 1 min 26 s. Contentores `postgres:19` e `mcr.microsoft.com/mssql/server:2025-latest`.
   - `windows-latest` (imagem windows-2025-vs2026 20261123.321.1): `sqllocaldb info MSSQLLocalDB` mostra a versão 17.0.4025.3 (motor 17.0). 137 testes (todos menos os 60 de PostgreSQL), 0 falhados; 36 s de testes; job em 1 min 44 s. Os testes `Sgbd=SqlServer` correram contra o LocalDB.
-  - `macos-latest`: sem resultado ainda.
-- **Evidência pendente.** Fica por registar o resultado do `macos-latest` e a aplicação das migrações da distro Comunidade no SQL Server 2025 e no PostgreSQL 19, que ainda não existe (distro Comunidade, fase 5). Até lá, a pendência dos ADR 0004 e 0007 mantém-se. A versão do LocalDB pode mudar com a imagem do runner; regista-se a cada evidência nova.
-- **Prova do agregador.** Confirma-se no PR com um commit temporário que faz falhar um teste só em macOS; o agregador tem de ficar vermelho e não «skipped». O commit é revertido antes do merge.
+  - `macos-26-intel` (imagem macos-26 20260824.0517.1, x64), execução 46916693896: 77 testes do repositório passaram em 44 s; job em 3 min 10 s; sem contentores.
+- **Prova do agregador (feita).** Na execução 46916693896, um teste temporário falhou só em macOS: o job de macOS ficou falhado e «Compilar e testar» ficou vermelho, não «skipped». Na execução 46909720570, o job de macOS foi cancelado pelo GitHub por falta de runner e o agregador também ficou vermelho. O teste temporário foi retirado.
+- **Risco conhecido em Linux.** Na execução 46909720570, na primeira tentativa, o contentor `mcr.microsoft.com/mssql/server:2025-latest` de um dos dois projectos de testes teve um erro fatal ao arrancar (o `sqlservr` saiu com código 1); o outro contentor do mesmo job arrancou bem, e a segunda tentativa, sem alterações, passou. É a única falha em cerca de 60 execuções do CI. A causa não está apurada.
+- **Evidência pendente.** Fica por registar a aplicação das migrações da distro Comunidade no SQL Server 2025 e no PostgreSQL 19, que ainda não existe (distro Comunidade, fase 5). Até lá, a pendência dos ADR 0004 e 0007 mantém-se. A versão do LocalDB pode mudar com a imagem do runner; regista-se a cada evidência nova.
 - **Bases que ficam.** A instância externa acumula uma base por teste. É aceitável no runner, que é descartável; localmente limpa-se à mão.
 - **Concorrência no LocalDB.** Muitas criações de base em paralelo podem esgotar o `ConnectTimeout`. O arranque explícito da instância evita a espera do primeiro pedido. Se houver timeouts, limita-se o paralelismo só no passo de Windows.

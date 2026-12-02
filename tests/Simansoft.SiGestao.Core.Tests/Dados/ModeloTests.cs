@@ -76,7 +76,7 @@ public class ModeloTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Model_EntidadeDeEmpresa_RegistaFiltroChaveIndiceETokens(string sgbd)
+    public async Task Model_EntidadeDeEmpresa_RegistaFiltroChavesETokens(string sgbd)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         await using var contexto = bd.Abrir(null);
@@ -88,10 +88,35 @@ public class ModeloTests(ContentoresSgbd contentores)
         Assert.Equal(typeof(Empresa), chave.PrincipalEntityType.ClrType);
         Assert.Equal("FK_RegistoTeste_Empresa", chave.GetConstraintName());
         Assert.Equal(DeleteBehavior.Restrict, chave.DeleteBehavior);
-        var indice = Assert.Single(entidade.GetIndexes(), i => i.Properties.Select(p => p.Name).SequenceEqual(["EmpresaId"]));
-        Assert.Equal("IX_RegistoTeste_Empresa", indice.GetDatabaseName());
+        var alternativa = Assert.Single(entidade.GetKeys(), k => !k.IsPrimaryKey());
+        Assert.Equal(["EmpresaId", "Id"], alternativa.Properties.Select(p => p.Name));
+        Assert.Equal("AK_RegistoTeste_Empresa", alternativa.GetName());
+        Assert.DoesNotContain(entidade.GetIndexes(), i => i.Properties.Select(p => p.Name).SequenceEqual(["EmpresaId"]));
         Assert.True(entidade.FindProperty("EmpresaId")!.IsConcurrencyToken);
         Assert.True(entidade.FindProperty("Versao")!.IsConcurrencyToken);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Model_ReferenciaDeEmpresa_ConfiguraChavesCompostas(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(null);
+
+        var entidade = contexto.Model.FindEntityType(typeof(LinhaTeste))!;
+
+        var registo = Assert.Single(entidade.GetForeignKeys(), f => f.GetConstraintName() == "FK_LinhaTeste_Registo");
+        Assert.Equal(["EmpresaId", "RegistoId"], registo.Properties.Select(p => p.Name));
+        Assert.Equal("AK_RegistoTeste_Empresa", registo.PrincipalKey.GetName());
+        Assert.True(registo.IsRequired);
+        Assert.Equal(DeleteBehavior.Cascade, registo.DeleteBehavior);
+        Assert.Equal("IX_LinhaTeste_Registo", entidade.FindIndex(registo.Properties)!.GetDatabaseName());
+        var opcional = Assert.Single(entidade.GetForeignKeys(), f => f.GetConstraintName() == "FK_LinhaTeste_RegistoOpcional");
+        Assert.Equal(["EmpresaId", "RegistoOpcionalId"], opcional.Properties.Select(p => p.Name));
+        Assert.False(opcional.IsRequired);
+        Assert.Equal(DeleteBehavior.ClientSetNull, opcional.DeleteBehavior);
+        Assert.DoesNotContain(entidade.GetIndexes(), i => i.GetDatabaseName() == "IX_LinhaTeste_RegistoOpcional");
+        Assert.Contains(entidade.GetIndexes(), i => i.GetDatabaseName() == "IX_LinhaTeste_Cobertura");
     }
 
     [Theory]

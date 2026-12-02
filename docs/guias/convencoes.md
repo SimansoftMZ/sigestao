@@ -39,8 +39,16 @@
 ## Modelo de dados
 
 - A tabela tem o nome da entidade, no singular (`Factura`). Os contextos não declaram propriedades `DbSet`: acedem-se com `Set<T>()`.
-- Não se usa `ToTable` (regra D5 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md)), porque os nomes `FK_{Tabela}_Empresa` e `IX_{Tabela}_Empresa` vêm do nome da tabela.
+- Não se usa `ToTable` (regra D5 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md)), porque os nomes `AK_{Tabela}_Empresa`, `FK_{Tabela}_Empresa` e `IX_{Tabela}_{Referencia}` vêm do nome da tabela.
 - As entidades de empresa registam-se com `modelBuilder.EntidadeDeEmpresa<T>(contexto)`. As configurações aplicam-se uma a uma com `ApplyConfiguration`. Não se usa pooling de contextos ([ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)).
+- Limites de nomes (30 caracteres, ADR 0004):
+  - a tabela de uma entidade de empresa tem 19 caracteres ou menos, porque `AK_{Tabela}_Empresa` é o nome mais longo (`Tabela` + 11);
+  - em `FK_{Tabela}_{Referencia}` e `IX_{Tabela}_{Referencia}`, a soma dos caracteres da tabela e da referência é 26 ou menos.
+- Referências entre entidades de empresa configuram-se com `ReferenciaDeEmpresa` (ADR 0025), que dá os nomes `FK_{Tabela}_{Referencia}` e `IX_{Tabela}_{Referencia}`, com `{Referencia}` sem o sufixo `Id`:
+  - a eliminação é `Restrict`, `Cascade` ou `ClientSetNull`; nunca `SetNull`, que a base aplica também ao `EmpresaId`;
+  - o SQL Server recusa dois caminhos de cascata para a mesma tabela (erro 1785). Só um caminho pode ser `Cascade`; os outros usam `Restrict` ou `ClientSetNull`;
+  - se o negócio pede que a referência fique vazia ao apagar a referida, o módulo carrega antes os dependentes. Só então o `ClientSetNull` põe a referência a nulo, no mesmo `SaveChanges`;
+  - um `Id` vindo de fora lê-se primeiro com o filtro «Empresa», e é dessa leitura que vem a mensagem em português. A base recusa o `Id` de outra empresa, mas o erro dela não se mostra ao utilizador.
 - Linhas novas com `Add`. O `Id` nasce preenchido, por isso o EF trata a linha como existente: `Update` marca-a toda como alterada, e `Attach` deixa-a inalterada, sem gravar nada até se alterarem ou marcarem as propriedades. Para alterar ou eliminar uma entidade anexada, ela tem de trazer a `Versao` lida; senão a gravação dá conflito (`DbUpdateConcurrencyException`).
 - Datas: `DateTime` em UTC, guardadas ao microssegundo. O `UtcConverter` trunca na escrita e nos parâmetros das consultas; o objecto em memória mantém os ticks até ser lido de novo.
 - Se o `SaveChanges` recusar uma gravação, as entidades já vistas podem ficar com `EmpresaId` e `Versao` acertados em memória. Uma nova tentativa dá o mesmo resultado.

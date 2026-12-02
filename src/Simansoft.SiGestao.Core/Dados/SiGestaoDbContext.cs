@@ -107,19 +107,7 @@ public abstract class SiGestaoDbContext : DbContext
             empresa.CurrentValue = activa;
         }
 
-        if (entrada.State is EntityState.Modified or EntityState.Deleted)
-        {
-            if (!Equals(empresa.OriginalValue, empresa.CurrentValue))
-            {
-                throw new InvalidOperationException("Não é permitido mudar a empresa de uma entidade.");
-            }
-
-            if ((Guid)empresa.OriginalValue! != activa)
-            {
-                throw new InvalidOperationException("A entidade não pertence à empresa activa.");
-            }
-        }
-
+        // O EF recusa mudar o EmpresaId de uma entidade gravada, também pelo valor original, por ser parte da chave alternativa (ADR 0025).
         if ((Guid)empresa.CurrentValue! != activa)
         {
             throw new InvalidOperationException("A entidade não pertence à empresa activa.");

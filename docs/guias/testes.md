@@ -69,6 +69,8 @@ Regras verificadas:
 - `string` (também `enum` guardado como texto) sem `HasMaxLength` e sem `.TextoLivre()`;
 - `string` em chave, índice ou chave estrangeira sem `HasMaxLength`, mesmo com `.TextoLivre()`;
 - entidade de empresa (`EntidadeDeEmpresa`) sem o filtro «Empresa»;
+- chave estrangeira entre duas entidades de empresa que não tem o `EmpresaId` dos dois lados, na mesma posição da chave referida (ADR 0025);
+- `SetNull` numa chave estrangeira que tem o `EmpresaId` (ADR 0025);
 - construções de um SGBD: `HasColumnType`, `HasDefaultValueSql`, `HasComputedColumnSql` e `IsRowVersion`.
 
 ## Nomes

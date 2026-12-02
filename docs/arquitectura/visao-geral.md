@@ -25,11 +25,12 @@ Há um só modelo de dados. Cada módulo contribui com a configuração do seu m
 ### Composição do modelo
 
 - `Simansoft.SiGestao.Core` tem o `SiGestaoDbContext`, abstracto. Configura a `Empresa` e as convenções (datas em UTC ao microssegundo, `Versao`). No `SaveChanges` põe a `Versao` e aplica o isolamento: a entidade nova sem `EmpresaId` recebe a empresa actual, e a que pertence a outra empresa é recusada. O filtro «Empresa» limita as leituras à empresa actual. Os tipos base são `Entidade` (`Id`, `Versao`) e `EntidadeDeEmpresa` (`EmpresaId`).
-- Cada módulo expõe `AddXxx(this ModelBuilder, SiGestaoDbContext)`, que regista as suas entidades. As entidades de empresa usam `EntidadeDeEmpresa<T>`, que acrescenta o filtro, a chave estrangeira para `Empresa` e o índice.
+- Cada módulo expõe `AddXxx(this ModelBuilder, SiGestaoDbContext)`, que regista as suas entidades. As entidades de empresa usam `EntidadeDeEmpresa<T>`, que acrescenta o filtro, a chave estrangeira para `Empresa` e a chave alternativa `(EmpresaId, Id)`, que ocupa o lugar do índice em `EmpresaId`.
+- As referências entre entidades de empresa usam `ReferenciaDeEmpresa`, que configura uma chave estrangeira composta `(EmpresaId, XId)` para a chave alternativa da entidade referida. A base recusa assim uma referência a uma linha de outra empresa, quer a escrita venha da aplicação, de um `ExecuteUpdate` ou de fora. Nomes e regras de eliminação estão em [convenções](../guias/convencoes.md#modelo-de-dados).
 - Cada distro tem o seu `DbContext`, derivado do `SiGestaoDbContext`. Chama `base.OnModelCreating` e os `AddXxx` dos módulos que inclui.
 - Ainda não existem módulos nem distro no repositório, nem o interceptor de escritas em lote (fase 4 do plano de isolamento).
 
-Ver [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md) e [ADR 0015](../adr/0015-isolamento-entre-empresas.md).
+Ver [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md), [ADR 0015](../adr/0015-isolamento-entre-empresas.md) e [ADR 0025](../adr/0025-referencias-entre-entidades-de-empresa.md).
 
 ## Consumidores
 

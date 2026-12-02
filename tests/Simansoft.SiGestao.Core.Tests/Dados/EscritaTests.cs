@@ -91,9 +91,12 @@ public class EscritaTests(ContentoresSgbd contentores)
         await bd.GravarAsync(bd.A, 1);
         await using var contexto = bd.Abrir(bd.A);
         var registo = await contexto.Set<RegistoTeste>().SingleAsync(TestContext.Current.CancellationToken);
-        contexto.Entry(registo).Property(e => e.EmpresaId).CurrentValue = bd.B;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.SaveChangesAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            contexto.Entry(registo).Property(e => e.EmpresaId).CurrentValue = bd.B;
+            await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
     }
 
     [Theory]
@@ -141,17 +144,21 @@ public class EscritaTests(ContentoresSgbd contentores)
         entrada.Property(e => e.EmpresaId).CurrentValue = bd.B;
         entrada.Property(e => e.Versao).CurrentValue = deB.Versao;
         contexto.Attach(forjado);
-        entrada.Property(e => e.EmpresaId).CurrentValue = bd.A;
-        if (operacao == Operacao.Alterado)
-        {
-            forjado.Descricao = "alterado";
-        }
-        else
-        {
-            contexto.Remove(forjado);
-        }
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.SaveChangesAsync(TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            entrada.Property(e => e.EmpresaId).CurrentValue = bd.A;
+            if (operacao == Operacao.Alterado)
+            {
+                forjado.Descricao = "alterado";
+            }
+            else
+            {
+                contexto.Remove(forjado);
+            }
+
+            await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
 
         var linha = Assert.Single(await bd.LerTodosAsync());
         Assert.Equal(deB.Id, linha.Id);

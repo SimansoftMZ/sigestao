@@ -79,6 +79,13 @@ public class VerificadorModeloTests
 
     public class Factura : EntidadeDeEmpresa;
 
+    public class Linha : EntidadeDeEmpresa
+    {
+        public Guid FacturaId { get; set; }
+        public Factura? Factura { get; set; }
+        public Guid? FacturaOrigemId { get; set; }
+    }
+
     private sealed class ContextoDeTeste(Action<ModelBuilder> configurar) : DbContext
     {
         protected override void OnConfiguring(DbContextOptionsBuilder opcoes) =>
@@ -112,9 +119,75 @@ public class VerificadorModeloTests
             t.Property(x => x.Resumo).TextoLivre();
             t.ComplexProperty(x => x.Nota).Property(n => n.Texto).TextoLivre();
             m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+            m.Entity<Linha>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty)
+                .ReferenciaDeEmpresa(l => l.FacturaId, DeleteBehavior.Cascade, l => l.Factura);
         });
 
         Assert.Empty(violacoes);
+    }
+
+    [Theory]
+    [InlineData("simples")]
+    [InlineData("posição trocada")]
+    public void Verificar_ChaveEstrangeiraEntreEmpresasSemEmpresaId_UmaViolacao(string tipo)
+    {
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+            var linha = m.Entity<Linha>();
+            linha.HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty);
+            if (tipo == "simples")
+            {
+                linha.HasOne(l => l.Factura).WithMany().HasForeignKey(l => l.FacturaId)
+                    .HasPrincipalKey(f => f.Id).HasConstraintName("FK_Linha_Factura");
+            }
+            else
+            {
+                m.Entity<Factura>().HasAlternateKey(["EmpresaId", "Id"]).HasName("AK_Factura_Empresa");
+                linha.HasOne(l => l.Factura).WithMany().HasForeignKey("FacturaId", "EmpresaId")
+                    .HasPrincipalKey("EmpresaId", "Id").HasConstraintName("FK_Linha_Factura");
+                linha.HasIndex(["FacturaId", "EmpresaId"], "IX_Linha_Factura");
+            }
+        });
+
+        Assert.Contains("FK_Linha_Factura", Assert.Single(violacoes));
+    }
+
+    [Fact]
+    public void Verificar_ChaveEstrangeiraEntreEmpresasSemEmpresaIdComTabelaLonga_ViolacaoDaTabelaEDaChave()
+    {
+        var tabela = new string('x', 31);
+
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+            m.Entity<Linha>().ToTable(tabela).HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty)
+                .HasOne(l => l.Factura).WithMany().HasForeignKey(l => l.FacturaId)
+                .HasPrincipalKey(f => f.Id).HasConstraintName("FK_Linha_Factura");
+        });
+
+        Assert.Equal(2, violacoes.Count);
+        Assert.Contains(violacoes, v => v.Contains(tabela, StringComparison.Ordinal));
+        Assert.Contains(violacoes, v => v.Contains("FK_Linha_Factura", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Verificar_SetNullComEmpresaId_UmaViolacao()
+    {
+        var violacoes = Verificar(m =>
+        {
+            m.Entity<Factura>().HasQueryFilter(ModeloExtensions.FiltroEmpresa, f => f.EmpresaId != Guid.Empty);
+            m.Entity<Factura>().HasAlternateKey(["EmpresaId", "Id"]).HasName("AK_Factura_Empresa");
+            var linha = m.Entity<Linha>();
+            linha.Ignore(l => l.Factura);
+            linha.HasQueryFilter(ModeloExtensions.FiltroEmpresa, l => l.EmpresaId != Guid.Empty);
+            linha.HasOne<Factura>().WithMany().HasForeignKey("EmpresaId", "FacturaOrigemId")
+                .HasPrincipalKey("EmpresaId", "Id").OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("FK_Linha_FacturaOrigem");
+            linha.HasIndex(["EmpresaId", "FacturaOrigemId"], "IX_Linha_FacturaOrigem");
+        });
+
+        Assert.Contains("FK_Linha_FacturaOrigem", Assert.Single(violacoes));
     }
 
     [Theory]

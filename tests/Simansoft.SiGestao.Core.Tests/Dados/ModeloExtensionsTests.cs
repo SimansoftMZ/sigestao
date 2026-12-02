@@ -30,6 +30,35 @@ public class ModeloExtensionsTests
         Assert.Equal(true, propriedade.Metadata.FindAnnotation(ModeloExtensions.AnotacaoTextoLivre)?.Value);
     }
 
+    [Theory]
+    [InlineData(DeleteBehavior.SetNull)]
+    [InlineData(DeleteBehavior.ClientCascade)]
+    [InlineData(DeleteBehavior.NoAction)]
+    [InlineData(DeleteBehavior.ClientNoAction)]
+    public void ReferenciaDeEmpresa_EliminacaoNaoPermitida_LancaArgumentException(DeleteBehavior eliminacao)
+    {
+        var filho = new ModelBuilder().Entity<Filho>();
+
+        Assert.Throws<ArgumentException>(() => filho.ReferenciaDeEmpresa(f => f.PaiId, eliminacao, f => f.Pai));
+    }
+
+    [Fact]
+    public void ReferenciaDeEmpresa_ExpressaoQueNaoEPropriedadeDaEntidade_LancaArgumentException()
+    {
+        var filho = new ModelBuilder().Entity<Filho>();
+
+        Assert.Throws<ArgumentException>(() => filho.ReferenciaDeEmpresa<Filho, Pai>(f => f.Pai!.Id, DeleteBehavior.Cascade));
+    }
+
+    private sealed class Pai : EntidadeDeEmpresa;
+
+    private sealed class Filho : EntidadeDeEmpresa
+    {
+        public Guid PaiId { get; set; }
+
+        public Pai? Pai { get; set; }
+    }
+
     private sealed class Entidade
     {
         public int Id { get; set; }

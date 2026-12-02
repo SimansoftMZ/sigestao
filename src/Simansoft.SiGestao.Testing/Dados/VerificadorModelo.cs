@@ -31,6 +31,11 @@ public static class VerificadorModelo
         // Os nomes por omissão de chaves e índices derivam da tabela: uma tabela longa é uma só violação.
         var tabelaLonga = entidade.GetTableName()?.Length > MaximoIdentificador;
         Identificador("Tabela", entidade.GetTableName());
+        foreach (var chaveEstrangeira in entidade.GetDeclaredForeignKeys())
+        {
+            VerificarChaveEstrangeira(chaveEstrangeira, nome, violacoes);
+        }
+
         if (!tabelaLonga)
         {
             foreach (var chave in entidade.GetDeclaredKeys())
@@ -78,6 +83,24 @@ public static class VerificadorModelo
             {
                 violacoes.Add($"{tipo} '{identificador}' de {nome} excede {MaximoIdentificador} caracteres.");
             }
+        }
+    }
+
+    private static void VerificarChaveEstrangeira(IForeignKey chave, string entidade, List<string> violacoes)
+    {
+        var nome = chave.GetConstraintName() ?? string.Join(", ", chave.Properties.Select(p => p.Name));
+        var posicao = chave.Properties.ToList().FindIndex(p => p.Name == nameof(EntidadeDeEmpresa.EmpresaId));
+        if (chave.DeleteBehavior == DeleteBehavior.SetNull && posicao >= 0)
+        {
+            violacoes.Add($"A chave estrangeira '{nome}' de {entidade} usa SetNull com EmpresaId, que falha na base; use ClientSetNull.");
+        }
+
+        if (chave.DeclaringEntityType.ClrType.IsAssignableTo(typeof(EntidadeDeEmpresa))
+            && chave.PrincipalEntityType.ClrType.IsAssignableTo(typeof(EntidadeDeEmpresa))
+            && (posicao < 0
+                || chave.PrincipalKey.Properties.ToList().FindIndex(p => p.Name == nameof(EntidadeDeEmpresa.EmpresaId)) != posicao))
+        {
+            violacoes.Add($"A chave estrangeira '{nome}' de {entidade} liga entidades de empresa sem EmpresaId, na mesma posição, na chave e na referida.");
         }
     }
 

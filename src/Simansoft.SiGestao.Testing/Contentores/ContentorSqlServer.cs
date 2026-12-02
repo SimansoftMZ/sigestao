@@ -47,13 +47,25 @@ internal sealed class ContentorSqlServer : ContentorSgbd
                     ligacao.Open();
                     using var comando = ligacao.CreateCommand();
                     comando.CommandText = $"CREATE DATABASE [{baseNova}]";
+                    comando.CommandTimeout = 120;
                     comando.ExecuteNonQuery();
                 }
 
-                // Só se devolve a base quando aceita ligações.
+                // Só se devolve a base quando aceita ligações: até 10 tentativas, 500 ms entre elas.
                 cadeia.InitialCatalog = baseNova;
-                using var ligacaoNova = new SqlConnection(cadeia.ConnectionString);
-                ligacaoNova.Open();
+                for (var tentativa = 1; ; tentativa++)
+                {
+                    try
+                    {
+                        using var ligacaoNova = new SqlConnection(cadeia.ConnectionString);
+                        ligacaoNova.Open();
+                        break;
+                    }
+                    catch (SqlException) when (tentativa < 10)
+                    {
+                        Thread.Sleep(500);
+                    }
+                }
             }
         }
 

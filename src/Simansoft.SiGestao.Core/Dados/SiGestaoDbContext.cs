@@ -29,6 +29,13 @@ public abstract class SiGestaoDbContext : DbContext
     public Guid? EmpresaActualId => _empresaActual.Id;
 
     /// <inheritdoc />
+    protected sealed override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(IsolamentoInterceptor.Instancia);
+    }
+
+    /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

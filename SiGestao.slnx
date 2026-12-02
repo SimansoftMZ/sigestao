@@ -4,6 +4,7 @@
     <Project Path="src/Simansoft.SiGestao.Testing/Simansoft.SiGestao.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Simansoft.SiGestao.Comunidade.Tests/Simansoft.SiGestao.Comunidade.Tests.csproj" />
     <Project Path="tests/Simansoft.SiGestao.Core.Tests/Simansoft.SiGestao.Core.Tests.csproj" />
     <Project Path="tests/Simansoft.SiGestao.Testing.Tests/Simansoft.SiGestao.Testing.Tests.csproj" />
   </Folder>

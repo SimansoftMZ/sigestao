@@ -67,6 +67,7 @@ public static class ModeloExtensions
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName($"FK_{tabela}_Empresa");
         entidade.HasAlternateKey(NomeEmpresaId, nameof(Entidade.Id)).HasName($"AK_{tabela}_Empresa");
+        entidade.Property(e => e.EmpresaId).HasValueGenerator((_, _) => EmpresaActivaValueGenerator.Instancia);
         return entidade;
     }
 

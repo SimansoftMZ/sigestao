@@ -95,11 +95,9 @@ public abstract class SiGestaoDbContext : DbContext
         var activa = EmpresaActualId
             ?? throw new InvalidOperationException("Não há empresa activa para gravar dados de empresa.");
         var empresa = entrada.Property(nameof(EntidadeDeEmpresa.EmpresaId));
-        // O EF gera um valor temporário para o EmpresaId por ser parte da chave alternativa (ADR 0025).
-        if (entrada.State == EntityState.Added && (empresa.IsTemporary || (Guid)empresa.CurrentValue! == Guid.Empty))
+        if (entrada.State == EntityState.Added && (Guid)empresa.CurrentValue! == Guid.Empty)
         {
             empresa.CurrentValue = activa;
-            empresa.IsTemporary = false;
         }
 
         if (entrada.State is EntityState.Modified or EntityState.Deleted)

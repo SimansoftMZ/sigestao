@@ -112,6 +112,30 @@ public class ReferenciaTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SaveChanges_GravadaLigadaANovaPelaNavegacao_GravaNaEmpresaActiva(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var deA = (await bd.GravarAsync(bd.A, 1))[0];
+        await using (var escrita = bd.Abrir(bd.A))
+        {
+            escrita.Add(new LinhaTeste { RegistoId = deA.Id });
+            await escrita.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var contexto = bd.Abrir(bd.A);
+        var linha = await contexto.Set<LinhaTeste>().SingleAsync(TestContext.Current.CancellationToken);
+        var registo = new RegistoTeste();
+        contexto.Add(registo);
+        linha.Registo = registo;
+
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(bd.A, registo.EmpresaId);
+        Assert.Equal(registo.Id, Assert.Single(await LerLinhasAsync(bd)).RegistoId);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task SaveChanges_ReferidaApagadaComDependentesCarregados_PoeReferenciaANulo(string sgbd)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);

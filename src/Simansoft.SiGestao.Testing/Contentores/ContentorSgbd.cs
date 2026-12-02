@@ -12,7 +12,7 @@ public abstract class ContentorSgbd : IAsyncDisposable
     /// <summary>Nome do SGBD (<see cref="ContentoresSgbd.PostgreSql"/> ou <see cref="ContentoresSgbd.SqlServer"/>).</summary>
     public abstract string Sgbd { get; }
 
-    /// <summary>Cadeia de ligação para uma base com nome único, que o EF cria.</summary>
+    /// <summary>Cadeia de ligação para uma base com nome único; o EF cria-a, ou o contentor já a cria vazia (Azure SQL Database).</summary>
     /// <returns>A cadeia de ligação.</returns>
     public abstract string NovaBase();
 

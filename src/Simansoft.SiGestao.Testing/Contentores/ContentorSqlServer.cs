@@ -15,55 +15,57 @@ internal sealed class ContentorSqlServer : ContentorSgbd
 
     private readonly string? _cadeiaExterna;
     private readonly MsSqlContainer? _contentor;
+    private readonly object _trinco = new();
+    private readonly bool _azureSqlDatabase;
 
     public ContentorSqlServer(string? cadeiaExterna, string imagem)
     {
         _cadeiaExterna = cadeiaExterna;
         _contentor = cadeiaExterna is null ? Criar(imagem) : null;
+        _azureSqlDatabase = _contentor is not null && imagem.Contains(ImagemAzure, StringComparison.Ordinal);
     }
 
     public override string Sgbd => ContentoresSgbd.SqlServer;
 
-    public override string NovaBase() =>
-        new SqlConnectionStringBuilder(_cadeiaExterna ?? _contentor!.GetConnectionString())
+    public override string NovaBase()
+    {
+        var cadeia = new SqlConnectionStringBuilder(_cadeiaExterna ?? _contentor!.GetConnectionString())
         {
             InitialCatalog = "t" + Guid.NewGuid().ToString("N"),
             TrustServerCertificate = true,
-        }.ConnectionString;
+        };
+
+        if (_azureSqlDatabase)
+        {
+            // O motor do Azure SQL Database falha com CREATE DATABASE em simultâneo: cria-se uma base de cada vez.
+            lock (_trinco)
+            {
+                var baseNova = cadeia.InitialCatalog;
+                cadeia.InitialCatalog = "master";
+                using (var ligacao = new SqlConnection(cadeia.ConnectionString))
+                {
+                    ligacao.Open();
+                    using var comando = ligacao.CreateCommand();
+                    comando.CommandText = $"CREATE DATABASE [{baseNova}]";
+                    comando.ExecuteNonQuery();
+                }
+
+                // Só se devolve a base quando aceita ligações.
+                cadeia.InitialCatalog = baseNova;
+                using var ligacaoNova = new SqlConnection(cadeia.ConnectionString);
+                ligacaoNova.Open();
+            }
+        }
+
+        return cadeia.ConnectionString;
+    }
 
     private protected override DbContextOptionsBuilder ConfigurarProvedor(DbContextOptionsBuilder opcoes, string cadeiaLigacao) =>
         opcoes.UseSqlServer(cadeiaLigacao);
 
     public override ValueTask DisposeAsync() => _contentor?.DisposeAsync() ?? ValueTask.CompletedTask;
 
-    internal override async Task IniciarAsync(CancellationToken cancelamento)
-    {
-        if (_contentor is null)
-        {
-            return;
-        }
-
-        await _contentor.StartAsync(cancelamento);
-
-        // A primeira CREATE DATABASE a frio no motor do Azure SQL Database falha (42019) se concorrer com outras.
-        if (_contentor.Image.FullName.Contains(ImagemAzure, StringComparison.Ordinal))
-        {
-            // ADO.NET e não EnsureCreatedAsync: este exige geração de código em tempo de execução (IL3050).
-            var cadeia = new SqlConnectionStringBuilder(NovaBase());
-            var baseNova = cadeia.InitialCatalog;
-            cadeia.InitialCatalog = "master";
-            await using var ligacao = new SqlConnection(cadeia.ConnectionString);
-            await ligacao.OpenAsync(cancelamento);
-            await using var comando = ligacao.CreateCommand();
-            comando.CommandText = $"CREATE DATABASE [{baseNova}]";
-            await comando.ExecuteNonQueryAsync(cancelamento);
-
-            // Só se dá o motor como pronto quando a base nova aceita ligações.
-            cadeia.InitialCatalog = baseNova;
-            await using var ligacaoNova = new SqlConnection(cadeia.ConnectionString);
-            await ligacaoNova.OpenAsync(cancelamento);
-        }
-    }
+    internal override Task IniciarAsync(CancellationToken cancelamento) => _contentor?.StartAsync(cancelamento) ?? Task.CompletedTask;
 
     private static MsSqlContainer Criar(string imagem)
     {

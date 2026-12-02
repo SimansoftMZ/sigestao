@@ -390,3 +390,7 @@ dotnet_naming_style.s_camelcase.capitalization = camel_case
 # Testes: nomes no formato Metodo_Cenario_Resultado
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
+
+# Migrações geradas pelo dotnet ef: não se editam
+[src/**/Migrations/*.cs]
+generated_code = true

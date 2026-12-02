@@ -30,7 +30,7 @@ A `main` é a única branch permanente e só recebe alterações por pull reques
 - Lógica nova leva testes.
 - O código tem de ser compatível com AOT: sem suprimir avisos `IL2xxx` ou `IL3xxx`.
 - O modelo de dados tem de funcionar em todos os SGBD suportados.
-- Só se aceitam dependências com licença MIT, Apache-2.0, BSD ou PostgreSQL ([ADR 0017](docs/adr/0017-licenciamento.md)).
+- Só se aceitam dependências com licença MIT, Apache-2.0, BSD ou PostgreSQL, com a excepção da DLL do `Microsoft.Data.SqlClient.SNI.runtime`, transitiva do provedor SQL Server ([ADR 0026](docs/adr/0026-licenciamento.md)).
 
 ## CLA
 

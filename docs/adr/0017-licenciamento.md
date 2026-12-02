@@ -1,6 +1,6 @@
 # ADR 0017 — Licenciamento
 
-- **Estado:** aceite
+- **Estado:** substituído por ADR 0026
 - **Data:** 2026-11-30
 - **Substitui:** ADR `0001-licenciamento.md`
 

@@ -28,7 +28,7 @@ Há um só modelo de dados. Cada módulo contribui com a configuração do seu m
 - Cada módulo expõe `AddXxx(this ModelBuilder, SiGestaoDbContext)`, que regista as suas entidades. As entidades de empresa usam `EntidadeDeEmpresa<T>`, que acrescenta o filtro, a chave estrangeira para `Empresa` e a chave alternativa `(EmpresaId, Id)`, que ocupa o lugar do índice em `EmpresaId`.
 - As referências entre entidades de empresa usam `ReferenciaDeEmpresa`, que configura uma chave estrangeira composta `(EmpresaId, XId)` para a chave alternativa da entidade referida. A base recusa assim uma referência a uma linha de outra empresa, quer a escrita venha da aplicação, de um `ExecuteUpdate` ou de fora. Nomes e regras de eliminação estão em [convenções](../guias/convencoes.md#modelo-de-dados).
 - Cada distro tem o seu `DbContext`, derivado do `SiGestaoDbContext`. Chama `base.OnModelCreating` e os `AddXxx` dos módulos que inclui.
-- Ainda não existem módulos nem distro no repositório, nem o interceptor de escritas em lote (fase 4 do plano de isolamento).
+- Ainda não existem módulos no repositório.
 
 Ver [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md), [ADR 0015](../adr/0015-isolamento-entre-empresas.md) e [ADR 0025](../adr/0025-referencias-entre-entidades-de-empresa.md).
 
@@ -51,8 +51,12 @@ flowchart TD
         nucleo[Núcleo]
         modulos[Módulos base]
         contratos[Contratos e cliente HTTP]
-        comunidade[Distro Comunidade]
-        migracoesCom[Migrações por SGBD]
+        subgraph comunidade["Distro Comunidade"]
+            comHost[Host Comunidade]
+            comData[Comunidade.Data]
+            migPg[Migrações PostgreSQL]
+            migMs[Migrações SQL Server]
+        end
     end
     subgraph pro["sigestao-pro (proprietária)"]
         host[Host siGestão Pro]
@@ -60,8 +64,13 @@ flowchart TD
         migracoes[Migrações por SGBD]
     end
     nucleo --> modulos
-    modulos --> comunidade
-    comunidade --> migracoesCom
+    nucleo --> comData
+    modulos --> comData
+    comData --> migPg
+    comData --> migMs
+    comHost --> comData
+    comHost --> migPg
+    comHost --> migMs
     base -- pacotes NuGet --> host
     proprios --> host
     host --> migracoes

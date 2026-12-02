@@ -4,6 +4,8 @@
 
 Uma distro é um host que referencia os pacotes `Simansoft.SiGestao.*` e acrescenta módulos próprios. O `sigestao-pro` é feito assim, e qualquer outro implementador pode fazer o mesmo. A arquitectura está em [visão geral](../arquitectura/visao-geral.md).
 
+A distro Comunidade, neste repositório, é a referência: copia-se a sua estrutura. Ainda não tem módulos; tem só a entidade `Empresa` da base.
+
 ## Licença
 
 A distro fica sob AGPL-3.0, salvo acordo de parceiro com a Simansoft. Ver [LICENCIAMENTO.md](../../LICENCIAMENTO.md).
@@ -12,6 +14,109 @@ A distro fica sob AGPL-3.0, salvo acordo de parceiro com a Simansoft. Ver [LICEN
 
 1. Escolher os módulos a incluir.
 2. Escolher o SGBD (ver [ADR 0004](../adr/0004-sgbd.md)).
-3. Gerar as migrações no projecto do provedor, na distro (ver [ADR 0007](../adr/0007-migracoes.md)).
+3. Criar os quatro projectos da distro (ver abaixo).
+4. Gerar as migrações, um projecto por provedor (ver [ADR 0007](../adr/0007-migracoes.md)).
+5. Configurar o SGBD e a cadeia de ligação.
+6. Aplicar as migrações com `migrar`.
 
-> **Nota:** os comandos concretos são acrescentados quando existir a distro Comunidade (Fase 1).
+## Os quatro projectos
+
+| Projecto | Papel | `IsAotCompatible` | `IsPackable` |
+|---|---|---|---|
+| `Simansoft.SiGestao.Comunidade.Data` | `DbContext` e modelo, derivados do `SiGestaoDbContext` | `false` | `false` |
+| `Simansoft.SiGestao.Comunidade` | Host ASP.NET Core e comandos (`migrar`); projecto de arranque do `dotnet ef` | `false` | `false` |
+| `Simansoft.SiGestao.Comunidade.Migrations.PostgreSql` | Migrações do PostgreSQL | `false` | `false` |
+| `Simansoft.SiGestao.Comunidade.Migrations.SqlServer` | Migrações do SQL Server | `false` | `false` |
+
+Os quatro projectos não são pacotes: só o `Core` e o `Testing` são empacotados (ver [ADR 0006](../adr/0006-pacotes-nuget.md)). Por isso:
+
+- **`IsAotCompatible=false`:** a distro corre em JIT (ver [ADR 0003](../adr/0003-aot.md) e [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)). Os analisadores de AOT e de *trimming* não correm nestes projectos, e não se anota nem suprime nenhum aviso `IL2xxx` ou `IL3xxx`.
+- **Sem `[CLSCompliant]`:** o `Directory.Build.props` só põe o atributo nos projectos empacotáveis (`IsPackable` diferente de `false`), porque as regras CLS valem para a API pública dos pacotes (ver [ADR 0011](../adr/0011-interface-e-consumidores.md)). Se o atributo estivesse na distro, a migração gerada (`public partial class ... : Migration`, com `Up(MigrationBuilder)`) daria os avisos CS3009 e CS3001. O código gerado não se edita, por isso o atributo não entra.
+
+## Ferramenta `dotnet-ef` e migrações
+
+A versão de `dotnet-ef` fica fixada em `.config/dotnet-tools.json` (11.0.0, sem *roll-forward*). Antes do primeiro comando, restaura-se a ferramenta na raiz do repositório:
+
+```
+dotnet tool restore
+```
+
+O projecto de migrações de cada provedor refere o `Comunidade.Data` e um só provedor. A fábrica de tempo de desenho (`ComunidadeDesignTimeFactory`) recebe o nome do SGBD como primeiro argumento depois de `--` e configura o provedor com `Sgbd.Configurar`. A migração `Inicial` gera-se assim:
+
+```
+dotnet ef migrations add Inicial --startup-project src/Simansoft.SiGestao.Comunidade --project src/Simansoft.SiGestao.Comunidade.Migrations.PostgreSql -- PostgreSql
+dotnet ef migrations add Inicial --startup-project src/Simansoft.SiGestao.Comunidade --project src/Simansoft.SiGestao.Comunidade.Migrations.SqlServer -- SqlServer
+```
+
+Cada comando cria, na pasta `Migrations` do projecto de provedor:
+
+- `<data>_Inicial.cs` e `<data>_Inicial.Designer.cs`. O dotnet-ef 11 gera a classe `_<data>_Inicial`, com o `_` à frente porque o nome começa por dígitos. As pastas `Migrations` têm `generated_code = true` no `.editorconfig`, por isso os analisadores não as tratam como código escrito à mão.
+- `ComunidadeDbContextModelSnapshot.cs`.
+
+Não se editam estes ficheiros. Se o modelo mudar, gera-se outra migração com `dotnet ef migrations add`, com outro nome. A pasta `Migrations` de cada provedor tem só o que o `dotnet ef` gerou.
+
+## Configuração: SGBD e cadeia de ligação
+
+O host lê duas chaves:
+
+| Chave | Valores | Em falta ou inválida |
+|---|---|---|
+| `Sgbd` | `PostgreSql` ou `SqlServer` | O comando sai com código 1 e escreve em português os valores válidos |
+| `ConnectionStrings:SiGestao` | Cadeia de ligação do SGBD escolhido | O comando sai com código 1 |
+
+As fontes são, da que prevalece para a que cede:
+
+1. Argumentos `--chave=valor`.
+2. Variáveis de ambiente.
+3. *User secrets*, só quando o ambiente é `Development` (`ASPNETCORE_ENVIRONMENT=Development`). Fora de `Development` não são lidos.
+
+A cadeia de ligação nunca fica em configuração versionada nem em mensagens de erro. Para a definir por variável de ambiente (PowerShell):
+
+```
+$env:Sgbd = "PostgreSql"
+$env:ConnectionStrings__SiGestao = "Host=localhost;Database=demo;Username=postgres;Password=<palavra-passe>"
+```
+
+Para a guardar em *user secrets* no desenvolvimento local:
+
+```
+dotnet user-secrets set "ConnectionStrings:SiGestao" "<cadeia>" --project src/Simansoft.SiGestao.Comunidade
+```
+
+> **Atenção:** passar a cadeia como argumento (`--ConnectionStrings:SiGestao=<cadeia>`) deixa-a visível na lista de processos do sistema operativo, para qualquer utilizador que a consulte. Serve para testes; em produção usa-se variável de ambiente ou *user secrets*.
+
+## Aplicar as migrações: `migrar`
+
+```
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
+```
+
+O comando `migrar` aplica as migrações pendentes com `MigrateAsync`, que usa o bloqueio de migração do EF Core: dois `migrar` em simultâneo não se misturam. O EF Core recusa também um modelo com alterações ainda sem migração. Escreve «Migrações aplicadas.» e sai com código 0; em erro, sai com código diferente de zero.
+
+Sem argumentos, o executável arranca o host web, que ainda não tem endpoints de negócio. Um argumento que não seja `migrar` nem comece por `--` sai com erro e lista os comandos válidos, sem arrancar o host. O comando `semear` chega na fase 6 e ainda não existe.
+
+## Opções do contexto
+
+As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `SiGestaoDbContext` está selado: a distro não o pode sobrepor. O `IsolamentoInterceptor` é sempre acrescentado por ele, quer as opções venham do host quer da fábrica.
+
+- **No host, por `AddDbContext`.** O `Comandos` regista o contexto com `Sgbd.Configurar` no lambda das opções. A distro acrescenta as suas opções no mesmo lambda:
+
+  ```csharp
+  builder.Services.AddDbContext<ComunidadeDbContext>(o =>
+  {
+      Sgbd.Configurar(o, sgbd, cadeia);
+      o.EnableDetailedErrors(); // exemplo de opção da distro
+  });
+  ```
+
+- **Na fábrica de tempo de desenho, por `DbContextOptionsBuilder`.** A `ComunidadeDesignTimeFactory` cria um `DbContextOptionsBuilder<ComunidadeDbContext>`, chama `Sgbd.Configurar` com uma cadeia fictícia (sem segredo, porque o `dotnet ef` não liga à base) e passa `opcoes.Options` ao contexto. As opções acrescentadas aqui só se aplicam ao `dotnet ef`.
+
+Não se chama `UseNpgsql` ou `UseSqlServer` à parte: o `Sgbd.Configurar` já escolhe o provedor e o projecto de migrações, e dois provedores no mesmo contexto dão erro.
+
+## Testes
+
+```
+dotnet test tests/Simansoft.SiGestao.Comunidade.Tests
+```
+
+Os testes de `migrar` sobem contentores com Docker; os de modelo (`HasPendingModelChanges` e `VerificadorModelo`) não precisam de Docker. O kit de testes está descrito em [testes](testes.md).

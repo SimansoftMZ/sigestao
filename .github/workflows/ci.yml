@@ -25,7 +25,7 @@ jobs:
             filtro: ''
           - so: windows-latest
             filtro: --filter-not-trait Sgbd=PostgreSql
-          - so: macos-latest
+          - so: macos-26-intel
             filtro: --filter-not-trait Sgbd=PostgreSql --filter-not-trait Sgbd=SqlServer
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1

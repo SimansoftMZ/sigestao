@@ -19,7 +19,7 @@
   </PropertyGroup>
   <ItemGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
-    <AssemblyAttribute Include="System.CLSCompliantAttribute">
+    <AssemblyAttribute Include="System.CLSCompliantAttribute" Condition="'$(IsPackable)' != 'false'">
       <_Parameter1>true</_Parameter1>
       <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
     </AssemblyAttribute>

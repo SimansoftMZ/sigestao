@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsPackable>false</IsPackable>
+    <UserSecretsId>5d0c6a52-7f0b-4a43-9a43-6b7d3a1e2c11</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Simansoft.SiGestao.Comunidade.Data\Simansoft.SiGestao.Comunidade.Data.csproj" />
+    <ProjectReference Include="..\Simansoft.SiGestao.Comunidade.Migrations.PostgreSql\Simansoft.SiGestao.Comunidade.Migrations.PostgreSql.csproj" />
+    <ProjectReference Include="..\Simansoft.SiGestao.Comunidade.Migrations.SqlServer\Simansoft.SiGestao.Comunidade.Migrations.SqlServer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

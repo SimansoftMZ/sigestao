@@ -19,6 +19,11 @@ public sealed class Numerador
     }
 
     /// <summary>Atribui o número seguinte da série, bloqueando-a até ao fim da transacção.</summary>
+    /// <remarks>
+    /// O numerador conta com o isolamento por omissão, READ COMMITTED (incluindo a variante por versões, RCSI).
+    /// Com isolamento mais alto, o SGBD recusa a segunda transacção com erro de serialização ou impasse, em vez de repetir o número.
+    /// Depois de qualquer excepção deste método, o chamador desfaz a transacção e, se quiser repetir, abre outra.
+    /// </remarks>
     /// <param name="contexto">Contexto com transacção activa e sem alterações pendentes.</param>
     /// <param name="serieId">Identificador da série, na empresa activa.</param>
     /// <param name="data">Data do documento.</param>
@@ -84,6 +89,7 @@ public sealed class Numerador
         }
         else if (data < contador.UltimaData)
         {
+            contexto.Entry(contador).State = EntityState.Detached;
             throw new ArgumentException("A data do documento não pode ser anterior à do último documento da série.", nameof(data));
         }
         else

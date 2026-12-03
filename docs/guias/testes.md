@@ -143,7 +143,33 @@ Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só compo
 
 ## Dados fictícios
 
-Um gerador com semente fixa e dados moçambicanos (NUIT, províncias, nomes), num kit de testes reutilizável pelas distros e por ambientes de demonstração. Entra na Fase 1.
+O `Simansoft.SiGestao.SampleData` gera dados fictícios para os testes e para as demonstrações. Refere só o `Core`.
+
+- **`GeradorDadosFicticios`:** gera empresas a partir de uma semente (`int`). A mesma semente dá as mesmas empresas, pela mesma ordem. Os nomes vêm de listas no código, o país é `MZ` e o NUIT tem 9 algarismos, único dentro do gerador. Não usa o Bogus.
+- **`Cenario`** (pasta `Cenarios/`): conjunto de dados com nome. `CriarEmpresas()` devolve instâncias novas em cada chamada. Há o cenário `Demonstracao`: três empresas fixas, fáceis de reconhecer numa demonstração, e vinte geradas com a semente 42. São 23 empresas.
+- **`Semeador`:** grava um cenário numa base sem empresas, numa só transacção serializável. Recusa uma base que já tenha empresas.
+
+**Testes.** O `tests/Simansoft.SiGestao.SampleData.Tests` são unitários e correm sem Docker:
+
+```
+dotnet test tests/Simansoft.SiGestao.SampleData.Tests
+```
+
+Cobrem a semente (o primeiro NUIT da semente 42 está fixado no teste), os NUIT válidos e únicos, e as empresas do `Demonstracao`. O `SemearTests.cs` do `Comunidade.Tests` corre o `semear` nos dois SGBD e precisa de Docker, como os testes de `migrar`.
+
+**Montar uma demonstração.** Com PostgreSQL 19 num contentor:
+
+```
+docker run -d --name sigestao-demo -e POSTGRES_PASSWORD=<palavra-passe> -p 5432:5432 postgres:19
+$env:Sgbd = "PostgreSql"
+$env:ConnectionStrings__SiGestao = "Host=localhost;Database=demo;Username=postgres;Password=<palavra-passe>"
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demonstracao
+```
+
+O `migrar` cria a base `demo` se ela não existir. Se o `migrar` falhar logo após o arranque, espera uns segundos: o PostgreSQL ainda não aceita ligações. Com SQL Server, usa-se `$env:Sgbd = "SqlServer"` e a cadeia desse SGBD.
+
+Para repetir a demonstração, apaga-se o contentor (`docker rm -f sigestao-demo`) e arranca-se outro. Um `semear` numa base com empresas é recusado.
 
 ## Sem instalar nada
 

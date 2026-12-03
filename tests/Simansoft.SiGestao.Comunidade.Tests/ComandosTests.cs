@@ -53,6 +53,7 @@ public class ComandosTests(ContentoresSgbd contentores)
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("migrar", erro.ToString());
+        Assert.Contains("semear", erro.ToString());
     }
 
     [Fact]

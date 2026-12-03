@@ -10,7 +10,7 @@ public class ComandosTests(ContentoresSgbd contentores)
 {
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task ExecutarAsync_MigrarBaseVazia_AplicaInicial(string sgbd)
+    public async Task ExecutarAsync_MigrarBaseVazia_AplicaTodas(string sgbd)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
@@ -25,7 +25,8 @@ public class ComandosTests(ContentoresSgbd contentores)
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
         await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
         var migracoes = await contexto.Database.GetAppliedMigrationsAsync(ct);
-        Assert.EndsWith("_Inicial", Assert.Single(migracoes));
+        Assert.Equal(contexto.Database.GetMigrations(), migracoes);
+        Assert.Contains(migracoes, m => m.EndsWith("_FusoEmpresa", StringComparison.Ordinal));
         Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
     }
 

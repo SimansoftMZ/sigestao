@@ -69,7 +69,7 @@ public class ModeloTests(ContentoresSgbd contentores)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         await using var contexto = bd.Abrir(null);
-        contexto.AddRange(new Empresa("Repetida 1", "MZ", "400000017"), new Empresa("Repetida 2", "MZ", "400000017"));
+        contexto.AddRange(new Empresa("Repetida 1", "MZ", "400000017", "Africa/Maputo"), new Empresa("Repetida 2", "MZ", "400000017", "Africa/Maputo"));
 
         await Assert.ThrowsAsync<DbUpdateException>(() => contexto.SaveChangesAsync(TestContext.Current.CancellationToken));
     }
@@ -129,5 +129,31 @@ public class ModeloTests(ContentoresSgbd contentores)
         var violacoes = VerificadorModelo.Verificar(contexto.GetService<IDesignTimeModel>().Model);
 
         Assert.Empty(violacoes);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Ler_EmpresasGravadas_DevolveFuso(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var leitura = bd.Abrir(null);
+
+        var empresas = await leitura.Set<Empresa>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Africa/Maputo", empresas.Single(e => e.Id == bd.A).Fuso);
+        Assert.Equal("Europe/Lisbon", empresas.Single(e => e.Id == bd.B).Fuso);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Model_Empresa_FusoObrigatorioCom50Caracteres(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(null);
+
+        var propriedade = contexto.Model.FindEntityType(typeof(Empresa))!.FindProperty("Fuso")!;
+
+        Assert.Equal(50, propriedade.GetMaxLength());
+        Assert.False(propriedade.IsNullable);
     }
 }

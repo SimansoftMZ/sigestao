@@ -52,8 +52,8 @@ public class SemearTests(ContentoresSgbd contentores)
         var esperadas = new Demonstracao().CriarEmpresas().OrderBy(e => e.NumeroFiscal).ToList();
         Assert.Equal(23, lidas.Count);
         Assert.Equal(
-            esperadas.Select(e => (e.Nome, e.Pais, e.NumeroFiscal)),
-            lidas.Select(e => (e.Nome, e.Pais, e.NumeroFiscal)));
+            esperadas.Select(e => (e.Nome, e.Pais, e.NumeroFiscal, e.Fuso)),
+            lidas.Select(e => (e.Nome, e.Pais, e.NumeroFiscal, e.Fuso)));
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public class SemearTests(ContentoresSgbd contentores)
     {
         public override string Nome => "Pt";
 
-        public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001")];
+        public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001", "Europe/Lisbon")];
     }
 
     // Na primeira leitura assinala que leu e espera que o outro contexto também tenha lido.

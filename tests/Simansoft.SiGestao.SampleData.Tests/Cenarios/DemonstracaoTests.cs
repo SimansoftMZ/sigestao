@@ -25,6 +25,15 @@ public class DemonstracaoTests
     }
 
     [Fact]
+    public void CriarEmpresas_Sempre_TodasComFusoMaputo()
+    {
+        var empresas = new Demonstracao().CriarEmpresas();
+
+        Assert.Equal(23, empresas.Count);
+        Assert.All(empresas, e => Assert.Equal("Africa/Maputo", e.Fuso));
+    }
+
+    [Fact]
     public void CriarEmpresas_DuasVezes_MesmosNomesENuit()
     {
         var cenario = new Demonstracao();

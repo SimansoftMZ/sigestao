@@ -11,6 +11,12 @@ public class GeradorDadosFicticiosTests
     }
 
     [Fact]
+    public void GerarEmpresa_VinteEmpresas_FusoMaputo()
+    {
+        Assert.All(Gerar(42, 20), e => Assert.Equal("Africa/Maputo", e.Fuso));
+    }
+
+    [Fact]
     public void GerarEmpresa_Semente42_PrimeiroNuitFixo()
     {
         // Valor de new Random(42).Next(100_000_000, 1_000_000_000) no .NET 11.

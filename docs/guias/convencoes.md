@@ -65,3 +65,14 @@
 - Para escrever noutra empresa abre-se um âmbito novo, com o contexto dessa empresa. Não se altera o `EmpresaId` de uma entidade existente.
 - O `OnConfiguring` do `SiGestaoDbContext` está selado (`sealed override`). As distros configuram as opções por `AddDbContext`, não por herança.
 - O interceptor só vê LINQ. O SQL escrito à mão (`FromSql`, `SqlQuery`, `ExecuteSql`), já proibido pelo [ADR 0028](../adr/0028-sgbd-e-azure.md), também contornaria o isolamento.
+
+### Numeração de documentos
+
+- Numera-se **antes** de adicionar o documento ao contexto, dentro da transacção do módulo: primeiro `NumerarAsync`, depois `contexto.Add(...)`. O `Numerador` (`Simansoft.SiGestao.Core.Numeracao`) recusa com `InvalidOperationException` um contexto sem transacção activa, com alterações pendentes ou sem empresa activa. Um `TransactionScope` não conta como transacção activa, porque não preenche `Database.CurrentTransaction`.
+- Um documento por transacção. Duas transacções que numerem duas séries por ordem inversa podem entrar em impasse; o SGBD cancela uma, e o chamador repete.
+- Transacção curta: o bloqueio da série dura até ao commit, por isso não há chamadas a serviços externos entre a numeração e o commit.
+- Cada entidade numerada guarda `SerieId`, `Ano` e `Numero`, e tem índice único `(SerieId, Ano, Numero)`. É a segunda defesa contra números repetidos; o número completo (`NumeroDocumento`) deriva destes campos.
+- A data do documento vem de `Empresa.Hoje(relogio)`, não do relógio UTC. O numerador recusa, com `ArgumentException` no parâmetro `data`, uma data posterior ao dia local da empresa e uma data anterior à do último documento da série nesse ano.
+- O numerador conta com o isolamento por omissão, READ COMMITTED, incluindo RCSI. Com isolamento mais alto, o SGBD recusa a segunda transacção com erro de serialização ou impasse, em vez de repetir o número.
+- Depois de qualquer excepção do `NumerarAsync`, o chamador desfaz a transacção e, se quiser repetir, abre outra. No PostgreSQL, um erro de SQL deixa a transacção abortada. Uma recusa depois do bloqueio deixa a `Versao` da série somada nessa transacção; um commit grava-a, sem efeito no histórico.
+- Uma distro que ligue a repetição automática do EF (`EnableRetryOnFailure`) tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`.

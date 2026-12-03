@@ -145,6 +145,17 @@ var empresa = new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Map
 Assert.Equal(new DateOnly(2027, 1, 1), empresa.Hoje(relogio));
 ```
 
+## Concorrência do numerador
+
+O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador não repete nem salta números com escritas em simultâneo. Usa o `BaseTeste` (`tests/Simansoft.SiGestao.Core.Tests/Dados/`), que cria as empresas A (`Africa/Maputo`) e B (`Europe/Lisbon`) numa base com nome único.
+
+- **Colecção sem paralelismo.** A classe pertence à colecção `NumeradorConcorrenciaTests`, com `DisableParallelization = true`. O teste das 50 tarefas usa 50 ligações numa base, por isso corre sozinho; no xUnit v3, a colecção corre depois das restantes.
+- **Limpeza do pool no PostgreSQL.** Antes das 50 tarefas, o teste chama `NpgsqlConnection.ClearAllPools()`. O Npgsql guarda as ligações livres de cada base até 300 s, e o PostgreSQL aceita 100 ligações; sem a limpeza, os testes anteriores podiam encher o limite.
+- **Prazo.** Os dois testes têm `Timeout = 300_000` (300 s), que cobre o arranque do contentor; a parte concorrente demora segundos.
+- **Série B no prazo.** `NumerarAsync_SerieAComTransaccaoAberta_SerieBNumeraNoPrazo` deixa a transacção da série A aberta e exige que a série B numere em 5 s (`WaitAsync`). Se o prazo passar, o teste liberta o bloqueio e falha com a mensagem «A série B não numerou em 5 s com a transacção da série A aberta.»
+- **Interceptores.** `BaseTeste.Abrir(empresa, params IInterceptor[] interceptores)` aceita interceptores do EF. O `NumeradorTests` usa-os para simular uma gravação que falha (`FalhaNaGravacao`).
+- **LocalDB.** Se o teste der timeout de ligação no LocalDB, aplica-se o arranque explícito da instância descrito em [Instância externa de SQL Server](#instância-externa-de-sql-server).
+
 ## Nomes
 
 Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só comportamento.

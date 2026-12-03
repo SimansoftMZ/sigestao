@@ -4,7 +4,7 @@ Cada fase tem especificação e plano próprios.
 
 0. **Fundação** — concluída em 2026-11-30.
 1. **Plataforma**, em quatro sub-projectos, cada um com especificação e plano próprios ([divisão](docs/especificacoes/2026-11-30-plataforma-design.md)):
-   1. Dados e distro: multi-empresa, distro Comunidade, matriz de SGBD no CI, kit de dados fictícios.
+   1. Dados e distro: multi-empresa, distro Comunidade, matriz de SGBD no CI, kit de dados fictícios — concluído em 2026-12-03 ([plano](docs/planos/2026-12-01-dados-distro.md)).
    2. Numeração de documentos ([especificação](docs/especificacoes/2026-11-30-numeracao-design.md)).
    3. Identidade e acessos ([especificação](docs/especificacoes/2026-11-30-identidade-design.md)), seguida de dois sub-projectos com especificação própria:
       - 3b. Auto-registo: registo público por configuração, convites, recuperação da palavra-passe por email e limites por IP ([especificação](docs/especificacoes/2026-11-30-auto-registo-design.md)).

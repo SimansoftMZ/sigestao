@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Simansoft.SiGestao.Core\Simansoft.SiGestao.Core.csproj" />
+  </ItemGroup>
+</Project>

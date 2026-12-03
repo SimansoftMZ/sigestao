@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.SampleData;
+using Simansoft.SiGestao.SampleData.Cenarios;
 
 namespace Simansoft.SiGestao.Comunidade;
 
@@ -11,7 +13,7 @@ namespace Simansoft.SiGestao.Comunidade;
 public static class Comandos
 {
     /// <summary>Executa o comando indicado em <paramref name="args"/>.</summary>
-    /// <param name="args">Argumentos: <c>migrar</c>, ou nenhum para arrancar o host web.</param>
+    /// <param name="args">Argumentos: <c>migrar</c>, <c>semear --cenario Nome</c>, ou nenhum para arrancar o host web.</param>
     /// <param name="saida">Saída normal.</param>
     /// <param name="erro">Saída de erro.</param>
     /// <returns>Zero se correu bem; caso contrário, o código de erro.</returns>
@@ -22,9 +24,10 @@ public static class Comandos
         ArgumentNullException.ThrowIfNull(erro);
 
         var migrar = args.Length > 0 && args[0] == "migrar";
-        if (args.Length > 0 && !migrar && !args[0].StartsWith("--", StringComparison.Ordinal))
+        var semear = args.Length > 0 && args[0] == "semear";
+        if (args.Length > 0 && !migrar && !semear && !args[0].StartsWith("--", StringComparison.Ordinal))
         {
-            await erro.WriteLineAsync($"Comando desconhecido '{args[0]}'. Comandos válidos: migrar.");
+            await erro.WriteLineAsync($"Comando desconhecido '{args[0]}'. Comandos válidos: migrar, semear.");
             return 1;
         }
 
@@ -43,18 +46,55 @@ public static class Comandos
             return 1;
         }
 
+        Cenario[] cenarios = [new Demonstracao()];
+        Cenario? escolhido = null;
+        if (semear)
+        {
+            var nome = builder.Configuration["cenario"];
+            escolhido = cenarios.FirstOrDefault(c => string.Equals(c.Nome, nome, StringComparison.Ordinal));
+            if (escolhido is null)
+            {
+                await erro.WriteLineAsync($"Indique um cenário com --cenario. Cenários disponíveis: {string.Join(", ", cenarios.Select(c => c.Nome))}.");
+                return 1;
+            }
+        }
+
         builder.Services.AddScoped<EmpresaActual>();
         builder.Services.AddDbContext<ComunidadeDbContext>(o => Sgbd.Configurar(o, sgbd, cadeia));
         await using var app = builder.Build();
 
-        if (!migrar)
+        if (!migrar && !semear)
         {
             await app.RunAsync();
             return 0;
         }
 
         using var ambito = app.Services.CreateScope();
-        await ambito.ServiceProvider.GetRequiredService<ComunidadeDbContext>().Database.MigrateAsync();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ComunidadeDbContext>();
+        if (semear)
+        {
+            if ((await contexto.Database.GetPendingMigrationsAsync()).Any())
+            {
+                await erro.WriteLineAsync("Há migrações pendentes; corra primeiro o comando migrar.");
+                return 1;
+            }
+
+            try
+            {
+                await Semeador.SemearAsync(contexto, escolhido!);
+            }
+            // Só a recusa do Semeador; os erros transitórios que o EF embrulha propagam-se com a pilha.
+            catch (InvalidOperationException ex) when (ex.InnerException is null)
+            {
+                await erro.WriteLineAsync(ex.Message);
+                return 1;
+            }
+
+            await saida.WriteLineAsync($"Cenário {escolhido!.Nome} aplicado.");
+            return 0;
+        }
+
+        await contexto.Database.MigrateAsync();
         await saida.WriteLineAsync("Migrações aplicadas.");
         return 0;
     }

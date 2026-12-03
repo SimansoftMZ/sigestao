@@ -137,7 +137,9 @@ As fases 3 e 4 podem correr em paralelo: não tocam nos mesmos ficheiros. Não h
 | Critério 6 | 5 |
 | Critério 8 | ADR e glossário já na `main`; guias pelo documentador das fases 1 a 5 |
 
-## Dúvidas e contradições, para decisão
+## Dúvidas e contradições, decididas
+
+O responsável aprovou as sete recomendações em 2026-12-03; valem como contrato para os planos das fases.
 
 1. **Uma migração ou duas.** A especificação tem uma só migração, `Numeracao`, com o `Fuso` e as duas tabelas. O `Comunidade.Tests` exige `HasPendingModelChanges()` falso, por isso cada pull request que mude o modelo do `Core` leva a sua migração. **Recomendação:** duas migrações, `FusoEmpresa` (fase 1) e `Numeracao` (fase 2), para ter dois pull requests pequenos; o resultado na base é o mesmo. Alternativa, se preferir uma só: as fases 1 e 2 fundem-se num pull request maior.
 2. **«Os dois SGBD» são hoje quatro motores.** A especificação e o ADR 0018 são de 2026-11-30 e citam o ADR 0004; o ADR 0028, de 2026-12-02, pôs no Nível 1 o PostgreSQL 18 e o Azure SQL Database, e o check obrigatório exige também a linha `azure` e o LocalDB. O Azure SQL Database tem por omissão o RCSI e o *optimized locking*, e o bloqueio por `UPDATE` só foi pensado para o PostgreSQL e o SQL Server. É de esperar que o segundo `UPDATE` da mesma linha continue a esperar pelo fim da primeira transacção, mas isso não foi provado nem confirmado na documentação da Microsoft. **Recomendação:** os testes da fase 3 correm em todas as linhas e todas contam; se a linha `azure` falhar o teste das 50 tarefas, a fase pára e a decisão volta ao responsável, sem contornar com SQL próprio de um SGBD (ADR 0018).
@@ -147,7 +149,9 @@ As fases 3 e 4 podem correr em paralelo: não tocam nos mesmos ficheiros. Não h
 6. **N10 diz que só o `Core` altera os contadores, mas a secção 6 não recusa um `ContadorSerie` alterado.** Tem de o aceitar, porque é assim que o numerador grava. Os setters internos travam o código normal; um módulo que use `Entry(...).Property(...)` altera o contador. **Recomendação:** ficar como a especificação, com os setters internos e o `revisor-pr`; fechar a porta exigiria um sinal do numerador para o `SaveChanges`.
 7. **Impasses: o chamador não tem como os reconhecer de forma portável.** A especificação diz que o chamador repete. No SQL Server, a estratégia de execução por omissão do EF embrulha o impasse numa `InvalidOperationException` (já se vê no `SemearTests`); no PostgreSQL chega a excepção do provedor. **Recomendação:** fica fora deste sub-projecto, que não tem módulos a numerar; decide-se na Fase 2, com o primeiro módulo. As convenções levam já a regra de um documento por transacção.
 
-## Interpretações, se ninguém se opuser
+## Interpretações
+
+Aprovadas com o plano, em 2026-12-03.
 
 1. **Tipo e código no `NumeroDocumento`:** os passos da secção 5 não dizem de onde vêm. O numerador lê-os da `Serie`, sem tracking, depois do bloqueio.
 2. **Relógio fixo no kit:** o `RelogioFixo` fica público no `Testing`, porque o usam o `Core.Tests`, o `Comunidade.Tests` e, depois, as distros. Não entra o pacote `Microsoft.Extensions.TimeProvider.Testing`.

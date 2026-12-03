@@ -13,12 +13,19 @@ namespace Simansoft.SiGestao.Testing.Contentores;
 
 internal sealed class ContentorSqlServer : ContentorSgbd
 {
-    private readonly MsSqlContainer _contentor = Criar();
+    private readonly string? _cadeiaExterna;
+    private readonly MsSqlContainer? _contentor;
+
+    public ContentorSqlServer(string? cadeiaExterna)
+    {
+        _cadeiaExterna = cadeiaExterna;
+        _contentor = cadeiaExterna is null ? Criar() : null;
+    }
 
     public override string Sgbd => ContentoresSgbd.SqlServer;
 
     public override string NovaBase() =>
-        new SqlConnectionStringBuilder(_contentor.GetConnectionString())
+        new SqlConnectionStringBuilder(_cadeiaExterna ?? _contentor!.GetConnectionString())
         {
             InitialCatalog = "t" + Guid.NewGuid().ToString("N"),
             TrustServerCertificate = true,
@@ -27,9 +34,9 @@ internal sealed class ContentorSqlServer : ContentorSgbd
     private protected override DbContextOptionsBuilder ConfigurarProvedor(DbContextOptionsBuilder opcoes, string cadeiaLigacao) =>
         opcoes.UseSqlServer(cadeiaLigacao);
 
-    public override ValueTask DisposeAsync() => _contentor.DisposeAsync();
+    public override ValueTask DisposeAsync() => _contentor?.DisposeAsync() ?? ValueTask.CompletedTask;
 
-    internal override Task IniciarAsync(CancellationToken cancelamento) => _contentor.StartAsync(cancelamento);
+    internal override Task IniciarAsync(CancellationToken cancelamento) => _contentor?.StartAsync(cancelamento) ?? Task.CompletedTask;
 
     private static MsSqlContainer Criar()
     {

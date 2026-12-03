@@ -8,7 +8,7 @@ Implementação do sub-projecto 1 da Fase 1, desenhado nas secções 3 a 14 da [
 | 2 | [`kit-testes`](2026-12-01-kit-testes.md) | Projecto `Testing` (contentores PostgreSQL 19 e SQL Server 2025, Azure SQL Edge em ARM64, `VerificadorModelo`) e `.TextoLivre()`; os contentores entram no CI | `Testcontainers.PostgreSql`, `Testcontainers.MsSql`, `Npgsql.EntityFrameworkCore.PostgreSQL`, `Microsoft.EntityFrameworkCore.SqlServer` | 1 |
 | 3 | [`isolamento-empresa`](2026-12-01-isolamento-empresa.md) | `SiGestaoDbContext`, `EntidadeDeEmpresa<T>()`, filtro «Empresa», `Versao`, UTC e regras do `SaveChanges`, testados nos dois SGBD | — | 1 e 2 |
 | 4 | [`escritas-lote`](2026-12-01-escritas-lote.md) | Interceptor de queries: escritas em lote e leituras entre empresas | — | 3 |
-| 5 | [`distro-comunidade`](2026-12-01-distro-comunidade.md) | Host `Comunidade`, `Comunidade.Data`, migração `Inicial` nos dois provedores, comando `migrar`; evidência no ADR 0016 | `Microsoft.EntityFrameworkCore.Design`; ferramenta `dotnet-ef` | 2 e 4 |
+| 5 | [`distro-comunidade`](2026-12-01-distro-comunidade.md) | Host `Comunidade`, `Comunidade.Data`, migração `Inicial` nos dois provedores, comando `migrar`; evidência no ADR 0027 (substitui o 0016) | `Microsoft.EntityFrameworkCore.Design`; ferramenta `dotnet-ef` | 2 e 4 |
 | 6 | [`dados-ficticios`](2026-12-01-dados-ficticios.md) | `SampleData` (gerador, cenário `Demonstracao`, `Semeador`) e comando `semear` | — | 5 |
 | 7 | [`referencias-empresa`](2026-12-01-referencias-empresa.md) | No `EntidadeDeEmpresa<T>()`, a chave alternativa `(EmpresaId, Id)` substitui o índice; `ReferenciaDeEmpresa` e duas regras novas no `VerificadorModelo` (ADR 0025), testadas nos dois SGBD | — | 3 |
 

@@ -11,7 +11,20 @@ public sealed class ContentoresSgbd : IAsyncDisposable
     /// <summary>SQL Server.</summary>
     public const string SqlServer = "SqlServer";
 
+    /// <summary>Variável de ambiente com a cadeia de ligação de uma instância externa de SQL Server (em branco: contentor).</summary>
+    public const string VariavelSqlServer = "SIGESTAO_TESTES_SQLSERVER";
+
     private readonly ConcurrentDictionary<string, Lazy<(ContentorSgbd Contentor, Task Arranque)>> _contentores = new();
+    private readonly string? _sqlServerExterno;
+
+    /// <summary>Cria o conjunto; o SQL Server externo vem de <see cref="VariavelSqlServer"/>.</summary>
+    public ContentoresSgbd()
+        : this(Environment.GetEnvironmentVariable(VariavelSqlServer))
+    {
+    }
+
+    internal ContentoresSgbd(string? sqlServerExterno) =>
+        _sqlServerExterno = string.IsNullOrWhiteSpace(sqlServerExterno) ? null : sqlServerExterno;
 
     /// <summary>Devolve o contentor do SGBD, arrancando-o se for o primeiro pedido.</summary>
     /// <param name="sgbd"><see cref="PostgreSql"/> ou <see cref="SqlServer"/>.</param>
@@ -65,9 +78,9 @@ public sealed class ContentoresSgbd : IAsyncDisposable
         return entrada.Contentor;
     }
 
-    private static Lazy<(ContentorSgbd Contentor, Task Arranque)> Iniciar(string sgbd) => new(() =>
+    private Lazy<(ContentorSgbd Contentor, Task Arranque)> Iniciar(string sgbd) => new(() =>
     {
-        ContentorSgbd contentor = sgbd == PostgreSql ? new ContentorPostgreSql() : new ContentorSqlServer();
+        ContentorSgbd contentor = sgbd == PostgreSql ? new ContentorPostgreSql() : new ContentorSqlServer(_sqlServerExterno);
         return (contentor, contentor.IniciarAsync(CancellationToken.None));
     });
 }

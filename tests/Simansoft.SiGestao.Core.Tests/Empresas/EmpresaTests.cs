@@ -109,4 +109,14 @@ public class EmpresaTests
 
         Assert.Equal(new DateOnly(2027, 1, 1), empresa.Hoje(relogio));
     }
+
+    [Fact]
+    public void Hoje_RelogioNulo_LancaArgumentNullException()
+    {
+        var empresa = new Empresa("Empresa", "MZ", "400000001", "Africa/Maputo");
+
+        var ex = Assert.Throws<ArgumentNullException>(() => empresa.Hoje(null!));
+
+        Assert.Equal("relogio", ex.ParamName);
+    }
 }

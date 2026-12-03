@@ -17,7 +17,8 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
 
     private static readonly DateOnly Data = new(2026, 7, 1);
 
-    [Theory(Timeout = 120_000)]
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_50TarefasNaMesmaSerie_Numeros1a50SemRepeticoesNemBuracos(string sgbd)
     {
@@ -50,7 +51,8 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         Assert.Equal(Tarefas + 1, (await NumeradorTests.LerSerieAsync(bd, serie.Id)).Versao);
     }
 
-    [Theory(Timeout = 120_000)]
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_SerieAComTransaccaoAberta_SerieBNumeraNoPrazo(string sgbd)
     {
@@ -64,7 +66,20 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         await using var transaccao2 = await contexto2.Database.BeginTransactionAsync(ct);
         await NumeradorTests.NumerarAsync(contexto1, serieA.Id, Data);
 
-        var numeroB = await NumeradorTests.NumerarAsync(contexto2, serieB.Id, Data).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var tarefaB = NumeradorTests.NumerarAsync(contexto2, serieB.Id, Data);
+        NumeroDocumento numeroB;
+        try
+        {
+            numeroB = await tarefaB.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        }
+        catch (TimeoutException)
+        {
+            // Liberta o bloqueio e espera por B, para descartar os contextos sem comandos em curso.
+            await transaccao1.RollbackAsync(ct);
+            await Task.WhenAny(tarefaB);
+            Assert.Fail("A série B não numerou em 5 s com a transacção da série A aberta.");
+            return;
+        }
 
         Assert.Equal("FT B2026/1", numeroB.ToString());
         await transaccao2.CommitAsync(ct);

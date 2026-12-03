@@ -207,9 +207,16 @@ public class NumeradorTests(ContentoresSgbd contentores)
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         var serie = await GravarSerieAsync(bd, bd.A, continuacao: true);
 
-        var ex = await NumerarRecusadoAsync<ArgumentException>(bd, bd.A, serie.Id, new DateOnly(2026, 6, 29));
+        await using (var contexto = bd.Abrir(bd.A))
+        await using (await contexto.Database.BeginTransactionAsync(Ct))
+        {
+            var ex = await Assert.ThrowsAsync<ArgumentException>(
+                () => NumerarAsync(contexto, serie.Id, new DateOnly(2026, 6, 29)));
 
-        AssertArgumento(ex, "data", DataAnterior);
+            AssertArgumento(ex, "data", DataAnterior);
+            Assert.Empty(contexto.ChangeTracker.Entries<ContadorSerie>());
+        }
+
         var contador = Assert.Single(await LerContadoresAsync(bd));
         Assert.Equal((1234, Continuacao, 1), (contador.UltimoNumero, contador.UltimaData, contador.Versao));
         Assert.Equal(1, (await LerSerieAsync(bd, serie.Id)).Versao);

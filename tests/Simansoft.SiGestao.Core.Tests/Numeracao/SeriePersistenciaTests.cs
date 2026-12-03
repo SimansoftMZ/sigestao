@@ -83,7 +83,7 @@ public class SeriePersistenciaTests(ContentoresSgbd contentores)
         var series = await LerSeriesAsync(bd, null);
 
         Assert.Equal(2, series.Count);
-        Assert.Equal([bd.A, bd.B].Order(), series.Select(s => s.EmpresaId).Order());
+        Assert.Equal(new[] { bd.A, bd.B }.Order(), series.Select(s => s.EmpresaId).Order());
     }
 
     [Theory]

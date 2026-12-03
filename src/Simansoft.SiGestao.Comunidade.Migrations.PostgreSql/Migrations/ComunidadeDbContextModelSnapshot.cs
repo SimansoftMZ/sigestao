@@ -16,7 +16,7 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202130922_Inicial";
+    public override string LastMigrationId => "20261203210005_FusoEmpresa";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -32,6 +32,11 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
+
+                b.Property<string>("Fuso")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
 
                 b.Property<string>("Nome")
                     .IsRequired()

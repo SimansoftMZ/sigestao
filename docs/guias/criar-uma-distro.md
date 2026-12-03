@@ -33,6 +33,15 @@ Os quatro projectos não são pacotes: só o `Core`, o `Testing` e o `SampleData
 - **`IsAotCompatible=false`:** a distro corre em JIT (ver [ADR 0003](../adr/0003-aot.md) e [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)). Os analisadores de AOT e de *trimming* não correm nestes projectos, e não se anota nem suprime nenhum aviso `IL2xxx` ou `IL3xxx`.
 - **Sem `[CLSCompliant]`:** o `Directory.Build.props` só põe o atributo nos projectos empacotáveis (`IsPackable` diferente de `false`), porque as regras CLS valem para a API pública dos pacotes (ver [ADR 0011](../adr/0011-interface-e-consumidores.md)). Se o atributo estivesse na distro, a migração gerada (`public partial class ... : Migration`, com `Up(MigrationBuilder)`) daria os avisos CS3009 e CS3001. O código gerado não se edita, por isso o atributo não entra.
 
+## Fusos horários e imagens
+
+A `Empresa` guarda o `Fuso` como identificador IANA (por exemplo, `Africa/Maputo`), e `Empresa.Hoje` usa-o para dar o dia local ([ADR 0018](../adr/0018-numeracao-de-documentos.md)). Por isso o host e a imagem têm de trazer os dados de fusos:
+
+- **Sem `InvariantGlobalization`.** Nenhum projecto da distro o activa. Com ele, no Windows, `Africa/Maputo` não se encontra e a `Empresa` recusa o fuso.
+- **Imagens Linux com tzdata.** Usa-se a variante `-extra` da imagem do .NET (por exemplo, `mcr.microsoft.com/dotnet/aspnet:<versão>-<sistema>-chiseled-extra`), e não a *chiseled* sem `-extra`, que não traz tzdata.
+
+Ver a secção 11 da [especificação de numeração](../especificacoes/2026-11-30-numeracao-design.md).
+
 ## Ferramenta `dotnet-ef` e migrações
 
 A versão de `dotnet-ef` fica fixada em `.config/dotnet-tools.json` (11.0.0, sem *roll-forward*). Antes do primeiro comando, restaura-se a ferramenta na raiz do repositório:
@@ -54,6 +63,15 @@ Cada comando cria, na pasta `Migrations` do projecto de provedor:
 - `ComunidadeDbContextModelSnapshot.cs`.
 
 Não se editam estes ficheiros. Se o modelo mudar, gera-se outra migração com `dotnet ef migrations add`, com outro nome. A pasta `Migrations` de cada provedor tem só o que o `dotnet ef` gerou.
+
+A coluna `Fuso` da `Empresa` entrou numa migração seguinte, `FusoEmpresa`, com o mesmo comando e o nome trocado:
+
+```
+dotnet ef migrations add FusoEmpresa --startup-project src/Simansoft.SiGestao.Comunidade --project src/Simansoft.SiGestao.Comunidade.Migrations.PostgreSql -- PostgreSql
+dotnet ef migrations add FusoEmpresa --startup-project src/Simansoft.SiGestao.Comunidade --project src/Simansoft.SiGestao.Comunidade.Migrations.SqlServer -- SqlServer
+```
+
+As empresas que já existiam ficam com `Fuso` vazio. O `Hoje` delas lança excepção até o fuso ser definido com um identificador IANA válido.
 
 ## Configuração: SGBD e cadeia de ligação
 
@@ -123,7 +141,7 @@ public sealed class Lojas : Cenario
         var gerador = new GeradorDadosFicticios(7);
         return
         [
-            new Empresa("Loja de Chimoio, Lda", "MZ", "400000010"),
+            new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Maputo"),
             .. Enumerable.Range(0, 5).Select(_ => gerador.GerarEmpresa()),
         ];
     }

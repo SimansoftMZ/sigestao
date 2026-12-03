@@ -33,6 +33,6 @@ public sealed class GeradorDadosFicticios
         var lugar = _lugares[_aleatorio.Next(_lugares.Length)];
         var forma = _formas[_aleatorio.Next(_formas.Length)];
         var nome = forma == "& Filhos" ? $"{apelido} & Filhos" : $"{apelido} de {lugar}, {forma}";
-        return new Empresa(nome, "MZ", nuit);
+        return new Empresa(nome, "MZ", nuit, "Africa/Maputo");
     }
 }

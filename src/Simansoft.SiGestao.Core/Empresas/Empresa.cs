@@ -6,11 +6,13 @@ namespace Simansoft.SiGestao.Core.Empresas;
 public sealed class Empresa : Entidade
 {
     private string _nome;
+    private string _fuso;
 
     /// <summary>Cria uma empresa, validando os dados.</summary>
-    public Empresa(string nome, string pais, string numeroFiscal)
+    public Empresa(string nome, string pais, string numeroFiscal, string fuso)
     {
         ValidarNome(nome);
+        ValidarFuso(fuso);
         if (pais is not [>= 'A' and <= 'Z', >= 'A' and <= 'Z'])
         {
             throw new ArgumentException("O país deve ser um código ISO de duas letras maiúsculas.", nameof(pais));
@@ -22,6 +24,7 @@ public sealed class Empresa : Entidade
         }
 
         _nome = nome;
+        _fuso = fuso;
         Pais = pais;
         NumeroFiscal = numeroFiscal.ToUpperInvariant();
     }
@@ -30,6 +33,7 @@ public sealed class Empresa : Entidade
     private Empresa()
     {
         _nome = string.Empty;
+        _fuso = string.Empty;
         Pais = string.Empty;
         NumeroFiscal = string.Empty;
     }
@@ -50,6 +54,32 @@ public sealed class Empresa : Entidade
 
     /// <summary>Número fiscal (NUIT em Moçambique); só se define na criação.</summary>
     public string NumeroFiscal { get; private set; }
+
+    /// <summary>Fuso horário IANA da empresa (até 50 caracteres).</summary>
+    public string Fuso
+    {
+        get => _fuso;
+        set
+        {
+            ValidarFuso(value);
+            _fuso = value;
+        }
+    }
+
+    /// <summary>Dia actual no fuso da empresa.</summary>
+    public DateOnly Hoje(TimeProvider relogio)
+    {
+        ArgumentNullException.ThrowIfNull(relogio);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(relogio.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(Fuso)).DateTime);
+    }
+
+    private static void ValidarFuso(string fuso)
+    {
+        if (string.IsNullOrWhiteSpace(fuso) || fuso.Length > 50 || !TimeZoneInfo.TryFindSystemTimeZoneById(fuso, out _))
+        {
+            throw new ArgumentException("O fuso deve ser um identificador IANA conhecido, com até 50 caracteres.", nameof(fuso));
+        }
+    }
 
     private static void ValidarNome(string nome)
     {

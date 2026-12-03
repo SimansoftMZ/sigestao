@@ -137,6 +137,14 @@ Regras verificadas:
 - `SetNull` numa chave estrangeira que tem o `EmpresaId` (ADR 0025);
 - construções de um SGBD: `HasColumnType`, `HasDefaultValueSql`, `HasComputedColumnSql` e `IsRowVersion`.
 
+**Relógio** (`src/Simansoft.SiGestao.Testing/RelogioFixo.cs`): `RelogioFixo` é um `TimeProvider` público que devolve sempre a hora dada, para testar o dia local de uma empresa (`Empresa.Hoje`):
+
+```csharp
+var relogio = new RelogioFixo(new DateTimeOffset(2026, 12, 31, 22, 30, 0, TimeSpan.Zero));
+var empresa = new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Maputo");
+Assert.Equal(new DateOnly(2027, 1, 1), empresa.Hoje(relogio));
+```
+
 ## Nomes
 
 Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só comportamento.

@@ -14,9 +14,9 @@ public sealed class Demonstracao : Cenario
         var gerador = new GeradorDadosFicticios(42);
         return
         [
-            new Empresa("Ferragens da Matola, Lda", "MZ", "400000001"),
-            new Empresa("Transportes da Beira, SA", "MZ", "400000002"),
-            new Empresa("Machava & Filhos", "MZ", "400000003"),
+            new Empresa("Ferragens da Matola, Lda", "MZ", "400000001", "Africa/Maputo"),
+            new Empresa("Transportes da Beira, SA", "MZ", "400000002", "Africa/Maputo"),
+            new Empresa("Machava & Filhos", "MZ", "400000003", "Africa/Maputo"),
             .. Enumerable.Range(0, 20).Select(_ => gerador.GerarEmpresa()),
         ];
     }

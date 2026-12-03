@@ -28,8 +28,8 @@ public sealed class BaseTeste
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
         var cadeia = contentor.NovaBase();
-        var a = new Empresa("Empresa A", "MZ", "400000001");
-        var b = new Empresa("Empresa B", "MZ", "400000009");
+        var a = new Empresa("Empresa A", "MZ", "400000001", "Africa/Maputo");
+        var b = new Empresa("Empresa B", "MZ", "400000009", "Europe/Lisbon");
         var resultado = new BaseTeste(contentor, cadeia, a, b);
         await using var contexto = resultado.Abrir(null);
         await contexto.Database.EnsureCreatedAsync(ct);

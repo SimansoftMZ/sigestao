@@ -44,6 +44,7 @@ public abstract class SiGestaoDbContext : DbContext
             e.Property(x => x.Nome).HasMaxLength(200);
             e.Property(x => x.Pais).HasMaxLength(2);
             e.Property(x => x.NumeroFiscal).HasMaxLength(20);
+            e.Property(x => x.Fuso).HasMaxLength(50);
             e.HasIndex(x => new { x.Pais, x.NumeroFiscal }).IsUnique();
         });
     }

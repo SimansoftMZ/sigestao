@@ -5,9 +5,9 @@
 - **Unitários:** xUnit v3, sem infra-estrutura.
 - **Integração:** Testcontainers, com SGBD real em Docker (ver [Integração](#integração-com-testcontainers)).
 
-Não se usa SQLite nem provedor em memória como substituto do SGBD. A escolha de SGBD está em [ADR 0004](../adr/0004-sgbd.md).
+Não se usa SQLite nem provedor em memória como substituto do SGBD. A escolha de SGBD está em [ADR 0028](../adr/0028-sgbd-e-azure.md), que substitui o ADR 0004.
 
-Em máquinas ARM64 a imagem do SQL Server não arranca em Docker; ver [Integração](#integração-com-testcontainers).
+Em máquinas ARM64 a imagem `mssql/server` não arranca em Docker; o kit usa então o contentor do Azure SQL Database. Ver [Integração](#integração-com-testcontainers).
 
 ## Como correr
 
@@ -21,37 +21,59 @@ Em máquinas ARM64 a imagem do SQL Server não arranca em Docker; ver [Integraç
 
 Os testes de integração arrancam o SGBD num contentor e exigem Docker ([ADR 0010](../adr/0010-testes.md)). Os unitários não precisam de Docker: os contentores só arrancam quando um teste os pede. A exceção é a instância externa de SQL Server, descrita [mais abaixo](#instância-externa-de-sql-server).
 
-As imagens são as do Nível 1 do [ADR 0004](../adr/0004-sgbd.md), testadas no CI ([ADR 0027](../adr/0027-ci-multiplataforma.md)):
+As imagens são as do Nível 1 do [ADR 0028](../adr/0028-sgbd-e-azure.md), testadas no CI ([ADR 0027](../adr/0027-ci-multiplataforma.md)):
 
 | SGBD | Imagem | Onde |
 |---|---|---|
-| PostgreSQL 19 | `postgres:19` | Sempre |
-| SQL Server 2025 | `mcr.microsoft.com/mssql/server:2025-latest` | Sempre, excepto ARM64 |
-| SQL Server 2019 (substituto) | `mcr.microsoft.com/azure-sql-edge` | ARM64 |
+| PostgreSQL 19 | `postgres:19` | Por omissão, em todas as linhas do CI excepto `azure` |
+| PostgreSQL 18 (Azure Database for PostgreSQL) | `postgres:18` | Linha `azure` do CI |
+| SQL Server 2025 | `mcr.microsoft.com/mssql/server:2025-latest` | Por omissão, excepto ARM64 |
+| Azure SQL Database | `mcr.microsoft.com/mssql/azure-sql-db-server@sha256:2d19877a3d2e3fa1bc189a047513649490dde56e01072c41975c8522f1ae5601` | ARM64 (sozinho) e linha `azure` do CI |
 
-Em ARM64 o kit troca o SQL Server pelo Azure SQL Edge sozinho. O Azure SQL Edge é o motor 15.0, ao nível do SQL Server 2019, e está descontinuado: pode divergir do SQL Server 2025. Uma falha que só aparece localmente em ARM64 investiga-se contra o CI Linux, que é a referência para o SQL Server.
+Em ARM64 o kit troca o SQL Server pelo contentor do Azure SQL Database sozinho. É uma pré-visualização: a imagem só tem a etiqueta `latest`, e por isso fixa-se por digest. O motor não é o SQL Server 2025; uma falha que só aparece localmente em ARM64 investiga-se contra o CI Linux, que é a referência para o SQL Server.
 
-Se o Azure SQL Edge não arrancar, corre-se só o PostgreSQL:
+Se o contentor não arrancar, ou se não se quer usar a imagem (ver a licença no ADR 0028), corre-se só o PostgreSQL:
 
 ```
 dotnet test --no-build --filter-not-trait "Sgbd=SqlServer"
 ```
 
+**Variáveis de imagem** (lidas pelo `ContentoresSgbd`; em branco é o mesmo que não definida):
+
+- `SIGESTAO_TESTES_IMAGEM_POSTGRESQL`: a imagem do PostgreSQL; por omissão, `postgres:19`.
+- `SIGESTAO_TESTES_IMAGEM_SQLSERVER`: a imagem do SQL Server; por omissão, a imagem da arquitectura (SQL Server 2025 em x64, Azure SQL Database em ARM64).
+
+```
+$env:SIGESTAO_TESTES_IMAGEM_POSTGRESQL = 'postgres:18'
+dotnet test --no-build --filter-trait "Sgbd=PostgreSql"
+```
+
+A instância externa (`SIGESTAO_TESTES_SQLSERVER`) tem precedência sobre a imagem de SQL Server.
+
+**Criação de bases no Azure SQL Database.** O motor falha `CREATE DATABASE` quando há criações em simultâneo logo depois de arrancar. Por isso, quando é o kit a arrancar o contentor, `NovaBase()` cria a base ele próprio, uma de cada vez, com ADO.NET (`CREATE DATABASE` numa ligação à `master`), e só depois a devolve; o teste cria as tabelas com `EnsureCreatedAsync`. Com a instância externa, o kit não contacta o motor em `NovaBase()`. Quem apontar `SIGESTAO_TESTES_SQLSERVER` a um motor do Azure SQL Database acabado de arrancar pode ver o erro 42019 nas primeiras criações.
+
+**Como actualizar o digest do Azure SQL Database.** Não é automático. Com um digest novo, muda-se em três sítios: `ImagemSqlServerPorOmissao` em `src/Simansoft.SiGestao.Testing/Contentores/ContentoresSgbd.cs`, a linha `azure` (`imagem-sqlserver`) em `.github/workflows/ci.yml`, e o literal do teste `ImagemSqlServerPorOmissao_Arquitectura_DevolveImagemEsperada` em `tests/Simansoft.SiGestao.Testing.Tests/Contentores/ContentoresTests.cs`. Depois corre-se o CI; se a linha `azure` ficar vermelha por causa da imagem, o PR que actualiza o digest resolve-o.
+
 As linhas de `Theory` por SGBD do projecto `tests/Simansoft.SiGestao.Testing.Tests` (em `Sgbds.cs`) levam o trait `Sgbd`, que o filtro usa.
 
 ## Matriz do CI
 
-O job «Compilar e testar» corre em três sistemas ([ADR 0027](../adr/0027-ci-multiplataforma.md)). Cada um tem o seu alcance:
+O job «Compilar e testar» corre em quatro linhas: uma por sistema, com o nome «Compilar e testar (`<linha>`)» ([ADR 0027](../adr/0027-ci-multiplataforma.md) e [ADR 0028](../adr/0028-sgbd-e-azure.md)). Cada uma tem o seu alcance:
 
-| Sistema | Testes | Contentores | SQL Server |
-|---|---|---|---|
-| `ubuntu-latest` | Todos | Sim (Testcontainers) | Contentor `mssql/server:2025-latest` |
-| `windows-latest` | Sem `Sgbd=PostgreSql` | Não | SQL Server LocalDB da imagem (`MSSQLLocalDB`) |
-| `macos-26-intel` (x64) | Sem `Sgbd=PostgreSql` nem `Sgbd=SqlServer` | Não | Não |
+| Linha | Runner | Testes | Contentores | SQL Server |
+|---|---|---|---|---|
+| `ubuntu-latest` | `ubuntu-latest` | Todos | Sim (Testcontainers): `postgres:19` e `mssql/server:2025-latest` | Contentor `mssql/server:2025-latest` |
+| `windows-latest` | `windows-latest` | Sem `Sgbd=PostgreSql` | Não | SQL Server LocalDB da imagem (`MSSQLLocalDB`) |
+| `macos-26-intel` | `macos-26-intel` (x64) | Sem `Sgbd=PostgreSql` nem `Sgbd=SqlServer` | Não | Não |
+| `azure` | `ubuntu-latest` | Todos | Sim: `postgres:18` e o contentor do Azure SQL Database, por digest | Contentor do Azure SQL Database |
 
 O runner de macOS é `macos-26-intel` porque o `macos-latest` (arm64) não arrancou por falta de capacidade ([ADR 0027](../adr/0027-ci-multiplataforma.md)). Volta-se ao `macos-latest` quando a capacidade normalizar; até lá, o macOS em arm64 não tem prova no CI.
 
-O check obrigatório da `main` é o agregador «Compilar e testar», que só passa se os três passarem. Só o artefacto de cobertura de Linux é carregado.
+A linha `azure` testa o código contra o motor do Azure em pré-visualização e contra o PostgreSQL 18, que é a versão do Azure Database for PostgreSQL em disponibilidade geral. Não substitui a validação num Azure real.
+
+A formatação (`dotnet format --verify-no-changes`) e o artefacto de cobertura correm só na linha `ubuntu-latest`; a linha `azure` salta-as.
+
+O check obrigatório da `main` é o agregador «Compilar e testar», que só passa se as quatro linhas passarem. Só o artefacto de cobertura de Linux é carregado.
 
 No Windows, o LocalDB prova a ligação do `Microsoft.Data.SqlClient` pela sua DLL nativa. A versão do motor vem da imagem do runner, que o repositório não fixa (na primeira execução, 17.0, o motor do SQL Server 2025); não é a referência para o SQL Server, que continua a ser o contentor de Linux.
 
@@ -77,7 +99,7 @@ Regras desta instância:
 - **Sem palavra-passe versionada.** A cadeia leva só o que não é segredo; com autenticação integrada não há palavra-passe. Nunca se põe um segredo na variável em ficheiros versionados.
 - **Bases que ficam.** As bases criadas na instância não são apagadas pelo kit. No runner a instância é descartável; localmente apagam-se à mão.
 - **Certificado.** O kit força `TrustServerCertificate=true` também na instância externa. É código de testes; não se usa a cadeia para produção.
-- **Windows ARM64.** O .NET arm64 não consegue ligar ao LocalDB (erro 56: falta o `SQLUserInstance.dll` para arm64). Num Windows ARM64 usa-se o Docker, com o contentor (Azure SQL Edge, ver acima).
+- **Windows ARM64.** O .NET arm64 não consegue ligar ao LocalDB (erro 56: falta o `SQLUserInstance.dll` para arm64). Num Windows ARM64 usa-se o Docker, com o contentor do Azure SQL Database (ver acima).
 
 Se o LocalDB der timeouts com muitos testes em paralelo, o arranque explícito da instância evita a espera do primeiro pedido; o último recurso é limitar o paralelismo só nos testes de Windows.
 
@@ -88,7 +110,7 @@ O kit (`src/Simansoft.SiGestao.Testing`) dá os contentores e a verificação do
 **Contentores** (`Contentores/`):
 
 - `ContentoresSgbd` é a fixture de assembly: `[assembly: AssemblyFixture(typeof(ContentoresSgbd))]` no projecto de testes, e os testes pedem-na no construtor. `ObterAsync(sgbd, cancelamento)` devolve o contentor do SGBD (`ContentoresSgbd.PostgreSql` ou `ContentoresSgbd.SqlServer`) e arranca-o no primeiro pedido; os seguintes partilham-no. Um nome desconhecido lança `ArgumentException` logo na chamada. `DisposeAsync` pára os contentores criados.
-- `ContentorSgbd`, devolvido por `ObterAsync`: `NovaBase()` devolve a cadeia de ligação para uma base com nome único, que cada classe de teste usa. `Configurar(opcoes, cadeia)` põe o provedor do SGBD nas opções do contexto. A base cria-se com `EnsureCreatedAsync` ou `MigrateAsync`, sem SQL escrito à mão.
+- `ContentorSgbd`, devolvido por `ObterAsync`: `NovaBase()` devolve a cadeia de ligação para uma base com nome único, que cada classe de teste usa. `Configurar(opcoes, cadeia)` põe o provedor do SGBD nas opções do contexto. A base cria-se com `EnsureCreatedAsync` ou `MigrateAsync`. A exceção é a criação da própria base no contentor do Azure SQL Database, feita pelo kit com `CREATE DATABASE` em ADO.NET (ver [Integração](#integração-com-testcontainers)); o modelo não escreve SQL.
 
 ```csharp
 var contentor = await contentores.ObterAsync(ContentoresSgbd.PostgreSql, ct);
@@ -97,7 +119,7 @@ await using var contexto = new MeuContexto(opcoes.Options);
 await contexto.Database.EnsureCreatedAsync(ct);
 ```
 
-**Dados** (`Dados/VerificadorModelo`): `Verificar(IModel)` devolve uma mensagem por violação das regras abaixo, que vêm do ADR 0004 (não verifica as outras regras do ADR, como as datas em UTC, que se aplicam por convenção no `SiGestaoDbContext`). Lista vazia quer dizer modelo conforme. Passa-se o modelo de desenho, porque o `DbContext.Model` de execução pode não ter anotações como `HasDefaultValueSql`:
+**Dados** (`Dados/VerificadorModelo`): `Verificar(IModel)` devolve uma mensagem por violação das regras abaixo, que vêm do ADR 0028 (que substitui o 0004); não verifica as outras regras do ADR, como as datas em UTC, que se aplicam por convenção no `SiGestaoDbContext`). Lista vazia quer dizer modelo conforme. Passa-se o modelo de desenho, porque o `DbContext.Model` de execução pode não ter anotações como `HasDefaultValueSql`:
 
 ```csharp
 var modelo = contexto.GetService<IDesignTimeModel>().Model;

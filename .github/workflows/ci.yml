@@ -55,8 +55,9 @@ jobs:
         run: |
           sqllocaldb start MSSQLLocalDB
           sqllocaldb info MSSQLLocalDB
+      # Em Linux, um módulo de testes de cada vez: vários SQL Server a arrancar juntos falham com errno 11 (ADR 0027).
       - name: Testar
-        run: dotnet test --no-build -c Release --coverlet --coverlet-output-format cobertura ${{ matrix.filtro }}
+        run: dotnet test --no-build -c Release --coverlet --coverlet-output-format cobertura ${{ matrix.filtro }} ${{ runner.os == 'Linux' && '--max-parallel-test-modules 1' || '' }}
         env:
           SIGESTAO_TESTES_SQLSERVER: ${{ runner.os == 'Windows' && 'Server=(localdb)\MSSQLLocalDB;Integrated Security=true' || '' }}
           SIGESTAO_TESTES_IMAGEM_POSTGRESQL: ${{ matrix.imagem-postgresql }}

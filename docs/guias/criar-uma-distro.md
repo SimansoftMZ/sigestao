@@ -13,7 +13,7 @@ A distro fica sob AGPL-3.0, salvo acordo de parceiro com a Simansoft. Ver [LICEN
 ## Passos
 
 1. Escolher os módulos a incluir.
-2. Escolher o SGBD (ver [ADR 0004](../adr/0004-sgbd.md)).
+2. Escolher o SGBD (ver [ADR 0028](../adr/0028-sgbd-e-azure.md)): PostgreSQL 19 ou 18, SQL Server 2025, Azure SQL Database ou Azure Database for PostgreSQL.
 3. Criar os quatro projectos da distro (ver abaixo).
 4. Gerar as migrações, um projecto por provedor (ver [ADR 0007](../adr/0007-migracoes.md)).
 5. Configurar o SGBD e a cadeia de ligação.

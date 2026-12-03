@@ -5,7 +5,7 @@ using Simansoft.SiGestao.Core.Dados;
 
 namespace Simansoft.SiGestao.Testing.Dados;
 
-/// <summary>Verifica as regras de portabilidade entre SGBD do modelo (ADR 0004).</summary>
+/// <summary>Verifica as regras de portabilidade entre SGBD do modelo (ADR 0028).</summary>
 public static class VerificadorModelo
 {
     private const int MaximoIdentificador = 30;

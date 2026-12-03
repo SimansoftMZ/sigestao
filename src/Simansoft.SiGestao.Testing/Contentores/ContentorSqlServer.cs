@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
@@ -13,23 +11,66 @@ namespace Simansoft.SiGestao.Testing.Contentores;
 
 internal sealed class ContentorSqlServer : ContentorSgbd
 {
+    private const string ImagemAzure = "/mssql/azure-sql-db-server";
+
     private readonly string? _cadeiaExterna;
     private readonly MsSqlContainer? _contentor;
+    private readonly object _trinco = new();
+    private readonly bool _azureSqlDatabase;
 
-    public ContentorSqlServer(string? cadeiaExterna)
+    public ContentorSqlServer(string? cadeiaExterna, string imagem)
     {
         _cadeiaExterna = cadeiaExterna;
-        _contentor = cadeiaExterna is null ? Criar() : null;
+        _contentor = cadeiaExterna is null ? Criar(imagem) : null;
+        _azureSqlDatabase = _contentor is not null && imagem.Contains(ImagemAzure, StringComparison.Ordinal);
     }
 
     public override string Sgbd => ContentoresSgbd.SqlServer;
 
-    public override string NovaBase() =>
-        new SqlConnectionStringBuilder(_cadeiaExterna ?? _contentor!.GetConnectionString())
+    public override string NovaBase()
+    {
+        var cadeia = new SqlConnectionStringBuilder(_cadeiaExterna ?? _contentor!.GetConnectionString())
         {
             InitialCatalog = "t" + Guid.NewGuid().ToString("N"),
             TrustServerCertificate = true,
-        }.ConnectionString;
+        };
+
+        if (_azureSqlDatabase)
+        {
+            // O motor do Azure SQL Database falha com CREATE DATABASE em simultâneo: cria-se uma base de cada vez.
+            lock (_trinco)
+            {
+                var baseNova = cadeia.InitialCatalog;
+                cadeia.InitialCatalog = "master";
+                using (var ligacao = new SqlConnection(cadeia.ConnectionString))
+                {
+                    ligacao.Open();
+                    using var comando = ligacao.CreateCommand();
+                    comando.CommandText = $"CREATE DATABASE [{baseNova}]";
+                    comando.CommandTimeout = 120;
+                    comando.ExecuteNonQuery();
+                }
+
+                // Só se devolve a base quando aceita ligações: até 10 tentativas, 500 ms entre elas.
+                cadeia.InitialCatalog = baseNova;
+                for (var tentativa = 1; ; tentativa++)
+                {
+                    try
+                    {
+                        using var ligacaoNova = new SqlConnection(cadeia.ConnectionString);
+                        ligacaoNova.Open();
+                        break;
+                    }
+                    catch (SqlException) when (tentativa < 10)
+                    {
+                        Thread.Sleep(500);
+                    }
+                }
+            }
+        }
+
+        return cadeia.ConnectionString;
+    }
 
     private protected override DbContextOptionsBuilder ConfigurarProvedor(DbContextOptionsBuilder opcoes, string cadeiaLigacao) =>
         opcoes.UseSqlServer(cadeiaLigacao);
@@ -38,17 +79,16 @@ internal sealed class ContentorSqlServer : ContentorSgbd
 
     internal override Task IniciarAsync(CancellationToken cancelamento) => _contentor?.StartAsync(cancelamento) ?? Task.CompletedTask;
 
-    private static MsSqlContainer Criar()
+    private static MsSqlContainer Criar(string imagem)
     {
-        if (RuntimeInformation.OSArchitecture != Architecture.Arm64)
+        var construtor = new MsSqlBuilder(imagem);
+        if (imagem.Contains(ImagemAzure, StringComparison.Ordinal))
         {
-            return new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
+            // A imagem não tem sqlcmd no PATH: espera-se por uma ligação aceite.
+            construtor = construtor.WithWaitStrategy(Wait.ForUnixContainer().AddCustomWaitStrategy(new EsperaPorLigacao()));
         }
 
-        // O Azure SQL Edge não tem sqlcmd: espera-se por uma ligação aceite.
-        return new MsSqlBuilder("mcr.microsoft.com/azure-sql-edge")
-            .WithWaitStrategy(Wait.ForUnixContainer().AddCustomWaitStrategy(new EsperaPorLigacao()))
-            .Build();
+        return construtor.Build();
     }
 
     private sealed class EsperaPorLigacao : IWaitUntil

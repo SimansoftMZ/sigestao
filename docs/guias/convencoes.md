@@ -20,7 +20,7 @@
 
 ## Texto
 
-- Toda a `string` tem `HasMaxLength` (ADR 0004). A excepção é o texto livre: `.TextoLivre()`, de `Simansoft.SiGestao.Core.Dados`, marca uma `string` sem tamanho máximo.
+- Toda a `string` tem `HasMaxLength` (ADR 0028). A excepção é o texto livre: `.TextoLivre()`, de `Simansoft.SiGestao.Core.Dados`, marca uma `string` sem tamanho máximo.
 - Uma `string` em chave, índice ou chave estrangeira não pode ser texto livre: tem de ter `HasMaxLength`, porque os SGBD não indexam texto sem tamanho. O `VerificadorModelo` do kit de testes aponta as duas situações.
 
 ## Exemplos
@@ -41,7 +41,7 @@
 - A tabela tem o nome da entidade, no singular (`Factura`). Os contextos não declaram propriedades `DbSet`: acedem-se com `Set<T>()`.
 - Não se usa `ToTable` (regra D5 da [especificação da plataforma](../especificacoes/2026-11-30-plataforma-design.md)), porque os nomes `AK_{Tabela}_Empresa`, `FK_{Tabela}_Empresa` e `IX_{Tabela}_{Referencia}` vêm do nome da tabela.
 - As entidades de empresa registam-se com `modelBuilder.EntidadeDeEmpresa<T>(contexto)`. As configurações aplicam-se uma a uma com `ApplyConfiguration`. Não se usa pooling de contextos ([ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)).
-- Limites de nomes (30 caracteres, ADR 0004):
+- Limites de nomes (30 caracteres, ADR 0028):
   - a tabela de uma entidade de empresa tem 19 caracteres ou menos, porque `AK_{Tabela}_Empresa` é o nome mais longo (`Tabela` + 11);
   - em `FK_{Tabela}_{Referencia}` e `IX_{Tabela}_{Referencia}`, a soma dos caracteres da tabela e da referência é 26 ou menos.
 - Referências entre entidades de empresa configuram-se com `ReferenciaDeEmpresa` (ADR 0025), que dá os nomes `FK_{Tabela}_{Referencia}` e `IX_{Tabela}_{Referencia}`, com `{Referencia}` sem o sufixo `Id`:
@@ -60,4 +60,4 @@
 - `IgnoreQueryFilters()` sem nomes também ignora o filtro «Empresa», e conta para estas regras.
 - Para escrever noutra empresa abre-se um âmbito novo, com o contexto dessa empresa. Não se altera o `EmpresaId` de uma entidade existente.
 - O `OnConfiguring` do `SiGestaoDbContext` está selado (`sealed override`). As distros configuram as opções por `AddDbContext`, não por herança.
-- O interceptor só vê LINQ. O SQL escrito à mão (`FromSql`, `SqlQuery`, `ExecuteSql`), já proibido pelo [ADR 0004](../adr/0004-sgbd.md), também contornaria o isolamento.
+- O interceptor só vê LINQ. O SQL escrito à mão (`FromSql`, `SqlQuery`, `ExecuteSql`), já proibido pelo [ADR 0028](../adr/0028-sgbd-e-azure.md), também contornaria o isolamento.

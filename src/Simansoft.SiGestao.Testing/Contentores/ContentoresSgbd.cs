@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 
 namespace Simansoft.SiGestao.Testing.Contentores;
 
@@ -14,17 +15,42 @@ public sealed class ContentoresSgbd : IAsyncDisposable
     /// <summary>Variável de ambiente com a cadeia de ligação de uma instância externa de SQL Server (em branco: contentor).</summary>
     public const string VariavelSqlServer = "SIGESTAO_TESTES_SQLSERVER";
 
+    /// <summary>Variável de ambiente com a imagem do PostgreSQL (em branco: <c>postgres:19</c>).</summary>
+    public const string VariavelImagemPostgreSql = "SIGESTAO_TESTES_IMAGEM_POSTGRESQL";
+
+    /// <summary>Variável de ambiente com a imagem do SQL Server (em branco: a imagem por omissão da arquitectura).</summary>
+    public const string VariavelImagemSqlServer = "SIGESTAO_TESTES_IMAGEM_SQLSERVER";
+
     private readonly ConcurrentDictionary<string, Lazy<(ContentorSgbd Contentor, Task Arranque)>> _contentores = new();
     private readonly string? _sqlServerExterno;
+    private readonly string _imagemPostgreSql;
+    private readonly string _imagemSqlServer;
 
-    /// <summary>Cria o conjunto; o SQL Server externo vem de <see cref="VariavelSqlServer"/>.</summary>
+    /// <summary>Cria o conjunto; o SQL Server externo e as imagens vêm de <see cref="VariavelSqlServer"/>, <see cref="VariavelImagemPostgreSql"/> e <see cref="VariavelImagemSqlServer"/>.</summary>
     public ContentoresSgbd()
-        : this(Environment.GetEnvironmentVariable(VariavelSqlServer))
+        : this(
+            Environment.GetEnvironmentVariable(VariavelSqlServer),
+            Environment.GetEnvironmentVariable(VariavelImagemPostgreSql),
+            Environment.GetEnvironmentVariable(VariavelImagemSqlServer))
     {
     }
 
-    internal ContentoresSgbd(string? sqlServerExterno) =>
+    internal ContentoresSgbd(string? sqlServerExterno, string? imagemPostgreSql = null, string? imagemSqlServer = null)
+    {
         _sqlServerExterno = string.IsNullOrWhiteSpace(sqlServerExterno) ? null : sqlServerExterno;
+        _imagemPostgreSql = string.IsNullOrWhiteSpace(imagemPostgreSql) ? "postgres:19" : imagemPostgreSql;
+        _imagemSqlServer = string.IsNullOrWhiteSpace(imagemSqlServer) ? ImagemSqlServerPorOmissao(RuntimeInformation.OSArchitecture) : imagemSqlServer;
+    }
+
+    internal string ImagemPostgreSql => _imagemPostgreSql;
+
+    internal string ImagemSqlServer => _imagemSqlServer;
+
+    // Em ARM64 o SQL Server não corre em contentor; usa-se o motor do Azure SQL Database, fixo por digest.
+    internal static string ImagemSqlServerPorOmissao(Architecture arquitectura) =>
+        arquitectura == Architecture.Arm64
+            ? "mcr.microsoft.com/mssql/azure-sql-db-server@sha256:2d19877a3d2e3fa1bc189a047513649490dde56e01072c41975c8522f1ae5601"
+            : "mcr.microsoft.com/mssql/server:2025-latest";
 
     /// <summary>Devolve o contentor do SGBD, arrancando-o se for o primeiro pedido.</summary>
     /// <param name="sgbd"><see cref="PostgreSql"/> ou <see cref="SqlServer"/>.</param>
@@ -80,7 +106,7 @@ public sealed class ContentoresSgbd : IAsyncDisposable
 
     private Lazy<(ContentorSgbd Contentor, Task Arranque)> Iniciar(string sgbd) => new(() =>
     {
-        ContentorSgbd contentor = sgbd == PostgreSql ? new ContentorPostgreSql() : new ContentorSqlServer(_sqlServerExterno);
+        ContentorSgbd contentor = sgbd == PostgreSql ? new ContentorPostgreSql(_imagemPostgreSql) : new ContentorSqlServer(_sqlServerExterno, _imagemSqlServer);
         return (contentor, contentor.IniciarAsync(CancellationToken.None));
     });
 }

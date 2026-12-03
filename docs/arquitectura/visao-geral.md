@@ -20,7 +20,7 @@ O siGestão é um monólito modular: há um módulo por área de negócio e cada
 
 ## Dados
 
-Há um só modelo de dados. Cada módulo contribui com a configuração do seu modelo, e as migrações vivem na distro, num projecto por provedor. A base inclui uma distro de referência, a Comunidade, usada no CI e em demonstrações. Ver [ADR 0004](../adr/0004-sgbd.md) e [ADR 0007](../adr/0007-migracoes.md).
+Há um só modelo de dados. Cada módulo contribui com a configuração do seu modelo, e as migrações vivem na distro, num projecto por provedor. A base inclui uma distro de referência, a Comunidade, usada no CI e em demonstrações. Ver [ADR 0028](../adr/0028-sgbd-e-azure.md) e [ADR 0007](../adr/0007-migracoes.md).
 
 ### Composição do modelo
 

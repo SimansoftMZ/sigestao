@@ -37,11 +37,44 @@ public class ContentoresTests(ContentoresSgbd contentores)
             return;
         }
 
-        var arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64;
-        var prefixo = sgbd == ContentoresSgbd.PostgreSql ? "19" : arm64 ? "15." : "17.";
+        // Só o PostgreSQL e o SQL Server 2025 em contentor têm versão estável; o Azure SQL Database (pré-visualização) só liga.
+        var prefixo = sgbd == ContentoresSgbd.PostgreSql
+            ? contentores.ImagemPostgreSql.StartsWith("postgres:", StringComparison.Ordinal)
+                ? contentores.ImagemPostgreSql["postgres:".Length..].Split('.')[0]
+                : null
+            : contentores.ImagemSqlServer.StartsWith("mcr.microsoft.com/mssql/server:2025", StringComparison.Ordinal) ? "17." : null;
+        if (prefixo is null)
+        {
+            return;
+        }
+
         await contexto.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
         Assert.StartsWith(prefixo, contexto.Database.GetDbConnection().ServerVersion);
     }
+
+    [Fact]
+    public async Task Construtor_ImagensIndicadas_UsaAsImagens()
+    {
+        await using var novos = new ContentoresSgbd(null, "postgres:18", "registo/sqlserver@sha256:abc");
+
+        Assert.Equal("postgres:18", novos.ImagemPostgreSql);
+        Assert.Equal("registo/sqlserver@sha256:abc", novos.ImagemSqlServer);
+    }
+
+    [Fact]
+    public async Task Construtor_ImagensEmBranco_UsaImagensPorOmissao()
+    {
+        await using var novos = new ContentoresSgbd(null, "", "  ");
+
+        Assert.Equal("postgres:19", novos.ImagemPostgreSql);
+        Assert.Equal(ContentoresSgbd.ImagemSqlServerPorOmissao(RuntimeInformation.OSArchitecture), novos.ImagemSqlServer);
+    }
+
+    [Theory]
+    [InlineData(Architecture.Arm64, "mcr.microsoft.com/mssql/azure-sql-db-server@sha256:2d19877a3d2e3fa1bc189a047513649490dde56e01072c41975c8522f1ae5601")]
+    [InlineData(Architecture.X64, "mcr.microsoft.com/mssql/server:2025-latest")]
+    public void ImagemSqlServerPorOmissao_Arquitectura_DevolveImagemEsperada(Architecture arquitectura, string esperada) =>
+        Assert.Equal(esperada, ContentoresSgbd.ImagemSqlServerPorOmissao(arquitectura));
 
     [Fact]
     public async Task ObterAsync_SqlServerExterno_UsaInstanciaSemContentor()

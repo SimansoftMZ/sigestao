@@ -79,6 +79,7 @@ public static class ModeloExtensions
     /// <param name="referencia">Propriedade com o <c>Id</c> da entidade referida.</param>
     /// <param name="eliminacao">Comportamento ao apagar a referida: <c>Restrict</c>, <c>Cascade</c> ou <c>ClientSetNull</c>. O SQL Server recusa dois caminhos de cascata para a mesma tabela (erro 1785): duas referências <c>Cascade</c> da mesma entidade para a mesma referida, ou <c>A→B→C</c> e <c>A→C</c>; nesses casos só um caminho pode ser <c>Cascade</c> e os outros usam <c>Restrict</c> ou <c>ClientSetNull</c>.</param>
     /// <param name="navegacao">Navegação para a referida, se existir.</param>
+    /// <param name="navegacaoInversa">Colecção da referida com as entidades dependentes, se existir.</param>
     /// <returns>O construtor da entidade, para encadear.</returns>
     /// <typeparam name="T">Tipo da entidade dependente.</typeparam>
     /// <typeparam name="TReferida">Tipo da entidade referida.</typeparam>
@@ -90,7 +91,8 @@ public static class ModeloExtensions
         this EntityTypeBuilder<T> entidade,
         Expression<Func<T, Guid?>> referencia,
         DeleteBehavior eliminacao,
-        Expression<Func<T, TReferida?>>? navegacao = null)
+        Expression<Func<T, TReferida?>>? navegacao = null,
+        Expression<Func<TReferida, IEnumerable<T>?>>? navegacaoInversa = null)
         where T : EntidadeDeEmpresa
         where TReferida : EntidadeDeEmpresa
     {
@@ -112,7 +114,7 @@ public static class ModeloExtensions
         var nome = propriedade.Name;
         var tabela = entidade.Metadata.GetTableName() ?? typeof(T).Name;
         var curto = nome.EndsWith("Id", StringComparison.Ordinal) && nome.Length > 2 ? nome[..^2] : nome;
-        var chaveEstrangeira = entidade.HasOne(navegacao).WithMany()
+        var chaveEstrangeira = entidade.HasOne(navegacao).WithMany(navegacaoInversa)
             .HasForeignKey(NomeEmpresaId, nome)
             .HasPrincipalKey(NomeEmpresaId, nameof(Entidade.Id))
             .OnDelete(eliminacao)

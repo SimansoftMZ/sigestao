@@ -12,7 +12,7 @@
 
 ## Pastas e namespaces
 
-- Dentro de cada projecto, os ficheiros agrupam-se em pastas por conceito. No `Core`: `Dados/` (tipos base e acesso a dados), `Empresas/` e, com os sub-projectos seguintes, `Numeracao/`, `Identidade/` e `Auditoria/`.
+- Dentro de cada projecto, os ficheiros agrupam-se em pastas por conceito. No `Core`: `Dados/` (tipos base e acesso a dados), `Empresas/`, `Numeracao/` e, com os sub-projectos seguintes, `Identidade/` e `Auditoria/`.
 - O nome da pasta é o termo do glossário, sem acentos, no plural quando agrupa entidades (`Empresas`).
 - Na raiz do projecto ficam só os tipos que não pertencem a nenhum conceito, como o `InformacaoProduto`.
 - O namespace é igual ao caminho: `src/Simansoft.SiGestao.Core/Empresas/Empresa.cs` está em `Simansoft.SiGestao.Core.Empresas`. O build falha se não for (IDE0130, com `dotnet_style_namespace_match_folder = true:warning` no `.editorconfig`).
@@ -48,7 +48,11 @@
   - a eliminação é `Restrict`, `Cascade` ou `ClientSetNull`; nunca `SetNull`, que a base aplica também ao `EmpresaId`;
   - o SQL Server recusa dois caminhos de cascata para a mesma tabela (erro 1785). Só um caminho pode ser `Cascade`; os outros usam `Restrict` ou `ClientSetNull`;
   - se o negócio pede que a referência fique vazia ao apagar a referida, o módulo carrega antes os dependentes. Só então o `ClientSetNull` põe a referência a nulo, no mesmo `SaveChanges`;
-  - um `Id` vindo de fora lê-se primeiro com o filtro «Empresa», e é dessa leitura que vem a mensagem em português. A base recusa o `Id` de outra empresa, mas o erro dela não se mostra ao utilizador.
+  - um `Id` vindo de fora lê-se primeiro com o filtro «Empresa», e é dessa leitura que vem a mensagem em português. A base recusa o `Id` de outra empresa, mas o erro dela não se mostra ao utilizador;
+  - se outro índice já cobre a chave estrangeira, o EF não cria o `IX_{Tabela}_{Referencia}`. Em `ContadorSerie` não existe, porque `IX_ContadorSerie_Serie_Ano` cobre o `SerieId`.
+- A navegação inversa do `ReferenciaDeEmpresa` é opcional e vem no fim (`navegacaoInversa`): a colecção da referida com as dependentes. Serve para gravar as dependentes no mesmo `SaveChanges` que a referida. A `Serie` nova leva o contador da continuação na colecção `Contadores`, e o `EmpresaId` do contador vem da série pela navegação. Sem o parâmetro, a configuração e as chamadas existentes ficam iguais.
+- Séries e contadores de série não se alteram nem se apagam. O `SaveChanges` recusa a alteração ou a eliminação de uma `Serie` e a eliminação de um `ContadorSerie`. O contador só o `Core` o altera, por setters internos, e um contador alterado não é recusado: grava-se com a `Versao` seguinte. Os setters internos não impedem um módulo de o alterar por `Entry(...).Property(...)`; não deve fazê-lo.
+- A continuação do software anterior indica-se na criação da série, com o último número (pelo menos 1) e a última data juntos; um sem o outro é recusado. Cria o contador do ano dessa data. Não se corrige depois: a série não se altera e o contador não se apaga. Antes de gravar, confere-se o número e a data com o software anterior. A data não pode ser posterior ao dia local da empresa: as datas não recuam, por isso uma data futura impede de numerar até esse dia. O construtor não o verifica, porque não tem relógio nem empresa. Se o valor estiver errado, a saída é criar outra série, com outro código (secção 11 da [especificação](../especificacoes/2026-11-30-numeracao-design.md)).
 - Linhas novas com `Add`. O `Id` nasce preenchido, por isso o EF trata a linha como existente: `Update` marca-a toda como alterada, e `Attach` deixa-a inalterada, sem gravar nada até se alterarem ou marcarem as propriedades. Para alterar ou eliminar uma entidade anexada, ela tem de trazer a `Versao` lida; senão a gravação dá conflito (`DbUpdateConcurrencyException`).
 - Datas: `DateTime` em UTC, guardadas ao microssegundo. O `UtcConverter` trunca na escrita e nos parâmetros das consultas; o objecto em memória mantém os ticks até ser lido de novo.
 - Se o `SaveChanges` recusar uma gravação, as entidades já vistas podem ficar com `EmpresaId` e `Versao` acertados em memória. Uma nova tentativa dá o mesmo resultado.

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
@@ -47,6 +48,14 @@ public abstract class SiGestaoDbContext : DbContext
             e.Property(x => x.Fuso).HasMaxLength(50);
             e.HasIndex(x => new { x.Pais, x.NumeroFiscal }).IsUnique();
         });
+        var serie = modelBuilder.EntidadeDeEmpresa<Serie>(this);
+        serie.Property(s => s.TipoDocumento).HasMaxLength(5);
+        serie.Property(s => s.Codigo).HasMaxLength(10);
+        serie.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Serie.TipoDocumento), nameof(Serie.Codigo)], "IX_Serie_Empresa_Tipo_Codigo").IsUnique();
+        modelBuilder.EntidadeDeEmpresa<ContadorSerie>(this)
+            .ReferenciaDeEmpresa<ContadorSerie, Serie>(c => c.SerieId, DeleteBehavior.Restrict, navegacaoInversa: s => s.Contadores)
+            .HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(ContadorSerie.SerieId), nameof(ContadorSerie.Ano)], "IX_ContadorSerie_Serie_Ano")
+            .IsUnique();
     }
 
     /// <inheritdoc />
@@ -79,6 +88,16 @@ public abstract class SiGestaoDbContext : DbContext
             if (entrada.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
                 continue;
+            }
+
+            if (entrada is { Entity: Serie, State: EntityState.Modified or EntityState.Deleted })
+            {
+                throw new InvalidOperationException("Uma série de numeração não se altera nem se apaga.");
+            }
+
+            if (entrada is { Entity: ContadorSerie, State: EntityState.Deleted })
+            {
+                throw new InvalidOperationException("Um contador de série não se apaga.");
             }
 
             if (entrada.Entity is EntidadeDeEmpresa)

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <InternalsVisibleTo Include="Simansoft.SiGestao.Core.Tests" />
   </ItemGroup>
 </Project>

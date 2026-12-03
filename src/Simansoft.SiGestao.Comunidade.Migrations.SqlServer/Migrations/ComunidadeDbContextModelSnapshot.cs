@@ -16,7 +16,7 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203210008_FusoEmpresa";
+    public override string LastMigrationId => "20261203214334_Numeracao";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,111 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Empresa");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.ContadorSerie", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Ano")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SerieId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("UltimaData")
+                    .HasColumnType("date");
+
+                b.Property<int>("UltimoNumero")
+                    .HasColumnType("int");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_ContadorSerie_Empresa");
+
+                b.HasIndex(new[] { "EmpresaId", "SerieId", "Ano" }, "IX_ContadorSerie_Serie_Ano")
+                    .IsUnique();
+
+                b.ToTable("ContadorSerie");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Codigo")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("TipoDocumento")
+                    .IsRequired()
+                    .HasMaxLength(5)
+                    .HasColumnType("nvarchar(5)");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_Serie_Empresa");
+
+                b.HasIndex(new[] { "EmpresaId", "TipoDocumento", "Codigo" }, "IX_Serie_Empresa_Tipo_Codigo")
+                    .IsUnique();
+
+                b.ToTable("Serie");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.ContadorSerie", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_ContadorSerie_Empresa");
+
+                b.HasOne("Simansoft.SiGestao.Core.Numeracao.Serie", null)
+                    .WithMany("Contadores")
+                    .HasForeignKey("EmpresaId", "SerieId")
+                    .HasPrincipalKey("EmpresaId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_ContadorSerie_Serie");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Serie_Empresa");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>
+            {
+                b.Navigation("Contadores");
             });
 #pragma warning restore 612, 618
     }

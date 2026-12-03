@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.Testing.Contentores;
 
 namespace Simansoft.SiGestao.Comunidade.Tests;
@@ -28,7 +29,27 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var desenho = new ComunidadeDesignTimeFactory().CreateDbContext([sgbd]);
         Assert.Equal(desenho.Database.GetMigrations(), migracoes);
         Assert.Contains(migracoes, m => m.EndsWith("_FusoEmpresa", StringComparison.Ordinal));
+        Assert.Contains(migracoes, m => m.EndsWith("_Numeracao", StringComparison.Ordinal));
         Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Serie>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<ContadorSerie>().CountAsync(ct));
+        Assert.Equal("date", await TipoDaColunaAsync(contexto, "ContadorSerie", "UltimaData", ct));
+    }
+
+    private static async Task<string?> TipoDaColunaAsync(DbContext contexto, string tabela, string coluna, CancellationToken ct)
+    {
+        var ligacao = contexto.Database.GetDbConnection();
+        await ligacao.OpenAsync(ct);
+        try
+        {
+            await using var comando = ligacao.CreateCommand();
+            comando.CommandText = "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '" + tabela + "' AND COLUMN_NAME = '" + coluna + "'";
+            return (string?)await comando.ExecuteScalarAsync(ct);
+        }
+        finally
+        {
+            await ligacao.CloseAsync();
+        }
     }
 
     [Fact]

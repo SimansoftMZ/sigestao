@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.Testing.Contentores;
 using Simansoft.SiGestao.Testing.Dados;
 
@@ -155,5 +156,41 @@ public class ModeloTests(ContentoresSgbd contentores)
 
         Assert.Equal(50, propriedade.GetMaxLength());
         Assert.False(propriedade.IsNullable);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Model_Serie_IndiceUnicoEmpresaTipoCodigo(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(null);
+
+        var entidade = contexto.Model.FindEntityType(typeof(Serie))!;
+
+        var indice = Assert.Single(entidade.GetIndexes(), i => i.GetDatabaseName() == "IX_Serie_Empresa_Tipo_Codigo");
+        Assert.Equal(["EmpresaId", "TipoDocumento", "Codigo"], indice.Properties.Select(p => p.Name));
+        Assert.True(indice.IsUnique);
+        Assert.Equal(5, entidade.FindProperty("TipoDocumento")!.GetMaxLength());
+        Assert.Equal(10, entidade.FindProperty("Codigo")!.GetMaxLength());
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Model_ContadorSerie_ReferenciaParaSerieEIndiceQueACobre(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await using var contexto = bd.Abrir(null);
+
+        var entidade = contexto.Model.FindEntityType(typeof(ContadorSerie))!;
+
+        var serie = Assert.Single(entidade.GetForeignKeys(), f => f.GetConstraintName() == "FK_ContadorSerie_Serie");
+        Assert.Equal(["EmpresaId", "SerieId"], serie.Properties.Select(p => p.Name));
+        Assert.Equal("AK_Serie_Empresa", serie.PrincipalKey.GetName());
+        Assert.Equal(DeleteBehavior.Restrict, serie.DeleteBehavior);
+        Assert.Equal("Contadores", serie.PrincipalToDependent!.Name);
+        var indice = Assert.Single(entidade.GetIndexes(), i => i.GetDatabaseName() == "IX_ContadorSerie_Serie_Ano");
+        Assert.Equal(["EmpresaId", "SerieId", "Ano"], indice.Properties.Select(p => p.Name));
+        Assert.True(indice.IsUnique);
+        Assert.DoesNotContain(entidade.GetIndexes(), i => i.GetDatabaseName() == "IX_ContadorSerie_Serie");
     }
 }

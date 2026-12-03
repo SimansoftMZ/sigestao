@@ -28,7 +28,7 @@ A distro fica sob AGPL-3.0, salvo acordo de parceiro com a Simansoft. Ver [LICEN
 | `Simansoft.SiGestao.Comunidade.Migrations.PostgreSql` | Migrações do PostgreSQL | `false` | `false` |
 | `Simansoft.SiGestao.Comunidade.Migrations.SqlServer` | Migrações do SQL Server | `false` | `false` |
 
-Os quatro projectos não são pacotes: só o `Core` e o `Testing` são empacotados (ver [ADR 0006](../adr/0006-pacotes-nuget.md)). Por isso:
+Os quatro projectos não são pacotes: só o `Core`, o `Testing` e o `SampleData` são empacotados (ver [ADR 0006](../adr/0006-pacotes-nuget.md)). A Comunidade refere o `SampleData` para o `semear`. Por isso:
 
 - **`IsAotCompatible=false`:** a distro corre em JIT (ver [ADR 0003](../adr/0003-aot.md) e [ADR 0014](../adr/0014-composicao-do-modelo-de-dados.md)). Os analisadores de AOT e de *trimming* não correm nestes projectos, e não se anota nem suprime nenhum aviso `IL2xxx` ou `IL3xxx`.
 - **Sem `[CLSCompliant]`:** o `Directory.Build.props` só põe o atributo nos projectos empacotáveis (`IsPackable` diferente de `false`), porque as regras CLS valem para a API pública dos pacotes (ver [ADR 0011](../adr/0011-interface-e-consumidores.md)). Se o atributo estivesse na distro, a migração gerada (`public partial class ... : Migration`, com `Up(MigrationBuilder)`) daria os avisos CS3009 e CS3001. O código gerado não se edita, por isso o atributo não entra.
@@ -93,7 +93,46 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
 
 O comando `migrar` aplica as migrações pendentes com `MigrateAsync`, que usa o bloqueio de migração do EF Core: dois `migrar` em simultâneo não se misturam. O EF Core recusa também um modelo com alterações ainda sem migração. Escreve «Migrações aplicadas.» e sai com código 0; em erro, sai com código diferente de zero.
 
-Sem argumentos, o executável arranca o host web, que ainda não tem endpoints de negócio. Um argumento que não seja `migrar` nem comece por `--` sai com erro e lista os comandos válidos, sem arrancar o host. O comando `semear` chega na fase 6 e ainda não existe.
+Sem argumentos, o executável arranca o host web, que ainda não tem endpoints de negócio. Um argumento que não seja `migrar`, `semear` nem comece por `--` sai com erro e lista os comandos válidos (`Comandos válidos: migrar, semear.`), sem arrancar o host.
+
+## Semear um cenário: `semear`
+
+```
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demonstracao
+```
+
+O comando `semear` aplica um cenário (ver [testes](testes.md#dados-fictícios)) a uma base sem empresas. A opção também se escreve `--cenario=Demonstracao`, e a chave `cenario` pode vir de variável de ambiente, como o `Sgbd`. Em sucesso escreve «Cenário Demonstracao aplicado.» e sai com 0. Recusa, com código 1 e mensagem em português, nestes casos, por esta ordem:
+
+- **Cenário em falta ou inexistente:** escreve os cenários disponíveis e não liga à base.
+- **Migrações pendentes:** manda correr `migrar` primeiro.
+- **Base com empresas:** o `semear` só corre numa base sem empresas, e não altera nada.
+
+Dois `semear` ao mesmo tempo na mesma base: a transacção serializável faz o SGBD recusar um deles (falha de serialização no PostgreSQL, *deadlock* no SQL Server). Esse sai com excepção não tratada e código diferente de zero, e não grava nada. A base fica só com os dados de um dos dois.
+
+## Cenários próprios
+
+Um cenário próprio deriva de `Cenario` (namespace `Simansoft.SiGestao.SampleData.Cenarios`). Tem um `Nome` único e cria instâncias novas em cada chamada:
+
+```csharp
+public sealed class Lojas : Cenario
+{
+    public override string Nome => "Lojas";
+
+    public override IReadOnlyList<Empresa> CriarEmpresas()
+    {
+        var gerador = new GeradorDadosFicticios(7);
+        return
+        [
+            new Empresa("Loja de Chimoio, Lda", "MZ", "400000010"),
+            .. Enumerable.Range(0, 5).Select(_ => gerador.GerarEmpresa()),
+        ];
+    }
+}
+```
+
+Depois acrescenta-se à lista de cenários do `Comandos` da distro: `Cenario[] cenarios = [new Demonstracao(), new Lojas()];`.
+
+Para incluir as empresas do `Demonstracao`, junta-se `new Demonstracao().CriarEmpresas()` à lista. Os NUIT têm de ser distintos entre as duas fontes: um NUIT repetido faz o índice único recusar a gravação. Um teste como o `DemonstracaoTests` (NUIT distintos) apanha o caso.
 
 ## Opções do contexto
 

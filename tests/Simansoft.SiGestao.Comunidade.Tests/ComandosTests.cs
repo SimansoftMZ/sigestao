@@ -25,7 +25,8 @@ public class ComandosTests(ContentoresSgbd contentores)
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
         await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
         var migracoes = await contexto.Database.GetAppliedMigrationsAsync(ct);
-        Assert.Equal(contexto.Database.GetMigrations(), migracoes);
+        using var desenho = new ComunidadeDesignTimeFactory().CreateDbContext([sgbd]);
+        Assert.Equal(desenho.Database.GetMigrations(), migracoes);
         Assert.Contains(migracoes, m => m.EndsWith("_FusoEmpresa", StringComparison.Ordinal));
         Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
     }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -38,8 +39,8 @@ public sealed class BaseTeste
         return resultado;
     }
 
-    /// <summary>Abre um contexto; sem <paramref name="empresa"/> fica sem empresa activa.</summary>
-    public ContextoTeste Abrir(Guid? empresa)
+    /// <summary>Abre um contexto, com os interceptores dados; sem <paramref name="empresa"/> fica sem empresa activa.</summary>
+    public ContextoTeste Abrir(Guid? empresa, params IInterceptor[] interceptores)
     {
         var activa = new EmpresaActual();
         if (empresa is { } id)
@@ -48,6 +49,7 @@ public sealed class BaseTeste
         }
 
         var opcoes = _contentor.Configurar(new DbContextOptionsBuilder<ContextoTeste>(), _cadeia);
+        opcoes.AddInterceptors(interceptores);
         return new ContextoTeste(opcoes.Options, activa);
     }
 

@@ -113,7 +113,11 @@ public class SemearTests(ContentoresSgbd contentores)
 
         Assert.Single(excepcoes, e => e is null);
         var falha = Assert.Single(excepcoes, e => e is not null);
-        Assert.True(falha is DbUpdateException or DbException, falha!.ToString());
+        // No SQL Server, a estratégia de execução por omissão do EF embrulha o deadlock numa InvalidOperationException.
+        Assert.True(
+            falha is DbUpdateException or DbException
+                || falha is InvalidOperationException { InnerException: DbUpdateException or DbException },
+            falha!.ToString());
         await using var leitura = Abrir(contentor, cadeia);
         var total = await leitura.Set<Empresa>().CountAsync(ct);
         Assert.Equal(excepcoes[0] is null ? 23 : 1, total);

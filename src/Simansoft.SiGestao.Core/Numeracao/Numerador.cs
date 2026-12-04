@@ -29,7 +29,7 @@ public sealed class Numerador
     /// <param name="data">Data do documento.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>O número atribuído; só fica definitivo quando o chamador confirmar a transacção.</returns>
-    /// <exception cref="InvalidOperationException">Não há transacção, há alterações pendentes ou não há empresa activa.</exception>
+    /// <exception cref="InvalidOperationException">Não há transacção, há alterações pendentes, não há empresa activa ou a série esgotou os números do ano.</exception>
     /// <exception cref="ArgumentException">A série não existe ou a data é inválida.</exception>
     [CLSCompliant(false)]
     public async Task<NumeroDocumento> NumerarAsync(SiGestaoDbContext contexto, Guid serieId, DateOnly data, CancellationToken ct)
@@ -91,6 +91,11 @@ public sealed class Numerador
         {
             contexto.Entry(contador).State = EntityState.Detached;
             throw new ArgumentException("A data do documento não pode ser anterior à do último documento da série.", nameof(data));
+        }
+        else if (contador.UltimoNumero == int.MaxValue)
+        {
+            contexto.Entry(contador).State = EntityState.Detached;
+            throw new InvalidOperationException("A série esgotou os números do ano do documento.");
         }
         else
         {

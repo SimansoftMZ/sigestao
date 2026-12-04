@@ -137,6 +137,39 @@ public class HistoricoLoteTests(ContentoresSgbd contentores)
         await AssertLinhasIntactasAsync(bd);
     }
 
+    public enum SoVersaoRecusada
+    {
+        FiltroIgnorado,
+        FonteProjectada,
+    }
+
+    public static IEnumerable<TheoryDataRow<string, SoVersaoRecusada>> TodosOsSoVersaoRecusada =>
+        Sgbds.Com(SoVersaoRecusada.FiltroIgnorado, SoVersaoRecusada.FonteProjectada);
+
+    [Theory]
+    [MemberData(nameof(TodosOsSoVersaoRecusada))]
+    public async Task ExecuteUpdate_SerieSoVersao_MantemRecusasDoIsolamento(string sgbd, SoVersaoRecusada caso)
+    {
+        var bd = await PrepararAsync(sgbd);
+        await using var contexto = bd.Abrir(bd.A);
+
+        var esperada = caso == SoVersaoRecusada.FiltroIgnorado
+            ? "Uma escrita em lote não pode ignorar o filtro da empresa."
+            : "Forma não reconhecida de actualização em lote; recusada.";
+        Func<Task<int>> tarefa = caso switch
+        {
+            SoVersaoRecusada.FiltroIgnorado => () => contexto.Set<Serie>().IgnoreQueryFilters().ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.Versao, x => x.Versao + 1), Ct),
+            _ => () => contexto.Set<Serie>().Select(s => s).ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.Versao, x => x.Versao + 1), Ct),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(tarefa);
+
+        Assert.Equal(esperada, ex.Message);
+        await AssertLinhasIntactasAsync(bd);
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task ExecuteUpdate_SerieSoVersao_ActualizaSoNaEmpresaActiva(string sgbd)

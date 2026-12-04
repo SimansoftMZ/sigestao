@@ -17,15 +17,17 @@ public class NumeradorTests(ContentoresSgbd contentores)
     internal const string DataAnterior = "A data do documento não pode ser anterior à do último documento da série.";
     internal const string DataFutura = "A data do documento não pode ser posterior ao dia actual da empresa.";
 
+    internal const string SerieEsgotada = "A série esgotou os números do ano do documento.";
+
     internal static readonly DateTimeOffset Agora = new(2026, 7, 15, 10, 0, 0, TimeSpan.Zero);
 
     private static readonly DateOnly Continuacao = new(2026, 6, 30);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    internal static async Task<Serie> GravarSerieAsync(BaseTeste bd, Guid empresa, string codigo = "A", bool continuacao = false)
+    internal static async Task<Serie> GravarSerieAsync(BaseTeste bd, Guid empresa, string codigo = "A", bool continuacao = false, int ultimoNumero = 1234)
     {
-        var serie = continuacao ? new Serie("FT", codigo, 1234, Continuacao) : new Serie("FT", codigo);
+        var serie = continuacao ? new Serie("FT", codigo, ultimoNumero, Continuacao) : new Serie("FT", codigo);
         await using var contexto = bd.Abrir(empresa);
         contexto.Add(serie);
         await contexto.SaveChangesAsync(Ct);
@@ -220,6 +222,27 @@ public class NumeradorTests(ContentoresSgbd contentores)
         var contador = Assert.Single(await LerContadoresAsync(bd));
         Assert.Equal((1234, Continuacao, 1), (contador.UltimoNumero, contador.UltimaData, contador.Versao));
         Assert.Equal(1, (await LerSerieAsync(bd, serie.Id)).Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_ContadorEsgotado_LancaInvalidOperationException(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A, continuacao: true, ultimoNumero: int.MaxValue);
+
+        await using (var contexto = bd.Abrir(bd.A))
+        await using (await contexto.Database.BeginTransactionAsync(Ct))
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => NumerarAsync(contexto, serie.Id, Continuacao));
+
+            Assert.Equal(SerieEsgotada, ex.Message);
+            Assert.Empty(contexto.ChangeTracker.Entries<ContadorSerie>());
+        }
+
+        var contador = Assert.Single(await LerContadoresAsync(bd));
+        Assert.Equal((int.MaxValue, Continuacao, 1), (contador.UltimoNumero, contador.UltimaData, contador.Versao));
     }
 
     [Theory]

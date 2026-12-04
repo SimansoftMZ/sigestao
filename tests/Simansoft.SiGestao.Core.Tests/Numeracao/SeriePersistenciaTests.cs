@@ -17,7 +17,7 @@ public class SeriePersistenciaTests(ContentoresSgbd contentores)
 
     private static readonly DateOnly Data = new(2026, 6, 30);
 
-    private static async Task<List<Serie>> LerSeriesAsync(BaseTeste bd, Guid? empresa)
+    internal static async Task<List<Serie>> LerSeriesAsync(BaseTeste bd, Guid? empresa)
     {
         await using var contexto = bd.Abrir(empresa);
         return await contexto.Set<Serie>().IgnoreQueryFilters().AsNoTracking()
@@ -25,14 +25,14 @@ public class SeriePersistenciaTests(ContentoresSgbd contentores)
             .ToListAsync(TestContext.Current.CancellationToken);
     }
 
-    private static async Task<List<ContadorSerie>> LerContadoresAsync(BaseTeste bd)
+    internal static async Task<List<ContadorSerie>> LerContadoresAsync(BaseTeste bd)
     {
         await using var contexto = bd.Abrir(null);
         return await contexto.Set<ContadorSerie>().IgnoreQueryFilters().AsNoTracking()
             .ToListAsync(TestContext.Current.CancellationToken);
     }
 
-    private static async Task<Serie> GravarSerieAsync(BaseTeste bd, Guid empresa, string tipo = "FT", string codigo = "A", int? numero = null, DateOnly? data = null)
+    internal static async Task<Serie> GravarSerieAsync(BaseTeste bd, Guid empresa, string tipo = "FT", string codigo = "A", int? numero = null, DateOnly? data = null)
     {
         var serie = new Serie(tipo, codigo, numero, data);
         await using var contexto = bd.Abrir(empresa);

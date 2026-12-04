@@ -1,11 +1,14 @@
 using System.Linq.Expressions;
+using System.Reflection;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Simansoft.SiGestao.Core.Numeracao;
+
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015).</summary>
+/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015), e as escritas em lote sobre séries e contadores de numeração (ExecuteDelete; ExecuteUpdate, salvo só a <c>Versao</c> da série; ADR 0018).</summary>
 internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 {
     internal static readonly IsolamentoInterceptor Instancia = new();
@@ -18,6 +21,11 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
         var visitante = new Visitante();
         visitante.Visit(queryExpression);
+
+        if (visitante.RecusaNumeracao is { } recusa)
+        {
+            throw new InvalidOperationException(recusa);
+        }
 
         if (visitante.AtribuiEmpresaId)
         {
@@ -81,6 +89,8 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
         public bool FormaDesconhecida { get; private set; }
 
+        public string? RecusaNumeracao { get; private set; }
+
         protected override Expression VisitMethodCall(MethodCallExpression no)
         {
             var metodo = no.Method;
@@ -90,10 +100,12 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 {
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteDelete):
                         EscritaEmLote = true;
+                        RecusaNumeracao ??= RecusaDaNumeracao(metodo, soVersao: false);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteUpdate):
                         EscritaEmLote = true;
-                        AtribuiEmpresaId |= TocaEmpresaId(no);
+                        AtribuiEmpresaId |= TocaEmpresaId(no, out var soVersao);
+                        RecusaNumeracao ??= RecusaDaNumeracao(metodo, soVersao);
                         FormaDesconhecida |= !FonteSemProjeccao(no.Arguments[0]);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
@@ -106,6 +118,22 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             }
 
             return base.VisitMethodCall(no);
+        }
+
+        // O TSource do ExecuteDelete/ExecuteUpdate é o tipo das linhas escritas; um tipo base da série ou do contador também conta.
+        private static string? RecusaDaNumeracao(MethodInfo metodo, bool soVersao)
+        {
+            var tipo = metodo.GetGenericArguments()[0];
+            if (tipo.IsAssignableFrom(typeof(Serie)))
+            {
+                return tipo == typeof(Serie) && soVersao
+                    ? null
+                    : "Uma série de numeração não se altera nem se apaga; em lote só se actualiza a Versao.";
+            }
+
+            return tipo.IsAssignableFrom(typeof(ContadorSerie))
+                ? "Um contador de série não se altera nem se apaga em lote."
+                : null;
         }
 
         // Uma projecção (Select, Join, ...) dá outro nome às colunas, e o seletor deixava de mostrar o EmpresaId.
@@ -144,15 +172,18 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             || nomes.Contains(ModeloExtensions.FiltroEmpresa);
 
         // No EF Core 11 os setters chegam como new[] { new Tuple(seletor, valor), ... }; só o seletor interessa.
-        private bool TocaEmpresaId(MethodCallExpression no)
+        private bool TocaEmpresaId(MethodCallExpression no, out bool soVersao)
         {
             var empresa = false;
+            soVersao = false;
             if (no.Arguments[1] is NewArrayExpression { Expressions: var pares }
                 && pares.All(p => p is NewExpression { Arguments.Count: > 0 }))
             {
+                soVersao = pares.Count > 0;
                 foreach (var par in pares.Cast<NewExpression>())
                 {
-                    empresa |= SeletorTocaEmpresaId(par.Arguments[0]);
+                    empresa |= SeletorTocaEmpresaId(par.Arguments[0], out var versao);
+                    soVersao &= versao;
                 }
             }
             else
@@ -164,8 +195,9 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         }
 
         // Só se aceita uma lambda (possivelmente num Quote) cujo corpo é uma cadeia de membros sobre o parâmetro.
-        private bool SeletorTocaEmpresaId(Expression seletor)
+        private bool SeletorTocaEmpresaId(Expression seletor, out bool soVersao)
         {
+            soVersao = false;
             if (seletor is UnaryExpression { NodeType: ExpressionType.Quote, Operand: var interior })
             {
                 seletor = interior;
@@ -177,6 +209,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 return false;
             }
 
+            soVersao = corpo is MemberExpression { Member.Name: nameof(Entidade.Versao) } direito && direito.Expression == parametro;
             var empresa = false;
             while (corpo is MemberExpression membro)
             {

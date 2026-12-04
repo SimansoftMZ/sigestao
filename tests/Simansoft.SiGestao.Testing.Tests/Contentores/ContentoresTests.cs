@@ -53,6 +53,23 @@ public class ContentoresTests(ContentoresSgbd contentores)
     }
 
     [Fact]
+    [Trait("Sgbd", ContentoresSgbd.PostgreSql)]
+    public async Task PostgreSql_MaxConnections_AceitaQuinhentasLigacoes()
+    {
+        var contentor = await contentores.ObterAsync(ContentoresSgbd.PostgreSql, TestContext.Current.CancellationToken);
+        var opcoes = contentor.Configurar(new DbContextOptionsBuilder<MinimoContext>(), contentor.NovaBase());
+        await using var contexto = new MinimoContext(opcoes.Options);
+        await contexto.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+        await contexto.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
+
+        await using var comando = contexto.Database.GetDbConnection().CreateCommand();
+        comando.CommandText = "SHOW max_connections";
+        var valor = (string?)await comando.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("500", valor);
+    }
+
+    [Fact]
     public async Task Construtor_ImagensIndicadas_UsaAsImagens()
     {
         await using var novos = new ContentoresSgbd(null, "postgres:18", "registo/sqlserver@sha256:abc");

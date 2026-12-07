@@ -20,4 +20,16 @@ public sealed class Demonstracao : Cenario
             .. Enumerable.Range(0, 20).Select(_ => gerador.GerarEmpresa()),
         ];
     }
+
+    /// <inheritdoc/>
+    public override IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa)
+    {
+        ArgumentNullException.ThrowIfNull(empresa);
+        return empresa.NumeroFiscal switch
+        {
+            "400000001" => [new SerieFicticia("FT", "A", 1234, new DateOnly(2026, 6, 30)), new SerieFicticia("NC", "A")],
+            "400000002" or "400000003" => [new SerieFicticia("FT", "A"), new SerieFicticia("NC", "A")],
+            _ => [new SerieFicticia("FT", "A")],
+        };
+    }
 }

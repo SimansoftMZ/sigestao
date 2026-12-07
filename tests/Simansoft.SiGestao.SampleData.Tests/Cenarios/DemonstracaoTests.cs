@@ -45,6 +45,58 @@ public class DemonstracaoTests
     }
 
     [Fact]
+    public void CriarSeries_EmpresasFixas_FtAENcA()
+    {
+        var cenario = new Demonstracao();
+
+        var fixas = cenario.CriarEmpresas().Take(3).ToList();
+
+        Assert.Equal(3, fixas.Count);
+        Assert.All(fixas, e => Assert.Equal(
+            new[] { ("FT", "A"), ("NC", "A") },
+            cenario.CriarSeries(e).Select(s => (s.TipoDocumento, s.Codigo))));
+    }
+
+    [Fact]
+    public void CriarSeries_EmpresasGeradas_SoFtASemContinuacao()
+    {
+        var cenario = new Demonstracao();
+
+        var geradas = cenario.CriarEmpresas().Skip(3).ToList();
+
+        Assert.Equal(20, geradas.Count);
+        Assert.All(geradas, e => Assert.Equal(new[] { new SerieFicticia("FT", "A") }, cenario.CriarSeries(e)));
+    }
+
+    [Fact]
+    public void CriarSeries_PrimeiraFixa_FtAContinuaDo1234()
+    {
+        var cenario = new Demonstracao();
+        var empresas = cenario.CriarEmpresas();
+
+        var series = empresas.Select(e => (Empresa: e, Series: cenario.CriarSeries(e))).ToList();
+
+        Assert.Equal(26, series.Sum(x => x.Series.Count));
+        var comContinuacao = series.SelectMany(x => x.Series.Select(s => (x.Empresa, Serie: s))).Where(x => x.Serie.UltimoNumero is not null).ToList();
+        var unica = Assert.Single(comContinuacao);
+        Assert.Equal("400000001", unica.Empresa.NumeroFiscal);
+        Assert.Equal(new SerieFicticia("FT", "A", 1234, new DateOnly(2026, 6, 30)), unica.Serie);
+    }
+
+    [Fact]
+    public void CriarSeries_DuasExecucoes_Iguais()
+    {
+        static List<(string, SerieFicticia)> Sequencia(Demonstracao cenario) =>
+            [.. cenario.CriarEmpresas().SelectMany(e => cenario.CriarSeries(e).Select(s => (e.NumeroFiscal, s)))];
+
+        var a = Sequencia(new Demonstracao());
+        var b = Sequencia(new Demonstracao());
+
+        Assert.Equal(26, a.Count);
+        Assert.Equal(a, b);
+    }
+
+    [Fact]
     public void CriarEmpresas_Sempre_NuitUnicos()
     {
         var empresas = new Demonstracao().CriarEmpresas();

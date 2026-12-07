@@ -165,8 +165,8 @@ Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só compo
 O `Simansoft.SiGestao.SampleData` gera dados fictícios para os testes e para as demonstrações. Refere só o `Core`.
 
 - **`GeradorDadosFicticios`:** gera empresas a partir de uma semente (`int`). A mesma semente dá as mesmas empresas, pela mesma ordem. Os nomes vêm de listas no código, o país é `MZ` e o NUIT tem 9 algarismos, único dentro do gerador. Não usa o Bogus.
-- **`Cenario`** (pasta `Cenarios/`): conjunto de dados com nome. `CriarEmpresas()` devolve instâncias novas em cada chamada. Há o cenário `Demonstracao`: três empresas fixas, fáceis de reconhecer numa demonstração, e vinte geradas com a semente 42. São 23 empresas.
-- **`Semeador`:** grava um cenário numa base sem empresas, numa só transacção serializável. Recusa uma base que já tenha empresas.
+- **`Cenario`** (pasta `Cenarios/`): conjunto de dados com nome. `CriarEmpresas()` devolve instâncias novas em cada chamada, e `CriarSeries(Empresa)` as séries de cada empresa (por omissão, nenhuma). Há o cenário `Demonstracao`: três empresas fixas, fáceis de reconhecer numa demonstração, e vinte geradas com a semente 42. São 23 empresas e 26 séries: `FT A` e `NC A` nas três fixas, e `FT A` nas vinte geradas. A `FT A` da primeira fixa (`400000001`) continua do 1234, com última data 2026-06-30; por isso a próxima factura de 2026 dessa série é a `FT A2026/1235`.
+- **`Semeador`:** grava um cenário numa base sem empresas. As empresas gravam-se com um contexto sem empresa activa, e as séries de cada empresa com um contexto próprio, com essa empresa activa. Tudo corre na mesma ligação e na mesma transacção serializável, por isso grava-se por inteiro ou não se grava. Recusa uma base que já tenha empresas.
 
 **Testes.** O `tests/Simansoft.SiGestao.SampleData.Tests` são unitários e correm sem Docker:
 
@@ -174,7 +174,7 @@ O `Simansoft.SiGestao.SampleData` gera dados fictícios para os testes e para as
 dotnet test tests/Simansoft.SiGestao.SampleData.Tests
 ```
 
-Cobrem a semente (o primeiro NUIT da semente 42 está fixado no teste), os NUIT válidos e únicos, e as empresas do `Demonstracao`. O `SemearTests.cs` do `Comunidade.Tests` corre o `semear` nos dois SGBD e precisa de Docker, como os testes de `migrar`.
+Cobrem a semente (o primeiro NUIT da semente 42 está fixado no teste), os NUIT válidos e únicos, e as empresas e as séries do `Demonstracao`. O `SemearTests.cs` do `Comunidade.Tests` corre o `semear` nos dois SGBD e precisa de Docker, como os testes de `migrar`.
 
 **Montar uma demonstração.** Com PostgreSQL 19 num contentor:
 

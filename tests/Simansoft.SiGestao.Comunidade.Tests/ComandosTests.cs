@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
@@ -50,6 +51,22 @@ public class ComandosTests(ContentoresSgbd contentores)
         {
             await ligacao.CloseAsync();
         }
+    }
+
+    [Fact]
+    public void RegistarServicos_Host_ResolveNumeradorETimeProvider()
+    {
+        var servicos = new ServiceCollection();
+
+        Comandos.RegistarServicos(servicos, Sgbd.PostgreSql, "Host=ficticio;Database=x");
+
+        using var fornecedor = servicos.BuildServiceProvider(validateScopes: true);
+        using var ambito1 = fornecedor.CreateScope();
+        using var ambito2 = fornecedor.CreateScope();
+        Assert.Same(TimeProvider.System, ambito1.ServiceProvider.GetRequiredService<TimeProvider>());
+        var numerador = ambito1.ServiceProvider.GetRequiredService<Numerador>();
+        Assert.Same(numerador, ambito1.ServiceProvider.GetRequiredService<Numerador>());
+        Assert.NotSame(numerador, ambito2.ServiceProvider.GetRequiredService<Numerador>());
     }
 
     [Fact]

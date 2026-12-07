@@ -207,6 +207,59 @@ public class SemearTests(ContentoresSgbd contentores)
         Assert.Equal(0, await leitura.Set<Serie>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
     }
 
+    // A repetição automática liga-se no provedor; o kit de testes não a configura.
+    private static ComunidadeDbContext AbrirComRepeticao(string sgbd, string cadeia, EmpresaActual actual)
+    {
+        var opcoes = new DbContextOptionsBuilder<ComunidadeDbContext>();
+        if (sgbd == Sgbd.PostgreSql)
+        {
+            opcoes.UseNpgsql(cadeia, o => o.EnableRetryOnFailure());
+        }
+        else
+        {
+            opcoes.UseSqlServer(cadeia, o => o.EnableRetryOnFailure());
+        }
+
+        return new ComunidadeDbContext(opcoes.Options, actual);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_RepeticaoAutomaticaForaDaEstrategia_LancaENaoGrava(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), ct));
+
+        // A recusa é a do EF, que manda usar a estratégia de execução; não é a do Semeador.
+        Assert.Contains("CreateExecutionStrategy", excepcao.Message);
+        await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(0, await leitura.Set<Empresa>().CountAsync(ct));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_RepeticaoAutomaticaDentroDaEstrategia_GravaEmpresasESeries(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        await using var contexto = AbrirComRepeticao(sgbd, cadeia, new EmpresaActual());
+        var estrategia = contexto.Database.CreateExecutionStrategy();
+
+        await estrategia.ExecuteAsync(
+            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), ct));
+
+        await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(23, await leitura.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(26, await leitura.Set<Serie>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
+    }
+
     [Theory]
     [InlineData("--cenario=Xpto")]
     [InlineData("--Outra=valor")]

@@ -112,6 +112,55 @@ public class NumeradorTests(ContentoresSgbd contentores)
         Assert.Equal(3, (await LerSerieAsync(bd, serie.Id)).Versao);
     }
 
+    // As convenções pedem um documento por transacção, mas o Numerador aceita a segunda numeração.
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_DuasNumeracoesNaMesmaTransaccao_DevolveNumerosSeguidos(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A);
+        await using (var contexto = bd.Abrir(bd.A))
+        {
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+            var primeiro = await NumerarAsync(contexto, serie.Id, new DateOnly(2026, 7, 1));
+            var segundo = await NumerarAsync(contexto, serie.Id, new DateOnly(2026, 7, 2));
+            await transaccao.CommitAsync(Ct);
+
+            Assert.Equal((1, 2), (primeiro.Numero, segundo.Numero));
+        }
+
+        var contador = Assert.Single(await LerContadoresAsync(bd));
+        Assert.Equal(
+            (2026, 2, new DateOnly(2026, 7, 2), 2),
+            (contador.Ano, contador.UltimoNumero, contador.UltimaData, contador.Versao));
+        Assert.Equal(3, (await LerSerieAsync(bd, serie.Id)).Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_DuasSeriesNaMesmaTransaccao_CadaSerieAvancaOSeuContador(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serieA = await GravarSerieAsync(bd, bd.A, continuacao: true);
+        var serieB = await GravarSerieAsync(bd, bd.A, codigo: "B");
+        var data = new DateOnly(2026, 7, 1);
+        await using (var contexto = bd.Abrir(bd.A))
+        {
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+            var deA = await NumerarAsync(contexto, serieA.Id, data);
+            var deB = await NumerarAsync(contexto, serieB.Id, data);
+            await transaccao.CommitAsync(Ct);
+
+            Assert.Equal(("FT A2026/1235", "FT B2026/1"), (deA.ToString(), deB.ToString()));
+        }
+
+        var contadores = (await LerContadoresAsync(bd)).ToDictionary(c => c.SerieId, c => c.UltimoNumero);
+        Assert.Equal(2, contadores.Count);
+        Assert.Equal((1235, 1), (contadores[serieA.Id], contadores[serieB.Id]));
+        Assert.Equal(2, (await LerSerieAsync(bd, serieA.Id)).Versao);
+        Assert.Equal(2, (await LerSerieAsync(bd, serieB.Id)).Versao);
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_Continuacao1234_Devolve1235(string sgbd)

@@ -1,3 +1,4 @@
+using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.SampleData.Cenarios;
 
 namespace Simansoft.SiGestao.SampleData.Tests.Cenarios;
@@ -66,6 +67,21 @@ public class DemonstracaoTests
 
         Assert.Equal(20, geradas.Count);
         Assert.All(geradas, e => Assert.Equal(new[] { new SerieFicticia("FT", "A") }, cenario.CriarSeries(e)));
+    }
+
+    [Fact]
+    public void CriarSeries_EmpresaDeOutroCenario_NenhumaSerie()
+    {
+        var gerador = new GeradorDadosFicticios(7);
+        var outras = new[]
+        {
+            new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Maputo"),
+            gerador.GerarEmpresa(),
+            new Empresa("Empresa PT, Lda", "PT", "400000001", "Europe/Lisbon"),
+        };
+        var cenario = new Demonstracao();
+
+        Assert.All(outras, e => Assert.Empty(cenario.CriarSeries(e)));
     }
 
     [Fact]

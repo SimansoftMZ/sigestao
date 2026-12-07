@@ -152,10 +152,14 @@ Depois acrescenta-se à lista de cenários do `Comandos` da distro: `Cenario[] c
 
 Para incluir as empresas do `Demonstracao`, junta-se `new Demonstracao().CriarEmpresas()` à lista. Os NUIT têm de ser distintos entre as duas fontes: um NUIT repetido faz o índice único recusar a gravação. Um teste como o `DemonstracaoTests` (NUIT distintos) apanha o caso.
 
-Quem junta o `Demonstracao` delega também o `CriarSeries`. O `Demonstracao` dá `FT A` a qualquer empresa que não seja uma das três fixas, por isso as empresas do cenário próprio recebem-na também:
+Quem junta o `Demonstracao` delega também o `CriarSeries`. O `Demonstracao` só dá séries às suas 23 empresas, que reconhece pelo país e pelo NUIT, e devolve uma lista vazia para qualquer outra; por isso o cenário próprio decide as séries das suas:
 
 ```csharp
-public override IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa) => new Demonstracao().CriarSeries(empresa);
+public override IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa) => empresa.NumeroFiscal switch
+{
+    "400000010" => [new SerieFicticia("FT", "A")],
+    _ => new Demonstracao().CriarSeries(empresa),
+};
 ```
 
 ## Opções do contexto

@@ -10,4 +10,8 @@ public abstract class Cenario
 
     /// <summary>Cria as empresas do cenário, sempre com instâncias novas.</summary>
     public abstract IReadOnlyList<Empresa> CriarEmpresas();
+
+    /// <summary>Cria as séries de uma empresa do cenário; por omissão, nenhuma.</summary>
+    /// <param name="empresa">Empresa criada por <see cref="CriarEmpresas"/>.</param>
+    public virtual IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa) => [];
 }

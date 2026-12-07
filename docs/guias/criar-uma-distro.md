@@ -129,7 +129,7 @@ Dois `semear` ao mesmo tempo na mesma base: a transacção serializável faz o S
 
 ## Cenários próprios
 
-Um cenário próprio deriva de `Cenario` (namespace `Simansoft.SiGestao.SampleData.Cenarios`). Tem um `Nome` único e cria instâncias novas em cada chamada:
+Um cenário próprio deriva de `Cenario` (namespace `Simansoft.SiGestao.SampleData.Cenarios`). Tem um `Nome` único e cria instâncias novas em cada chamada. As séries são opcionais: `CriarSeries(Empresa)` devolve as séries de uma empresa como `SerieFicticia`, e por omissão não devolve nenhuma.
 
 ```csharp
 public sealed class Lojas : Cenario
@@ -152,11 +152,21 @@ Depois acrescenta-se à lista de cenários do `Comandos` da distro: `Cenario[] c
 
 Para incluir as empresas do `Demonstracao`, junta-se `new Demonstracao().CriarEmpresas()` à lista. Os NUIT têm de ser distintos entre as duas fontes: um NUIT repetido faz o índice único recusar a gravação. Um teste como o `DemonstracaoTests` (NUIT distintos) apanha o caso.
 
+Quem junta o `Demonstracao` delega também o `CriarSeries`. O `Demonstracao` só dá séries às suas 23 empresas, que reconhece pelo país e pelo NUIT, e devolve uma lista vazia para qualquer outra; por isso o cenário próprio decide as séries das suas:
+
+```csharp
+public override IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa) => empresa.NumeroFiscal switch
+{
+    "400000010" => [new SerieFicticia("FT", "A")],
+    _ => new Demonstracao().CriarSeries(empresa),
+};
+```
+
 ## Opções do contexto
 
 As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `SiGestaoDbContext` está selado: a distro não o pode sobrepor. O `IsolamentoInterceptor` é sempre acrescentado por ele, quer as opções venham do host quer da fábrica.
 
-- **No host, por `AddDbContext`.** O `Comandos` regista o contexto com `Sgbd.Configurar` no lambda das opções. A distro acrescenta as suas opções no mesmo lambda:
+- **No host, por `AddDbContext`.** O `Comandos.RegistarServicos` regista a `EmpresaActual` (âmbito por pedido), o contexto com `Sgbd.Configurar` no lambda das opções, o `TimeProvider.System` (singleton) e o `Numerador` (âmbito por pedido). A distro acrescenta as suas opções no mesmo lambda, e uma distro própria regista o `TimeProvider.System` e o `Numerador` do mesmo modo:
 
   ```csharp
   builder.Services.AddDbContext<ComunidadeDbContext>(o =>
@@ -169,6 +179,15 @@ As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `
 - **Na fábrica de tempo de desenho, por `DbContextOptionsBuilder`.** A `ComunidadeDesignTimeFactory` cria um `DbContextOptionsBuilder<ComunidadeDbContext>`, chama `Sgbd.Configurar` com uma cadeia fictícia (sem segredo, porque o `dotnet ef` não liga à base) e passa `opcoes.Options` ao contexto. As opções acrescentadas aqui só se aplicam ao `dotnet ef`.
 
 Não se chama `UseNpgsql` ou `UseSqlServer` à parte: o `Sgbd.Configurar` já escolhe o provedor e o projecto de migrações, e dois provedores no mesmo contexto dão erro.
+
+## Repetição automática
+
+Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`, porque a estratégia com repetição não aceita transacções abertas pelo utilizador fora dela. A transacção em que se numera, e a chamada ao `Semeador.SemearAsync`, ficam dentro do corpo, que se repete por inteiro; por isso os contextos criam-se dentro do corpo. Um `semear` com repetição automática:
+
+```csharp
+var estrategia = contexto.Database.CreateExecutionStrategy();
+await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), cenario));
+```
 
 ## Testes
 

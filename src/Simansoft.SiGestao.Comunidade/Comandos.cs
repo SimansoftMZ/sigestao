@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.SampleData;
 using Simansoft.SiGestao.SampleData.Cenarios;
 
@@ -12,6 +13,19 @@ namespace Simansoft.SiGestao.Comunidade;
 /// <summary>Comandos do executável da Comunidade.</summary>
 public static class Comandos
 {
+    /// <summary>Regista o contexto, a empresa activa, o relógio e o numerador.</summary>
+    /// <param name="servicos">Colecção de serviços do host.</param>
+    /// <param name="sgbd">Valor de <c>Sgbd</c>.</param>
+    /// <param name="cadeiaLigacao">Cadeia de ligação à base.</param>
+    public static void RegistarServicos(IServiceCollection servicos, string sgbd, string cadeiaLigacao)
+    {
+        ArgumentNullException.ThrowIfNull(servicos);
+        servicos.AddScoped<EmpresaActual>();
+        servicos.AddDbContext<ComunidadeDbContext>(o => Sgbd.Configurar(o, sgbd, cadeiaLigacao));
+        servicos.AddSingleton(TimeProvider.System);
+        servicos.AddScoped<Numerador>();
+    }
+
     /// <summary>Executa o comando indicado em <paramref name="args"/>.</summary>
     /// <param name="args">Argumentos: <c>migrar</c>, <c>semear --cenario Nome</c>, ou nenhum para arrancar o host web.</param>
     /// <param name="saida">Saída normal.</param>
@@ -59,8 +73,7 @@ public static class Comandos
             }
         }
 
-        builder.Services.AddScoped<EmpresaActual>();
-        builder.Services.AddDbContext<ComunidadeDbContext>(o => Sgbd.Configurar(o, sgbd, cadeia));
+        RegistarServicos(builder.Services, sgbd, cadeia);
         await using var app = builder.Build();
 
         if (!migrar && !semear)
@@ -81,7 +94,8 @@ public static class Comandos
 
             try
             {
-                await Semeador.SemearAsync(contexto, escolhido!);
+                var opcoes = ambito.ServiceProvider.GetRequiredService<DbContextOptions<ComunidadeDbContext>>();
+                await Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), escolhido!);
             }
             // Só a recusa do Semeador; os erros transitórios que o EF embrulha propagam-se com a pilha.
             catch (InvalidOperationException ex) when (ex.InnerException is null)

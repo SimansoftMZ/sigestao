@@ -84,6 +84,16 @@ public sealed class Numerador
             .ConfigureAwait(false);
         if (contador is null)
         {
+            // Os anos anteriores ao primeiro contador podem ter números do software anterior.
+            var primeiroAno = await contexto.Set<ContadorSerie>()
+                .Where(c => c.SerieId == serieId)
+                .MinAsync(c => (int?)c.Ano, ct)
+                .ConfigureAwait(false);
+            if (data.Year < primeiroAno)
+            {
+                throw new ArgumentException("A data do documento não pode ser de um ano anterior ao do primeiro contador da série.", nameof(data));
+            }
+
             contador = new ContadorSerie(serieId, data.Year, 1, data);
             contexto.Add(contador);
         }

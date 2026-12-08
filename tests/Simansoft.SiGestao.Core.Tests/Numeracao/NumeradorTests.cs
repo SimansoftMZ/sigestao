@@ -16,6 +16,7 @@ public class NumeradorTests(ContentoresSgbd contentores)
     internal const string SerieInexistente = "A série não existe na empresa activa.";
     internal const string DataAnterior = "A data do documento não pode ser anterior à do último documento da série.";
     internal const string DataFutura = "A data do documento não pode ser posterior ao dia actual da empresa.";
+    internal const string AnoAnterior = "A data do documento não pode ser de um ano anterior ao do primeiro contador da série.";
 
     internal const string SerieEsgotada = "A série esgotou os números do ano do documento.";
 
@@ -271,6 +272,34 @@ public class NumeradorTests(ContentoresSgbd contentores)
         var contador = Assert.Single(await LerContadoresAsync(bd));
         Assert.Equal((1234, Continuacao, 1), (contador.UltimoNumero, contador.UltimaData, contador.Versao));
         Assert.Equal(1, (await LerSerieAsync(bd, serie.Id)).Versao);
+    }
+
+    // A continuação só cobre o ano da última data: os anos anteriores podem ter números do software anterior.
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_AnoAnteriorAoPrimeiroContador_LancaArgumentException(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A, continuacao: true);
+        var agora = new DateTimeOffset(2028, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        await NumerarEConfirmarAsync(bd, bd.A, serie.Id, new DateOnly(2028, 1, 10), agora);
+
+        // Um ano sem contador, posterior ao primeiro, continua a começar em 1.
+        var intermedio = await NumerarEConfirmarAsync(bd, bd.A, serie.Id, new DateOnly(2027, 12, 31), agora);
+
+        await using (var contexto = bd.Abrir(bd.A))
+        await using (await contexto.Database.BeginTransactionAsync(Ct))
+        {
+            var ex = await Assert.ThrowsAsync<ArgumentException>(
+                () => NumerarAsync(contexto, serie.Id, new DateOnly(2025, 12, 31), agora));
+
+            AssertArgumento(ex, "data", AnoAnterior);
+            Assert.Empty(contexto.ChangeTracker.Entries<ContadorSerie>());
+        }
+
+        Assert.Equal("FT A2027/1", intermedio.ToString());
+        var contadores = await LerContadoresAsync(bd);
+        Assert.Equal(new[] { (2026, 1234), (2027, 1), (2028, 1) }, contadores.Select(c => (c.Ano, c.UltimoNumero)).ToArray());
     }
 
     [Theory]

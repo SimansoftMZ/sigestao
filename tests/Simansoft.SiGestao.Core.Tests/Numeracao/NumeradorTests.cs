@@ -302,6 +302,22 @@ public class NumeradorTests(ContentoresSgbd contentores)
         Assert.Equal(new[] { (2026, 1234), (2027, 1), (2028, 1) }, contadores.Select(c => (c.Ano, c.UltimoNumero)).ToArray());
     }
 
+    // Uma série sem continuação pode usar o código de uma série que o software anterior numerou até ao ano passado.
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_SerieSemContinuacaoEAnoAnteriorAoPrimeiroDocumento_LancaArgumentException(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A);
+        var agora = new DateTimeOffset(2028, 1, 15, 10, 0, 0, TimeSpan.Zero);
+        await NumerarEConfirmarAsync(bd, bd.A, serie.Id, new DateOnly(2028, 1, 2), agora);
+
+        var ex = await NumerarRecusadoAsync<ArgumentException>(bd, bd.A, serie.Id, new DateOnly(2027, 12, 31), agora);
+
+        AssertArgumento(ex, "data", AnoAnterior);
+        Assert.Equal(2028, Assert.Single(await LerContadoresAsync(bd)).Ano);
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_ContadorEsgotado_LancaInvalidOperationException(string sgbd)

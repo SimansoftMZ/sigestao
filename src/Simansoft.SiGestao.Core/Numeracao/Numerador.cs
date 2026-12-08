@@ -84,7 +84,7 @@ public sealed class Numerador
             .ConfigureAwait(false);
         if (contador is null)
         {
-            // Os anos anteriores ao primeiro contador podem ter números do software anterior.
+            // Os anos anteriores ao primeiro contador podem ter números do software anterior, com ou sem continuação.
             var primeiroAno = await contexto.Set<ContadorSerie>()
                 .Where(c => c.SerieId == serieId)
                 .MinAsync(c => (int?)c.Ano, ct)

@@ -366,6 +366,23 @@ public class NumeradorTests(ContentoresSgbd contentores)
         Assert.Empty(await LerContadoresAsync(bd));
     }
 
+    // Uma data futura nunca pode numerar: recusa-se antes do bloqueio, para as outras transacções não esperarem.
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_DataPosteriorAoDiaLocal_NaoBloqueiaASerie(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A);
+        await using var contexto = bd.Abrir(bd.A);
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => NumerarAsync(contexto, serie.Id, new DateOnly(2026, 7, 16)));
+
+        AssertArgumento(ex, "data", DataFutura);
+        // O bloqueio é o UPDATE da Versao: sem ele, a transacção continua a ver a Versao 1.
+        Assert.Equal(1, (await contexto.Set<Serie>().AsNoTracking().SingleAsync(s => s.Id == serie.Id, Ct)).Versao);
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_PrimeiroDeJaneiroEmLisboa_LancaArgumentException(string sgbd)

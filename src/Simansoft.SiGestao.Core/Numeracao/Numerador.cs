@@ -50,7 +50,16 @@ public sealed class Numerador
         var empresaId = contexto.EmpresaActualId
             ?? throw new InvalidOperationException("Não há empresa activa para numerar.");
 
-        // Passo 1: bloqueia a série.
+        // Passo 1: a data não pode ser posterior ao dia local da empresa. Recusa-se antes do bloqueio, para as outras transacções não esperarem.
+        var empresa = await contexto.Set<Empresa>().AsNoTracking()
+            .SingleAsync(e => e.Id == empresaId, ct)
+            .ConfigureAwait(false);
+        if (data > empresa.Hoje(_relogio))
+        {
+            throw new ArgumentException("A data do documento não pode ser posterior ao dia actual da empresa.", nameof(data));
+        }
+
+        // Passo 2: bloqueia a série.
         var linhas = await contexto.Set<Serie>()
             .Where(s => s.Id == serieId)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Versao, x => x.Versao + 1), ct)
@@ -63,15 +72,6 @@ public sealed class Numerador
         var serie = await contexto.Set<Serie>().AsNoTracking()
             .SingleAsync(s => s.Id == serieId, ct)
             .ConfigureAwait(false);
-
-        // Passo 2: a data não pode ser posterior ao dia local da empresa.
-        var empresa = await contexto.Set<Empresa>().AsNoTracking()
-            .SingleAsync(e => e.Id == empresaId, ct)
-            .ConfigureAwait(false);
-        if (data > empresa.Hoje(_relogio))
-        {
-            throw new ArgumentException("A data do documento não pode ser posterior ao dia actual da empresa.", nameof(data));
-        }
 
         // Passo 3: avança ou cria o contador do ano.
         foreach (var entrada in contexto.ChangeTracker.Entries<ContadorSerie>().Where(e => e.Entity.SerieId == serieId).ToList())

@@ -151,8 +151,9 @@ O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador
 
 - **Colecção sem paralelismo.** A classe pertence à colecção `NumeradorConcorrenciaTests`, com `DisableParallelization = true`. O teste das 50 tarefas usa 50 ligações numa base, por isso corre sozinho; no xUnit v3, a colecção corre depois das restantes.
 - **Limpeza do pool no PostgreSQL.** Antes das 50 tarefas, o teste chama `NpgsqlConnection.ClearAllPools()`. O Npgsql guarda as ligações livres de cada base até 300 s, e o PostgreSQL aceita 100 ligações; sem a limpeza, os testes anteriores podiam encher o limite.
-- **Prazo.** Os dois testes têm `Timeout = 300_000` (300 s), que cobre o arranque do contentor; a parte concorrente demora segundos.
-- **Série B no prazo.** `NumerarAsync_SerieAComTransaccaoAberta_SerieBNumeraNoPrazo` deixa a transacção da série A aberta e exige que a série B numere em 5 s (`WaitAsync`). Se o prazo passar, o teste liberta o bloqueio e falha com a mensagem «A série B não numerou em 5 s com a transacção da série A aberta.»
+- **Prazo.** Os testes têm `Timeout = 300_000` (300 s), que cobre o arranque do contentor; a parte concorrente demora segundos.
+- **Série B no prazo.** `NumerarAsync_SerieAComTransaccaoAberta_SerieBNumeraNoPrazo` deixa a transacção da série A aberta e exige que a série B numere em 5 s (`WaitAsync`). Se o prazo passar, o teste liberta o bloqueio e falha com a mensagem «A série B não numerou em 5 s com a transacção da série A aberta.» Antes de falhar, espera pela tarefa da série B no máximo 30 s.
+- **Bloqueio da série.** `NumerarAsync_MesmaSerieComTransaccaoAberta_SegundaEsperaPeloCommit` deixa aberta a transacção da primeira numeração e exige que a segunda, na mesma série, não termine em 2 s. Depois do commit da primeira, a segunda recebe o número seguinte. Prova o bloqueio sem depender de as tarefas se sobreporem, incluindo no Azure SQL Database, com RCSI e *optimized locking*.
 - **Interceptores.** `BaseTeste.Abrir(empresa, params IInterceptor[] interceptores)` aceita interceptores do EF. O `NumeradorTests` usa-os para simular uma gravação que falha (`FalhaNaGravacao`).
 - **LocalDB.** Se o teste der timeout de ligação no LocalDB, aplica-se o arranque explícito da instância descrito em [Instância externa de SQL Server](#instância-externa-de-sql-server).
 

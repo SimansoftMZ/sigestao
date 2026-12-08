@@ -74,9 +74,9 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         }
         catch (TimeoutException)
         {
-            // Liberta o bloqueio e espera por B, para descartar os contextos sem comandos em curso.
+            // Liberta o bloqueio e espera por B, com prazo, para descartar os contextos sem comandos em curso.
             await transaccao1.RollbackAsync(ct);
-            await Task.WhenAny(tarefaB);
+            await Task.WhenAny(tarefaB, Task.Delay(TimeSpan.FromSeconds(30), ct));
             Assert.Fail("A série B não numerou em 5 s com a transacção da série A aberta.");
             return;
         }
@@ -86,5 +86,36 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         await transaccao1.CommitAsync(ct);
         var contadorA = Assert.Single(await NumeradorTests.LerContadoresAsync(bd), c => c.SerieId == serieA.Id);
         Assert.Equal(1235, contadorA.UltimoNumero);
+    }
+
+    // Prova o bloqueio da série sem depender de as tarefas se sobreporem.
+    [Theory(Timeout = 300_000)]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_MesmaSerieComTransaccaoAberta_SegundaEsperaPeloCommit(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await NumeradorTests.GravarSerieAsync(bd, bd.A, continuacao: true);
+        await using var contexto1 = bd.Abrir(bd.A);
+        await using var contexto2 = bd.Abrir(bd.A);
+        await using var transaccao1 = await contexto1.Database.BeginTransactionAsync(ct);
+        await using var transaccao2 = await contexto2.Database.BeginTransactionAsync(ct);
+        var primeiro = await NumeradorTests.NumerarAsync(contexto1, serie.Id, Data);
+
+        var tarefa2 = NumeradorTests.NumerarAsync(contexto2, serie.Id, Data);
+        if (await Task.WhenAny(tarefa2, Task.Delay(TimeSpan.FromSeconds(2), ct)) == tarefa2)
+        {
+            // Deixa passar a excepção da segunda numeração, se a houver.
+            await tarefa2;
+            Assert.Fail("A segunda numeração terminou com a transacção da primeira aberta.");
+        }
+
+        await transaccao1.CommitAsync(ct);
+        var segundo = await tarefa2.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        await transaccao2.CommitAsync(ct);
+
+        Assert.Equal((1235, 1236), (primeiro.Numero, segundo.Numero));
+        var contador = Assert.Single(await NumeradorTests.LerContadoresAsync(bd));
+        Assert.Equal((1236, 3), (contador.UltimoNumero, contador.Versao));
     }
 }

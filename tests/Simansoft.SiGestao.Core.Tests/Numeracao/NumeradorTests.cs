@@ -48,8 +48,8 @@ public class NumeradorTests(ContentoresSgbd contentores)
     }
 
     internal static Task<NumeroDocumento> NumerarAsync(
-        ContextoTeste contexto, Guid serieId, DateOnly data, DateTimeOffset? agora = null) =>
-        new Numerador(new RelogioFixo(agora ?? Agora)).NumerarAsync(contexto, serieId, data, Ct);
+        ContextoTeste contexto, Guid serieId, DateOnly data, DateTimeOffset? agora = null, CancellationToken? ct = null) =>
+        new Numerador(new RelogioFixo(agora ?? Agora)).NumerarAsync(contexto, serieId, data, ct ?? Ct);
 
     // Numera numa transacção própria, com commit.
     private static async Task<NumeroDocumento> NumerarEConfirmarAsync(

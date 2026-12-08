@@ -17,6 +17,13 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
 
     private static readonly DateOnly Data = new(2026, 7, 1);
 
+    // Cancela a numeração presa e espera por ela, com prazo, para descartar os contextos sem comandos em curso.
+    private static async Task CancelarAsync(CancellationTokenSource cancelamento, Task numeracao)
+    {
+        await cancelamento.CancelAsync();
+        await Task.WhenAny(numeracao, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
     // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
     [Theory(Timeout = 300_000)]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
@@ -66,7 +73,8 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         await using var transaccao2 = await contexto2.Database.BeginTransactionAsync(ct);
         await NumeradorTests.NumerarAsync(contexto1, serieA.Id, Data);
 
-        var tarefaB = NumeradorTests.NumerarAsync(contexto2, serieB.Id, Data);
+        using var cancelamento = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tarefaB = NumeradorTests.NumerarAsync(contexto2, serieB.Id, Data, ct: cancelamento.Token);
         NumeroDocumento numeroB;
         try
         {
@@ -74,9 +82,7 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         }
         catch (TimeoutException)
         {
-            // Liberta o bloqueio e espera por B, com prazo, para descartar os contextos sem comandos em curso.
-            await transaccao1.RollbackAsync(ct);
-            await Task.WhenAny(tarefaB, Task.Delay(TimeSpan.FromSeconds(30), ct));
+            await CancelarAsync(cancelamento, tarefaB);
             Assert.Fail("A série B não numerou em 5 s com a transacção da série A aberta.");
             return;
         }
@@ -102,7 +108,8 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         await using var transaccao2 = await contexto2.Database.BeginTransactionAsync(ct);
         var primeiro = await NumeradorTests.NumerarAsync(contexto1, serie.Id, Data);
 
-        var tarefa2 = NumeradorTests.NumerarAsync(contexto2, serie.Id, Data);
+        using var cancelamento = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tarefa2 = NumeradorTests.NumerarAsync(contexto2, serie.Id, Data, ct: cancelamento.Token);
         if (await Task.WhenAny(tarefa2, Task.Delay(TimeSpan.FromSeconds(2), ct)) == tarefa2)
         {
             // Deixa passar a excepção da segunda numeração, se a houver.
@@ -111,7 +118,18 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         }
 
         await transaccao1.CommitAsync(ct);
-        var segundo = await tarefa2.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        NumeroDocumento segundo;
+        try
+        {
+            segundo = await tarefa2.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        }
+        catch (TimeoutException)
+        {
+            await CancelarAsync(cancelamento, tarefa2);
+            Assert.Fail("A segunda numeração não terminou em 10 s depois do commit da primeira.");
+            return;
+        }
+
         await transaccao2.CommitAsync(ct);
 
         Assert.Equal((1235, 1236), (primeiro.Numero, segundo.Numero));

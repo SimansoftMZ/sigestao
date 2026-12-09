@@ -176,6 +176,67 @@ public class NumeradorTests(ContentoresSgbd contentores)
         Assert.Equal(2, contador.Versao);
     }
 
+    // Um módulo pode seguir a série, com os contadores carregados, no contexto em que numera.
+    // Os contadores largados ficam na colecção Contadores da série seguida, mas o contexto já não os segue nem os grava.
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_SerieSeguidaComContadoresCarregados_GravaSoOContadorNumerado(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A, continuacao: true);
+
+        await using (var contexto = bd.Abrir(bd.A))
+        {
+            var seguida = await contexto.Set<Serie>().AsTracking().Include(s => s.Contadores)
+                .SingleAsync(s => s.Id == serie.Id, Ct);
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+
+            var primeiro = await NumerarAsync(contexto, serie.Id, Continuacao);
+            var segundo = await NumerarAsync(contexto, serie.Id, Continuacao);
+            // O SaveChanges do módulo, depois de numerar.
+            await contexto.SaveChangesAsync(Ct);
+            await transaccao.CommitAsync(Ct);
+
+            Assert.Equal((1235, 1236), (primeiro.Numero, segundo.Numero));
+            var seguido = Assert.Single(contexto.ChangeTracker.Entries<ContadorSerie>());
+            Assert.Equal((1236, EntityState.Unchanged), (seguido.Entity.UltimoNumero, seguido.State));
+            Assert.Contains(seguido.Entity, seguida.Contadores);
+        }
+
+        var contador = Assert.Single(await LerContadoresAsync(bd));
+        Assert.Equal((1236, 3), (contador.UltimoNumero, contador.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task NumerarAsync_SerieSeguidaDepoisDeRecusa_NumeraNaTransaccaoSeguinte(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var serie = await GravarSerieAsync(bd, bd.A, continuacao: true);
+
+        await using (var contexto = bd.Abrir(bd.A))
+        {
+            await contexto.Set<Serie>().AsTracking().Include(s => s.Contadores).SingleAsync(s => s.Id == serie.Id, Ct);
+            await using (var recusada = await contexto.Database.BeginTransactionAsync(Ct))
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() => NumerarAsync(contexto, serie.Id, new DateOnly(2026, 6, 29)));
+                await recusada.RollbackAsync(Ct);
+            }
+
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+            var numero = await NumerarAsync(contexto, serie.Id, Continuacao);
+            await contexto.SaveChangesAsync(Ct);
+            await transaccao.CommitAsync(Ct);
+
+            Assert.Equal(1235, numero.Numero);
+            var seguido = Assert.Single(contexto.ChangeTracker.Entries<ContadorSerie>());
+            Assert.Equal((1235, EntityState.Unchanged), (seguido.Entity.UltimoNumero, seguido.State));
+        }
+
+        var contador = Assert.Single(await LerContadoresAsync(bd));
+        Assert.Equal((1235, 2), (contador.UltimoNumero, contador.Versao));
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task NumerarAsync_RollbackENovaTransaccaoNoMesmoContexto_DevolveMesmoNumero(string sgbd)

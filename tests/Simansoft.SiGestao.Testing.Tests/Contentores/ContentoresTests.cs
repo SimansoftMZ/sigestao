@@ -41,9 +41,7 @@ public class ContentoresTests(ContentoresSgbd contentores)
 
         // Só o PostgreSQL e o SQL Server 2025 em contentor têm versão estável; o Azure SQL Database (pré-visualização) só liga.
         var prefixo = sgbd == ContentoresSgbd.PostgreSql
-            ? contentores.ImagemPostgreSql.StartsWith("postgres:", StringComparison.Ordinal)
-                ? contentores.ImagemPostgreSql["postgres:".Length..].Split('.')[0]
-                : null
+            ? VersaoPostgreSql(contentores.ImagemPostgreSql)
             : contentores.ImagemSqlServer.StartsWith("mcr.microsoft.com/mssql/server:2025", StringComparison.Ordinal) ? "17." : null;
         if (prefixo is null)
         {
@@ -53,6 +51,27 @@ public class ContentoresTests(ContentoresSgbd contentores)
         await contexto.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
         Assert.StartsWith(prefixo, contexto.Database.GetDbConnection().ServerVersion);
     }
+
+    // Só contam os dígitos iniciais da etiqueta: «postgres:18-alpine» dá «18»; sem dígitos («latest»), não se compara a versão.
+    private static string? VersaoPostgreSql(string imagem)
+    {
+        if (!imagem.StartsWith("postgres:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var digitos = string.Concat(imagem["postgres:".Length..].TakeWhile(char.IsAsciiDigit));
+        return digitos.Length > 0 ? digitos : null;
+    }
+
+    [Theory]
+    [InlineData("postgres:19", "19")]
+    [InlineData("postgres:18.1", "18")]
+    [InlineData("postgres:18-alpine", "18")]
+    [InlineData("postgres:latest", null)]
+    [InlineData("registo/postgres:18", null)]
+    public void VersaoPostgreSql_Imagem_DevolveDigitosIniciaisDaEtiqueta(string imagem, string? esperada) =>
+        Assert.Equal(esperada, VersaoPostgreSql(imagem));
 
     // Cada NovaBase() tem a sua cadeia de ligação; com pool, as ligações livres de cada base ficavam abertas no servidor.
     [Fact]
@@ -118,6 +137,8 @@ public class ContentoresTests(ContentoresSgbd contentores)
         await using var novos = new ContentoresSgbd(null, "", "  ");
 
         Assert.Equal("postgres:19", novos.ImagemPostgreSql);
+
+        // Prova que o valor em branco conta como não indicado; qual é a imagem, prova-o ImagemSqlServerPorOmissao_Arquitectura_DevolveImagemEsperada.
         Assert.Equal(ContentoresSgbd.ImagemSqlServerPorOmissao(RuntimeInformation.OSArchitecture), novos.ImagemSqlServer);
     }
 

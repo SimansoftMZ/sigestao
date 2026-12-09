@@ -38,6 +38,7 @@ internal sealed class ContentorSqlServer : ContentorSgbd
         if (_azureSqlDatabase)
         {
             // O motor do Azure SQL Database falha com CREATE DATABASE em simultâneo: cria-se uma base de cada vez.
+            // O tempo vai para o CREATE DATABASE (cerca de 1,7 s por base), não para as threads à espera do trinco (medido na issue #35).
             lock (_trinco)
             {
                 var baseNova = cadeia.InitialCatalog;

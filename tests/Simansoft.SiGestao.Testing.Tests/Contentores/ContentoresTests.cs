@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
+using Npgsql;
+
 using Simansoft.SiGestao.Testing.Contentores;
 
 namespace Simansoft.SiGestao.Testing.Tests.Contentores;
@@ -52,9 +54,41 @@ public class ContentoresTests(ContentoresSgbd contentores)
         Assert.StartsWith(prefixo, contexto.Database.GetDbConnection().ServerVersion);
     }
 
+    // Cada NovaBase() tem a sua cadeia de ligação; com pool, as ligações livres de cada base ficavam abertas no servidor.
     [Fact]
     [Trait("Sgbd", ContentoresSgbd.PostgreSql)]
-    public async Task PostgreSql_MaxConnections_AceitaQuinhentasLigacoes()
+    public async Task NovaBase_PostgreSqlDepoisDeUsada_NaoDeixaLigacoesAbertas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(ContentoresSgbd.PostgreSql, ct);
+        var cadeia = new NpgsqlConnectionStringBuilder(contentor.NovaBase());
+        var opcoes = contentor.Configurar(new DbContextOptionsBuilder<MinimoContext>(), cadeia.ConnectionString);
+        await using (var contexto = new MinimoContext(opcoes.Options))
+        {
+            await contexto.Database.EnsureCreatedAsync(ct);
+        }
+
+        var nome = cadeia.Database;
+        cadeia.Database = "postgres";
+        await using var ligacao = new NpgsqlConnection(cadeia.ConnectionString);
+        await ligacao.OpenAsync(ct);
+        await using var comando = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = $1", ligacao);
+        comando.Parameters.Add(new NpgsqlParameter { Value = nome });
+
+        // O servidor termina o processo da ligação pouco depois de o cliente a fechar: espera até 5 s.
+        var abertas = -1L;
+        for (var tentativa = 0; tentativa < 50 && abertas != 0; tentativa++)
+        {
+            await Task.Delay(100, ct);
+            abertas = (long)(await comando.ExecuteScalarAsync(ct))!;
+        }
+
+        Assert.Equal(0, abertas);
+    }
+
+    [Fact]
+    [Trait("Sgbd", ContentoresSgbd.PostgreSql)]
+    public async Task PostgreSql_MaxConnections_DefinidoEmQuinhentas()
     {
         var contentor = await contentores.ObterAsync(ContentoresSgbd.PostgreSql, TestContext.Current.CancellationToken);
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<MinimoContext>(), contentor.NovaBase());

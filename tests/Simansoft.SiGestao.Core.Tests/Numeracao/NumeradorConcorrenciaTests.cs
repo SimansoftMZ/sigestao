@@ -1,5 +1,3 @@
-using Npgsql;
-
 using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.Core.Tests.Dados;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -32,11 +30,6 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
         var ct = TestContext.Current.CancellationToken;
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         var serie = await NumeradorTests.GravarSerieAsync(bd, bd.A);
-        if (sgbd == ContentoresSgbd.PostgreSql)
-        {
-            // Liberta as ligações que os testes anteriores deixaram no pool, para caberem as 50.
-            NpgsqlConnection.ClearAllPools();
-        }
 
         var largada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tarefas = Enumerable.Range(0, Tarefas).Select(_ => Task.Run(async () =>

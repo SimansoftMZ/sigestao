@@ -30,7 +30,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Distro | — | Produto instalável que compõe a base com módulos próprios (por exemplo, a Comunidade e o siGestão Pro) |
 | Comunidade | `Comunidade` | Distro de referência da base, usada no CI e em demonstrações |
 | Semente | `Semente` | Valor que torna reproduzíveis os dados fictícios gerados |
-| Cenário | `Cenario` | Conjunto de dados fictícios com nome e reproduzível, usado nos testes automáticos e nas demonstrações; nesta fase há o `Demonstracao` |
+| Cenário | `Cenario` | Conjunto de dados fictícios com nome e reproduzível, usado nos testes automáticos e nas demonstrações; dá as empresas e, opcionalmente, as séries de cada uma (`SerieFicticia`); nesta fase há o `Demonstracao` |
 | Semeador | `Semeador` | Serviço que grava um cenário numa base sem empresas, numa só transacção serializável; recusa uma base que já tenha empresas |
 | Utilizador | `Utilizador` | Pessoa que entra no siGestão; é global e chega às empresas por acessos. Substitui a «Conta» do V1 |
 | Perfil | `Perfil` | Conjunto de permissões definido numa empresa; o perfil Administrador tem todas. Substitui o «Grupo de contas» do V1 |

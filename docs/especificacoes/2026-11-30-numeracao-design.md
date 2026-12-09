@@ -114,10 +114,10 @@ Todas com excepção e mensagem em português:
 
 ### Passos
 
-1. **Bloqueio.** `Set<Serie>().Where(s => s.Id == serieId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Versao, x => x.Versao + 1))`. O filtro «Empresa» limita-o à empresa activa. O `UPDATE` deixa a linha bloqueada até ao commit ou ao rollback, nos dois SGBD. Se não actualizar nenhuma linha, a série não existe nesta empresa: recusa, sem dizer se existe noutra.
-2. **Data.** Lê o `Fuso` da `Empresa` activa (sem tracking) e calcula o dia local. Uma data posterior é recusada. Com as datas a não recuar (N5), uma data futura por engano impediria numerar até esse dia.
+1. **Data.** Lê o `Fuso` da `Empresa` activa (sem tracking) e calcula o dia local. Uma data posterior é recusada. Com as datas a não recuar (N5), uma data futura por engano impediria numerar até esse dia. A recusa vem antes do bloqueio, para as outras transacções da série não esperarem por um pedido que nunca podia numerar.
+2. **Bloqueio.** `Set<Serie>().Where(s => s.Id == serieId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Versao, x => x.Versao + 1))`. O filtro «Empresa» limita-o à empresa activa. O `UPDATE` deixa a linha bloqueada até ao commit ou ao rollback, nos dois SGBD. Se não actualizar nenhuma linha, a série não existe nesta empresa: recusa, sem dizer se existe noutra.
 3. **Contador.** Primeiro larga (`Detached`) os `ContadorSerie` desta série que o contexto já segue. Uma query com tracking devolveria essas instâncias com os valores em memória, e o EF não os repõe num rollback: a numeração repetida no mesmo contexto, por exemplo depois de um impasse, partiria de valores antigos e daria `DbUpdateConcurrencyException`. Depois lê, com tracking, o `ContadorSerie` de `(serieId, data.Year)`, já com os valores confirmados na base:
-   - se não existir, cria-o com `UltimoNumero = 1` e `UltimaData = data`. O bloqueio do passo 1 impede que outra transacção o crie ao mesmo tempo, por isso não há corrida no índice único;
+   - se não existir, cria-o com `UltimoNumero = 1` e `UltimaData = data`. O bloqueio do passo 2 impede que outra transacção o crie ao mesmo tempo, por isso não há corrida no índice único;
    - se existir e `data` for anterior à `UltimaData`, recusa;
    - nos outros casos, soma 1 ao `UltimoNumero` e guarda `data` em `UltimaData`.
 4. **Gravação.** `SaveChangesAsync`, que só tem o contador pendente; o `SiGestaoDbContext` trata da `Versao` e da `EmpresaId`.
@@ -126,7 +126,7 @@ Todas com excepção e mensagem em português:
 ### Propriedades
 
 - **Sem buracos:** o contador e o documento gravam-se na mesma transacção; um rollback desfaz os dois.
-- **Sem repetições:** duas transacções na mesma série esperam uma pela outra no passo 1. A segunda só lê o contador depois de a primeira terminar.
+- **Sem repetições:** duas transacções na mesma série esperam uma pela outra no passo 2. A segunda só lê o contador depois de a primeira terminar.
 - **Séries independentes:** séries diferentes estão em linhas diferentes e não se bloqueiam entre si.
 - **Isolamento:** o numerador funciona no isolamento por omissão dos dois SGBD, READ COMMITTED, em que cada comando vê o que já foi confirmado. Com isolamento mais alto (REPEATABLE READ, SNAPSHOT), o SGBD recusa a segunda transacção com erro de serialização em vez de repetir o número.
 - **Impasses:** duas transacções que numerem duas séries por ordem inversa podem ficar em impasse. O SGBD detecta-o e cancela uma, que o chamador repete. A regra recomendada é numerar um documento por transacção.

@@ -163,7 +163,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 
 **Entrega:** o documento OpenAPI `v1` e a API ligada na Comunidade:
 - `AddOpenApi("v1")` no `Api`, com o esquema bearer, o parâmetro `X-Empresa` nas operações com `.ExigeEmpresa()` ou `.ExigePermissao(...)`, as respostas `ProblemDetails`, os comentários XML dos DTO e as etiquetas «Módulo — Recurso» (ADR 0022);
-- a Comunidade chama `AddSiGestao`, `UseSiGestao`, `MapSiGestao` e `MapOpenApi`, e guarda as chaves da Data Protection na pasta de `ProteccaoDados:Pasta`, ou no local por omissão se a chave não existir;
+- a Comunidade chama `AddSiGestao<ComunidadeDbContext>()`, que regista o seu contexto também como `SiGestaoDbContext` (dúvida 2), `UseSiGestao()`, `MapSiGestao()` e `MapOpenApi()`, e guarda as chaves da Data Protection na pasta de `ProteccaoDados:Pasta`, ou no local por omissão se a chave não existir;
 - o teste da documentação obrigatória (I14) e o das rotas debaixo de `/v1`.
 
 **Ficheiros:**
@@ -175,7 +175,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 - sem base de dados, por isso também em Windows e macOS: o `/openapi/v1.json` tem o esquema bearer; o `X-Empresa` está nas operações que exigem empresa, e só nessas; todas as operações têm resumo, descrição, etiqueta e as respostas de erro que podem dar; o teste falha com um endpoint de prova sem documentação; os esquemas dos DTO trazem as descrições dos comentários XML; todas as rotas da API estão debaixo de `/v1/seguranca`; o host resolve os serviços do `Api` com validação de âmbitos;
 - integração, nos SGBD: depois de `migrar`, um utilizador gravado entra pelo host da Comunidade; com `ProteccaoDados:Pasta`, um token emitido por um host é aceite por outro host com a mesma pasta.
 
-**Etapas condicionais:** revisão de dados, não. Documentação: `criar-uma-distro.md` (chamadas do `Api`, `ProteccaoDados:Pasta` e HTTPS) e `convencoes.md` (documentação obrigatória dos endpoints, rotas por módulo e etiquetas).
+**Etapas condicionais:** revisão de dados, não. Documentação: `criar-uma-distro.md` (as três chamadas do `Api`, com `AddSiGestao<TContexto>()` e o contexto da distro; `ProteccaoDados:Pasta` e HTTPS) e `convencoes.md` (documentação obrigatória dos endpoints, rotas por módulo e etiquetas).
 
 ### Fase 8 — `api-instalacao`
 
@@ -195,7 +195,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 
 ### Fase 9 — `api-perfis`
 
-**Entrega:** `GET` e `PUT /v1/seguranca/empresas/actual`; `GET /v1/seguranca/permissoes`; `GET`, `POST`, `PUT` e `DELETE /v1/seguranca/perfis`.
+**Entrega:** `GET` e `PUT /v1/seguranca/empresas/actual`; `GET /v1/seguranca/permissoes`; `GET` e `POST /v1/seguranca/perfis`; `PUT` e `DELETE /v1/seguranca/perfis/{id}`.
 
 **Ficheiros:** endpoints no `Api`; DTO e `SiGestaoJsonContext` no `Api.Contracts`; testes no `Api.Tests` e no `Api.Contracts.Tests`.
 
@@ -209,7 +209,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 
 ### Fase 10 — `api-acessos`
 
-**Entrega:** `GET`, `POST`, `PUT` e `DELETE /v1/seguranca/acessos` e `PUT /v1/seguranca/acessos/{id}/palavra-passe`, sobre o `GestorAcessos`. A redefinição lê todos os acessos do utilizador e do autor, ignorando o filtro «Empresa» com `AsNoTracking`.
+**Entrega:** `GET` e `POST /v1/seguranca/acessos`; `PUT` e `DELETE /v1/seguranca/acessos/{id}`; e `PUT /v1/seguranca/acessos/{id}/palavra-passe`, sobre o `GestorAcessos`. A redefinição lê todos os acessos do utilizador e do autor, ignorando o filtro «Empresa» com `AsNoTracking`.
 
 **Ficheiros:** endpoints no `Api`; DTO e `SiGestaoJsonContext` no `Api.Contracts`; testes no `Api.Tests` e no `Api.Contracts.Tests`.
 

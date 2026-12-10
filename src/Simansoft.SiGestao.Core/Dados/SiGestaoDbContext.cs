@@ -8,7 +8,8 @@ using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, as datas em UTC, a versão e o isolamento entre empresas.</summary>
+/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, as datas em UTC, a versão e o isolamento entre empresas.
+/// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.</summary>
 [CLSCompliant(false)]
 public abstract class SiGestaoDbContext : DbContext
 {
@@ -100,6 +101,11 @@ public abstract class SiGestaoDbContext : DbContext
                 throw new InvalidOperationException("Um contador de série não se apaga.");
             }
 
+            if (entrada.Entity is Empresa empresa)
+            {
+                ValidarEscritaEmpresa(entrada, empresa);
+            }
+
             if (entrada.Entity is EntidadeDeEmpresa)
             {
                 ValidarEmpresa(entrada);
@@ -114,6 +120,34 @@ public abstract class SiGestaoDbContext : DbContext
             {
                 versao.CurrentValue = (int)versao.OriginalValue! + 1;
             }
+        }
+    }
+
+    private void ValidarEscritaEmpresa(EntityEntry entrada, Empresa empresa)
+    {
+        if (entrada.State == EntityState.Added && EmpresaActualId is not null)
+        {
+            throw new InvalidOperationException("Uma empresa nova grava-se sem empresa activa.");
+        }
+
+        if (entrada.State == EntityState.Deleted)
+        {
+            throw new InvalidOperationException("Uma empresa não se apaga.");
+        }
+
+        if (entrada.State != EntityState.Modified)
+        {
+            return;
+        }
+
+        if (EmpresaActualId != empresa.Id)
+        {
+            throw new InvalidOperationException("Uma empresa só se altera com ela própria activa.");
+        }
+
+        if (entrada.Properties.Any(p => p.IsModified && p.Metadata.Name is not (nameof(Empresa.Nome) or nameof(Empresa.Fuso) or nameof(Entidade.Versao))))
+        {
+            throw new InvalidOperationException("De uma empresa só se alteram o nome e o fuso.");
         }
     }
 

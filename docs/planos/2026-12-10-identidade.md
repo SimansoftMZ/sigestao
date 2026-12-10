@@ -75,7 +75,7 @@ Conferido no código: hoje só gravam empresas o `BaseTeste.CriarAsync`, o `Mode
 
 **Ficheiros:**
 - criar `src/Simansoft.SiGestao.Core/Identidade/Utilizador.cs`, `Perfil.cs`, `PerfilPermissao.cs` e `Acesso.cs`;
-- alterar `Dados/SiGestaoDbContext.cs`: `Utilizador` como `Entidade` sem filtro, com `IX_Utilizador_EmailNormalizado`; `Perfil`, `PerfilPermissao` e `Acesso` com `EntidadeDeEmpresa<T>()`; `ReferenciaDeEmpresa` de `PerfilPermissao.PerfilId` (`Cascade`) e de `Acesso.PerfilId` (`Restrict`); chave estrangeira simples `FK_Acesso_Utilizador`, sem cascata (ADR 0025, «fora da regra»); os índices únicos com os nomes da especificação (dúvida 4); se a dúvida 5 for aprovada, a recusa de um perfil Administrador alterado ou eliminado, no `Preparar`;
+- alterar `Dados/SiGestaoDbContext.cs`: `Utilizador` como `Entidade` sem filtro, com `IX_Utilizador_EmailNormalizado`; `Perfil`, `PerfilPermissao` e `Acesso` com `EntidadeDeEmpresa<T>()`; `ReferenciaDeEmpresa` de `PerfilPermissao.PerfilId` (`Cascade`) e de `Acesso.PerfilId` (`Restrict`); chave estrangeira simples `FK_Acesso_Utilizador`, sem cascata (ADR 0025, «fora da regra»); os índices únicos com os nomes da especificação (dúvida 4); a recusa de um perfil Administrador alterado ou eliminado, no `Preparar` (dúvida 5);
 - criar a migração `Identidade` nos dois projectos de migrações;
 - testes: criar `Core.Tests/Identidade/UtilizadorTests.cs`, `PerfilTests.cs` e `IdentidadePersistenciaTests.cs`; alterar `Comunidade.Tests/ComandosTests.cs`.
 
@@ -118,7 +118,7 @@ O `IsolamentoInterceptor` não precisa de mudar: aceita o `ExecuteUpdate` que s�
 - `UtilizadorStore` sobre o `SiGestaoDbContext`, com os interfaces de utilizador, palavra-passe, email, bloqueio e carimbo de segurança;
 - `AddIdentityCore<Utilizador>()` com o `SignInManager`, palavra-passe de 12 caracteres sem regras de composição, bloqueio de 15 minutos às 5 falhas, `IUserConfirmation<Utilizador>` pelo `Activo` e erros em português;
 - tokens bearer com acesso de 1 hora e renovação de 14 dias;
-- `AddSiGestao` e `MapSiGestao`, com o grupo `/v1`, o JSON por source generator e os erros em `ProblemDetails`;
+- `AddSiGestao<TContexto>` e `MapSiGestao` (dúvida 2), com o grupo `/v1`, o JSON por source generator e os erros em `ProblemDetails`;
 - `POST /v1/seguranca/autenticacao/entrar` e `POST /v1/seguranca/autenticacao/renovar`, os únicos endpoints anónimos.
 
 **Ficheiros:**
@@ -139,7 +139,7 @@ O `IsolamentoInterceptor` não precisa de mudar: aceita o `ExecuteUpdate` que s�
 - middleware, com no máximo duas queries sem tracking: lê o utilizador do token (401 se não existir, estiver inactivo ou tiver outro carimbo), aplica a palavra-passe temporária e, havendo `X-Empresa`, lê o acesso, define a `EmpresaActual` uma vez e preenche o `AcessoActual`;
 - autorização por metadados: autenticação por omissão, `.ExigeEmpresa()`, `.ExigePermissao("Codigo")` e `.ExigeAdministradorInstalacao()`;
 - `GET /v1/seguranca/eu` e `POST /v1/seguranca/eu/palavra-passe`;
-- a forma de pôr o middleware no pipeline (dúvida 2).
+- `UseSiGestao()`, que põe por ordem a autenticação, o middleware e a autorização (dúvida 2).
 
 **Ficheiros:**
 - criar no `Api` o middleware, o `AcessoActual`, os metadados e os dois endpoints; alterar o registo e o mapa da fase 5;
@@ -163,7 +163,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 
 **Entrega:** o documento OpenAPI `v1` e a API ligada na Comunidade:
 - `AddOpenApi("v1")` no `Api`, com o esquema bearer, o parâmetro `X-Empresa` nas operações com `.ExigeEmpresa()` ou `.ExigePermissao(...)`, as respostas `ProblemDetails`, os comentários XML dos DTO e as etiquetas «Módulo — Recurso» (ADR 0022);
-- a Comunidade chama `AddSiGestao`, `MapSiGestao` e `MapOpenApi`, e guarda as chaves da Data Protection na pasta de `ProteccaoDados:Pasta`, ou no local por omissão se a chave não existir;
+- a Comunidade chama `AddSiGestao`, `UseSiGestao`, `MapSiGestao` e `MapOpenApi`, e guarda as chaves da Data Protection na pasta de `ProteccaoDados:Pasta`, ou no local por omissão se a chave não existir;
 - o teste da documentação obrigatória (I14) e o das rotas debaixo de `/v1`.
 
 **Ficheiros:**
@@ -303,9 +303,9 @@ Pelas contas da secção 10: 28 utilizadores (1 administrador da instalação, 6
 | Critério 7 | 5, 11 e 12 |
 | Critério 9 | ADR e glossário já na `main`; guias pelo documentador das fases |
 
-## Dúvidas e contradições, por decidir
+## Dúvidas e contradições, decididas
 
-Cada uma tem a recomendação que o plano segue se o responsável a aprovar.
+O responsável aprovou as dez recomendações em 2026-12-10; valem como contrato para os planos das fases.
 
 1. **«Os dois SGBD» são hoje quatro motores.** A especificação e o ADR 0019 são de 2026-11-30: falam em «dois SGBD», no critério 5 em «PostgreSQL 19 e SQL Server 2025», e citam os 30 caracteres do ADR 0004. O ADR 0028 substituiu o 0004 e pôs no Nível 1 o PostgreSQL 18 e o Azure SQL Database; o check obrigatório exige também a linha `azure` e o LocalDB. **Recomendação:** como na numeração, os testes correm em todas as linhas e todas contam. O bloqueio por `ExecuteUpdate` da `Versao` é o do `Numerador`, que já passa nas quatro.
 2. **Duas chamadas ou três, e o contexto da distro.** A especificação e o ADR 0020 dizem que a distro chama `AddSiGestao()` e `MapSiGestao()`, e o ADR 0020 conta «duas chamadas». Mas a secção 7 pede um middleware entre a autenticação e a autorização, e isso põe-se no pipeline, não no mapa de endpoints. Além disso, o `Api` precisa do contexto da distro como `SiGestaoDbContext`, e o host só regista o `ComunidadeDbContext` (`Comandos.RegistarServicos`). **Recomendação:** uma terceira chamada, `UseSiGestao()`, que põe por ordem a autenticação, o middleware e a autorização; e `AddSiGestao<TContexto>()`, que regista o contexto da distro também como `SiGestaoDbContext`. O guia de distros passa a dizer três chamadas. Não contraria a decisão do ADR 0020, só a contagem nas consequências; se o responsável entender que contraria, é preciso um ADR novo antes da fase 6. Alternativa: fazer tudo em filtros do grupo `/v1` dentro do `MapSiGestao()`, o que mantém as duas chamadas mas deixa sem tratamento um endpoint mapeado fora do grupo.
@@ -320,7 +320,7 @@ Cada uma tem a recomendação que o plano segue se o responsável a aprovar.
 
 ## Interpretações
 
-A aprovar com o plano.
+Aprovadas com o plano, em 2026-12-10.
 
 1. **Pasta e namespace:** `Core/Identidade/`, como as convenções já prevêem. As entidades configuram-se no `SiGestaoDbContext.OnModelCreating`, como as da numeração, porque são do `Core` e existem em todas as distros.
 2. **`AddPermissoes` no `Core`:** a especificação não diz onde fica. O `IServiceCollection` chega ao `Core` pelo `Microsoft.EntityFrameworkCore.Relational`, sem pacote novo, e o `Core` continua sem depender do Identity nem do ASP.NET Core.

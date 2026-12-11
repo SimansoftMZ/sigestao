@@ -100,6 +100,29 @@ public class CatalogoPermissoesTests
     }
 
     [Fact]
+    public void AddPermissoes_PermissaoRegistadaPorFabrica_NaoLancaEJuntaNoCatalogo()
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddSingleton(_ => new Permissao("Stocks.Mover", "Mover stock"));
+
+        servicos.AddPermissoes(Emitir);
+        using var fornecedor = servicos.BuildServiceProvider();
+
+        var catalogo = fornecedor.GetRequiredService<CatalogoPermissoes>();
+        Assert.Equal(
+            ["Empresa.Alterar", "Perfis.Gerir", "Acessos.Gerir", "Utilizadores.RedefinirPalavraPasse", "Stocks.Mover", "Vendas.Emitir"],
+            catalogo.Todas.Select(p => p.Codigo));
+    }
+
+    [Fact]
+    public void Todas_NaoExpoeOArrayInterno()
+    {
+        var catalogo = new CatalogoPermissoes([Emitir, Anular]);
+
+        Assert.IsNotType<Permissao[]>(catalogo.Todas);
+    }
+
+    [Fact]
     public void AddPermissoes_CodigoJaRegistado_LancaArgumentExceptionNoRegisto()
     {
         var servicos = new ServiceCollection().AddPermissoes(Emitir);

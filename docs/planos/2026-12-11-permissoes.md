@@ -77,3 +77,11 @@ O responsável aprovou o plano com as quatro recomendações em 2026-12-11, e co
 2. **Recusa no registo, além da construção.** O catálogo é um singleton criado na primeira resolução, que pode vir depois do arranque. **Recomendação:** o `AddPermissoes` valida logo, reutilizando o construtor; o erro sai na chamada do módulo que repetiu, sem depender de o host resolver o catálogo.
 3. **A base sempre no catálogo.** A especificação diz que «a base declara» as quatro, mas não quem as regista. **Recomendação:** a fábrica do catálogo junta-as sempre, antes das dos módulos; nenhuma distro funciona sem elas e o host não as pode esquecer. O construtor do `CatalogoPermissoes` não as junta, para os testes e para quem o construa à mão.
 4. **PascalCase.** **Recomendação:** verificar só a maiúscula inicial de cada segmento; `EMPRESA.ALTERAR` e `Saft.ExportarXML` são aceites, porque uma regra mais estrita não tem definição sem ambiguidade com siglas.
+
+## Acertos da revisão
+
+O `revisor-pr` deu três achados N1, corrigidos num regresso ao código, sem mudar nenhuma das decisões acima:
+
+1. **Descritores de `Permissao` sem instância.** A validação no registo só olha para os descritores com `ImplementationInstance`; uma `Permissao` registada por fábrica ou por tipo por outro código não faz falhar uma chamada válida de `AddPermissoes`, e o seu código só é conferido quando o catálogo se resolve. Teste: `AddPermissoes_PermissaoRegistadaPorFabrica_NaoLancaEJuntaNoCatalogo`.
+2. **`Todas` não expõe o array interno.** Devolve uma colecção só de leitura, para um cast não deixar alterar o singleton. Teste: `Todas_NaoExpoeOArrayInterno`.
+3. **Fábrica do catálogo `static`,** para não capturar nada.

@@ -21,7 +21,7 @@ public static class PermissoesBase
     internal static IReadOnlyList<Permissao> Todas { get; } =
         [EmpresaAlterar, PerfisGerir, AcessosGerir, UtilizadoresRedefinirPalavraPasse];
 
-    /// <summary>Regista as permissões de um módulo e o <see cref="CatalogoPermissoes"/>, que junta sempre a base antes das dos módulos.</summary>
+    /// <summary>Regista as permissões de um módulo e o <see cref="CatalogoPermissoes"/>, que junta sempre a base antes das dos módulos e substitui um catálogo já registado.</summary>
     /// <param name="servicos">Colecção de serviços.</param>
     /// <param name="permissoes">Permissões do módulo.</param>
     /// <returns>A mesma colecção de serviços.</returns>
@@ -42,7 +42,8 @@ public static class PermissoesBase
             servicos.AddSingleton(permissao);
         }
 
-        servicos.TryAddSingleton(static sp => new CatalogoPermissoes([.. Todas, .. sp.GetServices<Permissao>()]));
+        servicos.RemoveAll<CatalogoPermissoes>();
+        servicos.AddSingleton(static sp => new CatalogoPermissoes([.. Todas, .. sp.GetServices<Permissao>()]));
         return servicos;
     }
 }

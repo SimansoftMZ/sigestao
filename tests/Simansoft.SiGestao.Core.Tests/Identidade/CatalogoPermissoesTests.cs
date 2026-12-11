@@ -115,6 +115,21 @@ public class CatalogoPermissoesTests
     }
 
     [Fact]
+    public void AddPermissoes_CatalogoJaRegistado_SubstituiPeloDaBaseEDosModulos()
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddSingleton(new CatalogoPermissoes([]));
+
+        servicos.AddPermissoes(Emitir);
+        using var fornecedor = servicos.BuildServiceProvider();
+
+        var catalogo = Assert.Single(fornecedor.GetServices<CatalogoPermissoes>());
+        Assert.Equal(
+            ["Empresa.Alterar", "Perfis.Gerir", "Acessos.Gerir", "Utilizadores.RedefinirPalavraPasse", "Vendas.Emitir"],
+            catalogo.Todas.Select(p => p.Codigo));
+    }
+
+    [Fact]
     public void Todas_NaoExpoeOArrayInterno()
     {
         var catalogo = new CatalogoPermissoes([Emitir, Anular]);

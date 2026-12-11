@@ -122,6 +122,9 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Inexistente>> CasosInexistente =>
         Sgbds.Com(Inexistente.Perfil, Inexistente.PerfilDeOutraEmpresa, Inexistente.Utilizador);
 
+    public static IEnumerable<TheoryDataRow<string, Inexistente>> CasosPerfilInexistente =>
+        Sgbds.Com(Inexistente.Perfil, Inexistente.PerfilDeOutraEmpresa);
+
     public static IEnumerable<TheoryDataRow<string, MudarNaoCabe>> CasosMudarNaoCabe =>
         Sgbds.Com(
             MudarNaoCabe.ItMudaAdministradorParaConsulta,
@@ -538,6 +541,22 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         var ex = await RecusarAsync<ArgumentException>(bd, bd.A, c => EscreverAsync(c, escrita, cen.Admin.Id, deB.Id, cen.PerfilConsulta));
 
         AssertArgumento(ex, "acessoId", AcessoInexistente);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosPerfilInexistente))]
+    public async Task MudarAcessoAsync_PerfilNovoInexistente_LancaArgumentException(string sgbd, Inexistente caso)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var deB = await GravarPerfilAsync(bd, bd.B, "Consulta");
+        var alvo = await NovoAcessoAsync(bd, bd.A, cen.PerfilConsulta, "Alvo");
+        var perfilId = caso == Inexistente.Perfil ? Guid.CreateVersion7() : deB.Id;
+
+        var ex = await RecusarAsync<ArgumentException>(bd, bd.A, c => GestorAcessos.MudarAcessoAsync(c, cen.Admin.Id, alvo.Id, 1, perfilId, Ct));
+
+        AssertArgumento(ex, "perfilId", PerfilInexistente);
+        Assert.Equal(cen.PerfilConsulta, Assert.Single(await LerAsync<Acesso>(bd), a => a.Id == alvo.Id).PerfilId);
     }
 
     [Theory]

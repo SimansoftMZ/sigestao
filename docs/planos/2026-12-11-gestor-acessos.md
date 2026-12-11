@@ -114,7 +114,8 @@ Depois das revisões do `guardiao-dados` e do `revisor-pr`, em 2026-12-11. Nenhu
 - **Alvo promovido entre as leituras.** O `AlterarUtilizadorAsync` decide se bloqueia pela primeira leitura do alvo. Se outra transacção o tornar administrador activo antes da releitura e o pedido trouxer a `versao` que a releitura encontra, a operação tirava-lhe o estado ou a marca sem bloquear nem contar, e podia ser o último. Passa a recusar com a `DbUpdateConcurrencyException` do utilizador quando a releitura pede um bloqueio que não se fez. Teste: `AlterarUtilizadorAsync_AlvoPromovidoEntreAsLeituras_LancaDbUpdateConcurrencyException`, com um interceptor de comandos que intercala as escritas.
 - **Bloqueio com zero linhas:** teste novo `DarMudarOuRetirarAcesso_EmpresaSemAdministrador_LancaInvalidOperationException` (três casos).
 - **Impasse:** o teste das desactivações largadas juntas só aceita o erro 1205 do SQL Server ou o SQLSTATE `40P01` do PostgreSQL, e não qualquer `DbException`.
-- A contagem final é de 30 métodos e 66 casos por SGBD no `GestorAcessosTests`, e de 6 métodos e 8 casos por SGBD no `GestorAcessosConcorrenciaTests`.
+- **Perfil novo inexistente no `MudarAcessoAsync`:** teste novo `MudarAcessoAsync_PerfilNovoInexistente_LancaArgumentException` (inexistente e de outra empresa), pedido pela segunda revisão.
+- A contagem final é de 31 métodos e 68 casos por SGBD no `GestorAcessosTests`, e de 6 métodos e 8 casos por SGBD no `GestorAcessosConcorrenciaTests`.
 
 **Limites conhecidos, que ficam como estão:**
 

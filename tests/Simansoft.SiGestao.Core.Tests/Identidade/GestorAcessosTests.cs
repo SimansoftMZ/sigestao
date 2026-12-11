@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Core.Identidade;
@@ -73,6 +75,14 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         Ambos,
     }
 
+    public enum SemPerda
+    {
+        SoNomeDeAdministradorActivo,
+        AdministradorInactivoPerdeMarca,
+        AdministradorInactivoReactivado,
+        NormalRecebeMarca,
+    }
+
     public enum Bloqueio
     {
         ComBloqueio,
@@ -134,6 +144,9 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Tentativa>> CasosDesactivarOuRetirarMarca =>
         Sgbds.Com(Tentativa.Desactivar, Tentativa.RetirarMarca);
 
+    public static IEnumerable<TheoryDataRow<string, SemPerda>> CasosSemPerda =>
+        Sgbds.Com(SemPerda.SoNomeDeAdministradorActivo, SemPerda.AdministradorInactivoPerdeMarca, SemPerda.AdministradorInactivoReactivado, SemPerda.NormalRecebeMarca);
+
     public static IEnumerable<TheoryDataRow<string, Bloqueio>> CasosBloqueio =>
         Sgbds.Com(Bloqueio.ComBloqueio, Bloqueio.SemBloqueio);
 
@@ -143,9 +156,9 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacaoDeAcessos =>
         Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar);
 
-    internal static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string nome = "Ana", bool administradorInstalacao = false)
+    internal static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string nome = "Ana", bool administradorInstalacao = false, bool activo = true)
     {
-        var utilizador = new Utilizador(nome, $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
+        var utilizador = new Utilizador(nome, $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao) { Activo = activo };
         await using var contexto = bd.Abrir(null);
         contexto.Add(utilizador);
         await contexto.SaveChangesAsync(Ct);
@@ -224,8 +237,21 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         return [.. acessos.Concat(utilizadores).Concat(perfis).Concat(permissoes).Order(StringComparer.Ordinal)];
     }
 
-    // Opera numa transacção que se desfaz no fim, confere a excepção e que nada mudou, e devolve a excepção.
-    internal static async Task<TEx> RecusarAsync<TEx>(BaseTeste bd, Guid? empresa, Func<ContextoTeste, Task> operacao, bool comTransaccao = true)
+    // Entidade (por identidade de objecto) e estado de cada entrada seguida, depois de DetectChanges.
+    private static string[] RetratoDoChangeTracker(ContextoTeste contexto)
+    {
+        contexto.ChangeTracker.DetectChanges();
+        return [.. contexto.ChangeTracker.Entries()
+            .Select(e => $"{e.Entity.GetType().Name} {RuntimeHelpers.GetHashCode(e.Entity)} {e.State}")
+            .Order(StringComparer.Ordinal)];
+    }
+
+    // Opera numa transacção que se desfaz no fim e devolve a excepção. Confere:
+    // - o retrato do ChangeTracker igual ao de antes da operação (depois de «preparar»): o gestor não deixa seguido nada que lá não estivesse;
+    // - o estado da base igual ao de antes: com transacção, esta asserção só prova que nada ficou confirmado (a transacção é desfeita antes de ler);
+    //   sem transacção, prova que a operação não gravou nada.
+    internal static async Task<TEx> RecusarAsync<TEx>(
+        BaseTeste bd, Guid? empresa, Func<ContextoTeste, Task> operacao, bool comTransaccao = true, Action<ContextoTeste>? preparar = null)
         where TEx : Exception
     {
         var antes = await LerEstadoAsync(bd);
@@ -233,7 +259,10 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         await using (var contexto = bd.Abrir(empresa))
         {
             await using var transaccao = comTransaccao ? await contexto.Database.BeginTransactionAsync(Ct) : null;
+            preparar?.Invoke(contexto);
+            var retratoAntes = RetratoDoChangeTracker(contexto);
             ex = await Assert.ThrowsAsync<TEx>(() => operacao(contexto));
+            Assert.Equal(retratoAntes, RetratoDoChangeTracker(contexto));
         }
 
         Assert.Equal(antes, await LerEstadoAsync(bd));
@@ -653,11 +682,8 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
         var (cen, alvo, livre) = await PrepararOperacaoAsync(bd);
 
-        var ex = await RecusarAsync<InvalidOperationException>(bd, bd.A, c =>
-        {
-            c.Add(new Perfil("Pendente", [], Catalogo));
-            return ChamarAsync(c, operacao, cen, alvo, livre);
-        });
+        var ex = await RecusarAsync<InvalidOperationException>(
+            bd, bd.A, c => ChamarAsync(c, operacao, cen, alvo, livre), preparar: c => c.Add(new Perfil("Pendente", [], Catalogo)));
 
         Assert.Equal(Pendentes, ex.Message);
     }
@@ -672,6 +698,113 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         var ex = await RecusarAsync<InvalidOperationException>(bd, null, c => ChamarAsync(c, operacao, cen, alvo, livre));
 
         Assert.Equal(SemEmpresa, ex.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AlterarUtilizadorAsync_NomeInvalido_LancaArgumentException(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var utilizador = await GravarUtilizadorAsync(bd, "Ana");
+
+        var ex = await RecusarAsync<ArgumentException>(
+            bd, null, c => GestorAcessos.AlterarUtilizadorAsync(c, utilizador.Id, 1, "", true, false, Ct));
+
+        Assert.Equal("nome", ex.ParamName);
+        var lido = Assert.Single(await LerAsync<Utilizador>(bd));
+        Assert.Equal(("Ana", 1), (lido.Nome, lido.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task CriarPerfilAdministradorAsync_UtilizadorJaTemAcesso_LancaDbUpdateExceptionELargaOQueAcrescentou(string sgbd)
+    {
+        // Limite conhecido: o gestor não confere o acesso existente; quem o recusa é o índice único IX_Acesso_Empresa_Utilizador.
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var consulta = await GravarPerfilAsync(bd, bd.A, "Consulta");
+        var existente = await NovoAcessoAsync(bd, bd.A, consulta.Id, "Existente");
+
+        await RecusarAsync<DbUpdateException>(bd, bd.A, c => GestorAcessos.CriarPerfilAdministradorAsync(c, existente.UtilizadorId, Ct));
+
+        Assert.DoesNotContain(await LerAsync<Perfil>(bd), p => p.Administrador);
+        Assert.Equal(consulta.Id, Assert.Single(await LerAsync<Acesso>(bd)).PerfilId);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarAcessoAsync_MesmoPerfil_NaoGravaNemSobeAVersao(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var alvo = await NovoAcessoAsync(bd, bd.A, cen.PerfilConsulta, "Alvo");
+
+        var devolvido = await ExecutarAsync(bd, bd.A, c => GestorAcessos.MudarAcessoAsync(c, cen.Admin.Id, alvo.Id, 1, cen.PerfilConsulta, Ct));
+
+        Assert.Equal(alvo.Id, devolvido.Id);
+        var lido = Assert.Single(await LerAsync<Acesso>(bd), a => a.Id == alvo.Id);
+        Assert.Equal((cen.PerfilConsulta, 1), (lido.PerfilId, lido.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarAcessoAsync_AcessoJaSeguidoPeloChamador_GravaEDevolveOutraInstancia(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var alvo = await NovoAcessoAsync(bd, bd.A, cen.PerfilConsulta, "Alvo");
+
+        await using var contexto = bd.Abrir(bd.A);
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+        var doChamador = await contexto.Set<Acesso>().AsTracking().SingleAsync(a => a.Id == alvo.Id, Ct);
+
+        var devolvido = await GestorAcessos.MudarAcessoAsync(contexto, cen.Admin.Id, alvo.Id, 1, cen.PerfilIt, Ct);
+        await transaccao.CommitAsync(Ct);
+
+        Assert.NotSame(doChamador, devolvido);
+        Assert.Equal(EntityState.Detached, contexto.Entry(doChamador).State);
+        Assert.Equal(alvo.Id, devolvido.Id);
+        var lido = Assert.Single(await LerAsync<Acesso>(bd), a => a.Id == alvo.Id);
+        Assert.Equal((cen.PerfilIt, 2), (lido.PerfilId, lido.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosSemPerda))]
+    public async Task AlterarUtilizadorAsync_SemPerderEstadoNemMarca_NaoBloqueiaAdministradores(string sgbd, SemPerda caso)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var primeiro = await GravarUtilizadorAsync(bd, "Primeiro", administradorInstalacao: true);
+        await GravarUtilizadorAsync(bd, "Segundo", administradorInstalacao: true);
+        var alvo = caso switch
+        {
+            SemPerda.SoNomeDeAdministradorActivo => primeiro,
+            SemPerda.AdministradorInactivoPerdeMarca or SemPerda.AdministradorInactivoReactivado =>
+                await GravarUtilizadorAsync(bd, "Alvo", administradorInstalacao: true, activo: false),
+            _ => await GravarUtilizadorAsync(bd, "Alvo"),
+        };
+        var carimboAntes = Assert.Single(await LerAsync<Utilizador>(bd), u => u.Id == alvo.Id).CarimboSeguranca;
+        var (activo, marca) = caso switch
+        {
+            SemPerda.SoNomeDeAdministradorActivo => (true, true),
+            SemPerda.AdministradorInactivoPerdeMarca => (false, false),
+            _ => (true, true),
+        };
+
+        var devolvido = await ExecutarAsync(bd, null, c => GestorAcessos.AlterarUtilizadorAsync(c, alvo.Id, 1, "Novo nome", activo, marca, Ct));
+
+        var utilizadores = await LerAsync<Utilizador>(bd);
+        var lido = Assert.Single(utilizadores, u => u.Id == alvo.Id);
+        Assert.Equal(("Novo nome", activo, marca, 2), (lido.Nome, lido.Activo, lido.AdministradorInstalacao, lido.Versao));
+        Assert.Equal(alvo.Id, devolvido.Id);
+        if (caso == SemPerda.SoNomeDeAdministradorActivo)
+        {
+            Assert.Equal(carimboAntes, lido.CarimboSeguranca);
+        }
+        else
+        {
+            Assert.NotEqual(carimboAntes, lido.CarimboSeguranca);
+        }
+
+        Assert.All(utilizadores.Where(u => u.Id != alvo.Id), u => Assert.Equal(1, u.Versao));
     }
 
     /// <summary>Uma empresa com o perfil Administrador, o seu utilizador e os perfis «IT» e «Consulta».</summary>

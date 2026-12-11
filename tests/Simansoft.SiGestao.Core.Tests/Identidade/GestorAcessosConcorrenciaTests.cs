@@ -132,6 +132,40 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
     // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
     [Theory(Timeout = 300_000)]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task CriarPerfilAdministradorAsync_EmpresaAComTransaccaoAberta_EmpresaBNoPrazo(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cenA = await GestorAcessosTests.CriarCenarioAsync(bd, bd.A);
+        var segundoA = await GestorAcessosTests.NovoAcessoAsync(bd, bd.A, cenA.PerfilAdministrador, "Segundo A");
+        var utilizadorB = await GestorAcessosTests.GravarUtilizadorAsync(bd, "Utilizador B");
+        await using var contextoA = bd.Abrir(bd.A);
+        await using var contextoB = bd.Abrir(bd.B);
+        await using var transaccaoA = await contextoA.Database.BeginTransactionAsync(ct);
+        await using var transaccaoB = await contextoB.Database.BeginTransactionAsync(ct);
+        await GestorAcessos.RetirarAcessoAsync(contextoA, cenA.Admin.Id, segundoA.Id, ct);
+
+        using var cancelamento = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tarefaB = GestorAcessos.CriarPerfilAdministradorAsync(contextoB, utilizadorB.Id, cancelamento.Token);
+        try
+        {
+            await tarefaB.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        }
+        catch (TimeoutException)
+        {
+            await NumeradorConcorrenciaTests.CancelarAsync(cancelamento, tarefaB);
+            Assert.Fail("A empresa B não criou o perfil Administrador em 5 s com a transacção da empresa A aberta.");
+            return;
+        }
+
+        await transaccaoB.CommitAsync(ct);
+        await transaccaoA.CommitAsync(ct);
+        Assert.Single(await GestorAcessosTests.LerAsync<Perfil>(bd), p => p.Administrador && p.EmpresaId == bd.B);
+    }
+
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task AlterarUtilizadorAsync_DoisAdministradoresInstalacaoEmSimultaneo_SegundoEsperaERecebeRecusa(string sgbd)
     {
         var ct = TestContext.Current.CancellationToken;

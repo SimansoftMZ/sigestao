@@ -102,6 +102,21 @@ Integração em `Core.Tests/Identidade/`, `Theory` sobre `Sgbds.Todos` ou `Sgbds
 
 Contagem: `GestorAcessosTests`, 24 métodos e 55 casos por SGBD (110 no total); `GestorAcessosConcorrenciaTests`, 4 métodos e 6 casos por SGBD (12), numa colecção com `DisableParallelization = true`, `Timeout = 300_000` e o `CancelarAsync` do `NumeradorConcorrenciaTests`, que passa de `private` a `internal`. **Membros novos:** os do desenho, e `Perfil.NomeAdministrador` interno; nos testes, os enums dos casos e os auxiliares do cenário.
 
+## Acertos da revisão
+
+Depois das revisões do `guardiao-dados` e do `revisor-pr`, em 2026-12-11. Nenhum achado pediu mudança em `src`; os testes ganharam asserções e casos.
+
+- **Recusas:** o `RecusarAsync` dos testes passa a conferir que o `ChangeTracker` fica como estava antes da operação. A comparação do estado da base só prova que nada ficou confirmado, porque a transacção se desfaz.
+- **Testes novos**, fora da tabela acima: `AlterarUtilizadorAsync_NomeInvalido_LancaArgumentException`, `CriarPerfilAdministradorAsync_UtilizadorJaTemAcesso_LancaDbUpdateExceptionELargaOQueAcrescentou`, `MudarAcessoAsync_MesmoPerfil_NaoGravaNemSobeAVersao`, `MudarAcessoAsync_AcessoJaSeguidoPeloChamador_GravaEDevolveOutraInstancia`, `AlterarUtilizadorAsync_SemPerderEstadoNemMarca_NaoBloqueiaAdministradores` (quatro casos) e, na concorrência, `CriarPerfilAdministradorAsync_EmpresaAComTransaccaoAberta_EmpresaBNoPrazo`. A contagem passa a 29 métodos e 63 casos por SGBD no `GestorAcessosTests`, e a 5 métodos e 7 casos por SGBD no `GestorAcessosConcorrenciaTests`.
+
+**Limites conhecidos, que ficam como estão:**
+
+- **Espera na tabela `Utilizador`.** O bloqueio e a contagem dos administradores da instalação procuram por `AdministradorInstalacao` e `Activo`, e a tabela não tem índice por essas colunas. No SQL Server com READ COMMITTED por bloqueios (contentor e LocalDB; não no Azure SQL Database, que usa RCSI, nem no PostgreSQL), desactivar ou retirar a marca a um administrador pode esperar por uma escrita pendente noutro utilizador qualquer, e o inverso. Não perde dados. Fechar isto pede um índice novo, ou seja, uma migração, que esta fase não faz; fica para decisão do responsável.
+- **`CriarPerfilAdministradorAsync` com um utilizador que já tem acesso à empresa, ou duas chamadas em simultâneo:** os índices únicos recusam a gravação com `DbUpdateException`, fora da tabela «Recusas». Só acontece no caminho de reparação; a fase 8 cria o perfil numa empresa nova e trata a `DbUpdateException` como a dúvida 8 do índice manda.
+- **Autor desactivado:** o gestor não lê o `Activo` do autor; recusar um utilizador inactivo é do pedido autenticado (fase 6).
+- **`acessoId` de outra empresa:** recebe a recusa de um acesso inexistente; no SQL Server sem RCSI, a leitura pode antes esperar pela linha, se outra transacção a tiver bloqueada.
+- A mensagem «O perfil do acesso não existe na empresa activa.» é defensiva: a chave estrangeira impede o caso, por isso não tem teste.
+
 ## Ficheiros a tocar
 
 - `src/Simansoft.SiGestao.Core/Identidade/GestorAcessos.cs` (novo): como no desenho, com comentários XML.

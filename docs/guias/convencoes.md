@@ -12,7 +12,7 @@
 
 ## Pastas e namespaces
 
-- Dentro de cada projecto, os ficheiros agrupam-se em pastas por conceito. No `Core`: `Dados/` (tipos base e acesso a dados), `Empresas/`, `Numeracao/` e, com os sub-projectos seguintes, `Identidade/` e `Auditoria/`.
+- Dentro de cada projecto, os ficheiros agrupam-se em pastas por conceito. No `Core`: `Dados/` (tipos base e acesso a dados), `Empresas/`, `Numeracao/`, `Identidade/` e, com o sub-projecto seguinte, `Auditoria/`.
 - O nome da pasta é o termo do glossário, sem acentos, no plural quando agrupa entidades (`Empresas`).
 - Na raiz do projecto ficam só os tipos que não pertencem a nenhum conceito, como o `InformacaoProduto`.
 - O namespace é igual ao caminho: `src/Simansoft.SiGestao.Core/Empresas/Empresa.cs` está em `Simansoft.SiGestao.Core.Empresas`. O build falha se não for (IDE0130, com `dotnet_style_namespace_match_folder = true:warning` no `.editorconfig`).
@@ -73,6 +73,11 @@
 - Para escrever noutra empresa abre-se um âmbito novo, com o contexto dessa empresa. Não se altera o `EmpresaId` de uma entidade existente.
 - O `OnConfiguring` do `SiGestaoDbContext` está selado (`sealed override`). As distros configuram as opções por `AddDbContext`, não por herança.
 - O interceptor só vê LINQ. O SQL escrito à mão (`FromSql`, `SqlQuery`, `ExecuteSql`), já proibido pelo [ADR 0028](../adr/0028-sgbd-e-azure.md), também contornaria o isolamento.
+- O `Utilizador` é global: herda `Entidade`, sem `EmpresaId` nem filtro «Empresa». As referências a ele são chaves simples, fora da regra do [ADR 0025](../adr/0025-referencias-entre-entidades-de-empresa.md). O nome por omissão da chave estrangeira passa de 30 caracteres, por isso leva nome à mão (`FK_Acesso_Utilizador`).
+- O email guarda-se sem espaços nas pontas e normalizado em maiúsculas invariantes, como o Identity; é essa forma que tem o índice único. O `Core` não valida o formato do email.
+- O perfil Administrador só o `Core` cria (método interno `Perfil.CriarAdministrador()`). Não se altera nem se apaga, e o `SaveChanges` recusa também um perfil novo com a marca de administrador e outro nome. Por isso o índice único do nome dá um só Administrador por empresa.
+- O perfil só aceita códigos do catálogo, que o construtor recebe de quem o cria, e não aceita códigos repetidos. O nome não tem espaços nas pontas. No PostgreSQL, o índice único distingue maiúsculas no nome do perfil; no SQL Server, não. O nome «Administrador», em qualquer capitalização, está reservado ao perfil Administrador. O nome do perfil não é normalizado: duas composições Unicode do mesmo texto podem colidir no SQL Server e não no PostgreSQL.
+- `Activo` e `AdministradorInstalacao` têm setters internos, e cada mudança renova o `CarimboSeguranca`. Quem os altera fica reservado ao `GestorAcessos`, que ainda não existe. O mesmo vale para dar, mudar e retirar acessos (`Acesso`): o `SaveChanges` não trava o `Remove` de um acesso feito fora dele, é convenção.
 
 ### Numeração de documentos
 

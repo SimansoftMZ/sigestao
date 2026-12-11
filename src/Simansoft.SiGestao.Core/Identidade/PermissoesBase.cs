@@ -33,7 +33,8 @@ public static class PermissoesBase
 
         var registadas = servicos
             .Where(d => d.ServiceType == typeof(Permissao) && !d.IsKeyedService)
-            .Select(d => (Permissao)d.ImplementationInstance!);
+            .Select(d => d.ImplementationInstance)
+            .OfType<Permissao>();
         _ = new CatalogoPermissoes([.. Todas, .. registadas, .. permissoes]);
 
         foreach (var permissao in permissoes)
@@ -41,7 +42,7 @@ public static class PermissoesBase
             servicos.AddSingleton(permissao);
         }
 
-        servicos.TryAddSingleton(sp => new CatalogoPermissoes([.. Todas, .. sp.GetServices<Permissao>()]));
+        servicos.TryAddSingleton(static sp => new CatalogoPermissoes([.. Todas, .. sp.GetServices<Permissao>()]));
         return servicos;
     }
 }

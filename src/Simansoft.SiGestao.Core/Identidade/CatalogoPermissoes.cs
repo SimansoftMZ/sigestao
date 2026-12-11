@@ -4,6 +4,7 @@ namespace Simansoft.SiGestao.Core.Identidade;
 public sealed class CatalogoPermissoes
 {
     private readonly Permissao[] _todas;
+    private readonly IReadOnlyList<Permissao> _leitura;
 
     /// <summary>Cria o catálogo com exactamente as permissões recebidas.</summary>
     /// <param name="permissoes">Permissões, pela ordem em que ficam em <see cref="Todas"/>.</param>
@@ -31,10 +32,11 @@ public sealed class CatalogoPermissoes
         }
 
         _todas = [.. lista];
+        _leitura = Array.AsReadOnly(_todas);
     }
 
     /// <summary>Todas as permissões, pela ordem recebida.</summary>
-    public IReadOnlyList<Permissao> Todas => _todas;
+    public IReadOnlyList<Permissao> Todas => _leitura;
 
     /// <summary>Indica se o catálogo tem uma permissão com este código exacto.</summary>
     /// <param name="codigo">Código a procurar; nulo dá falso.</param>

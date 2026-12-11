@@ -15,12 +15,13 @@ public sealed class Perfil : EntidadeDeEmpresa
     /// <param name="permissoes">Códigos das permissões, todos do catálogo e sem repetidos; pode ser vazio.</param>
     /// <param name="catalogo">Catálogo que valida os códigos.</param>
     /// <exception cref="ArgumentNullException"><paramref name="permissoes"/> ou <paramref name="catalogo"/> é nulo.</exception>
-    /// <exception cref="ArgumentException">O nome é inválido, ou um código não existe no catálogo ou está repetido.</exception>
+    /// <exception cref="ArgumentException">O nome é inválido ou reservado (Administrador, sem distinguir maiúsculas), ou um código não existe no catálogo ou está repetido.</exception>
     public Perfil(string nome, IEnumerable<string> permissoes, CatalogoPermissoes catalogo)
     {
         ArgumentNullException.ThrowIfNull(permissoes);
         ArgumentNullException.ThrowIfNull(catalogo);
         ValidarNome(nome);
+        ValidarNaoReservado(nome);
 
         var vistos = new HashSet<string>(StringComparer.Ordinal);
         foreach (var codigo in permissoes)
@@ -48,7 +49,7 @@ public sealed class Perfil : EntidadeDeEmpresa
     }
 
     /// <summary>Nome do perfil; o do perfil Administrador não se altera.</summary>
-    /// <exception cref="ArgumentException">O nome é inválido.</exception>
+    /// <exception cref="ArgumentException">O nome é inválido ou reservado (Administrador, sem distinguir maiúsculas).</exception>
     /// <exception cref="InvalidOperationException">O perfil é o Administrador.</exception>
     public string Nome
     {
@@ -61,6 +62,7 @@ public sealed class Perfil : EntidadeDeEmpresa
                 throw new InvalidOperationException(MensagemAdministrador);
             }
 
+            ValidarNaoReservado(value);
             _nome = value;
         }
     }
@@ -73,6 +75,14 @@ public sealed class Perfil : EntidadeDeEmpresa
     /// <summary>Cria o perfil Administrador, sem linhas de permissões.</summary>
     internal static Perfil CriarAdministrador() =>
         new() { _nome = NomeAdministrador, Administrador = true };
+
+    private static void ValidarNaoReservado(string nome)
+    {
+        if (string.Equals(nome, NomeAdministrador, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"O nome «{NomeAdministrador}» está reservado ao perfil Administrador.", nameof(nome));
+        }
+    }
 
     private static void ValidarNome(string nome)
     {

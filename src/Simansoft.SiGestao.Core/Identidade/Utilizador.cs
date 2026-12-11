@@ -25,7 +25,17 @@ public sealed class Utilizador : Entidade
         }
 
         // Igual ao UpperInvariantLookupNormalizer do Identity.
-        var normalizado = email.Normalize().ToUpperInvariant();
+        string normalizado;
+        try
+        {
+            normalizado = email.Normalize().ToUpperInvariant();
+        }
+        catch (ArgumentException)
+        {
+            // Par de substitutos solto.
+            throw MensagemEmail();
+        }
+
         if (normalizado.Length > 256)
         {
             throw MensagemEmail();

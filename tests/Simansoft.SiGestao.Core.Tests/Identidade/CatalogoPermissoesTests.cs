@@ -119,7 +119,7 @@ public class CatalogoPermissoesTests
     {
         var catalogo = new CatalogoPermissoes([Emitir, Anular]);
 
-        Assert.IsNotType<Permissao[]>(catalogo.Todas);
+        Assert.Throws<NotSupportedException>(() => ((IList<Permissao>)catalogo.Todas)[0] = Anular);
     }
 
     [Fact]

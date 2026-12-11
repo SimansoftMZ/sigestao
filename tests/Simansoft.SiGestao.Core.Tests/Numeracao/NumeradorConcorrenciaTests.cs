@@ -16,7 +16,7 @@ public class NumeradorConcorrenciaTests(ContentoresSgbd contentores)
     private static readonly DateOnly Data = new(2026, 7, 1);
 
     // Cancela a numeração presa e espera por ela, com prazo, para descartar os contextos sem comandos em curso.
-    private static async Task CancelarAsync(CancellationTokenSource cancelamento, Task numeracao)
+    internal static async Task CancelarAsync(CancellationTokenSource cancelamento, Task numeracao)
     {
         await cancelamento.CancelAsync();
         await Task.WhenAny(numeracao, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));

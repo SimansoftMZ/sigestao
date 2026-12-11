@@ -273,6 +273,101 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
         Assert.Equal(alvo.Id, activos.Id);
     }
 
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AlterarUtilizadorAsync_AlvoDesactivadoAntesDoBloqueio_FicaBloqueadoAteAoFim(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        await GestorAcessosTests.GravarUtilizadorAsync(bd, "Outro", administradorInstalacao: true);
+        var alvo = await GestorAcessosTests.GravarUtilizadorAsync(bd, "Alvo", administradorInstalacao: true);
+
+        // A desactivação concorrente sobe a versão do alvo de 1 para 2 (confere-se no fim). Sem a correcção, a reactivação sobe-a
+        // para 3 e a operação espera 2 + 1; com ela, o bloqueio sobe-a para 3 e a operação espera 2 + 1. Serve nos dois casos.
+        const int versao = 2;
+        var interceptor = new DesactivarEReactivarAlvo(bd, alvo.Id);
+        await using var contexto = bd.Abrir(null, interceptor);
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+
+        var ex = await Record.ExceptionAsync(() => GestorAcessos.AlterarUtilizadorAsync(contexto, alvo.Id, versao, "Alvo", false, true, ct));
+        await transaccao.CommitAsync(ct);
+        var reactivacao = await Record.ExceptionAsync(() => interceptor.Reactivacao!.WaitAsync(TimeSpan.FromSeconds(10), ct));
+
+        Assert.True(interceptor.Disparou, "O bloqueio do alvo não foi intercalado.");
+        Assert.Equal(2, interceptor.VersaoDepoisDeDesactivar);
+        Assert.False(interceptor.ReactivacaoAcabouNoPrazo, "O alvo não ficou bloqueado pela operação: a reactivação acabou em 2 s.");
+        Assert.Null(ex);
+        Assert.True(reactivacao is null or DbUpdateConcurrencyException, $"A reactivação falhou de forma inesperada: {reactivacao}");
+        Assert.Contains(await GestorAcessosTests.LerAsync<Utilizador>(bd), u => u.Activo && u.AdministradorInstalacao);
+    }
+
+    // Antes do primeiro UPDATE sobre o Utilizador (o bloqueio), outra ligação desactiva o alvo e confirma; antes da releitura
+    // (a leitura com todas as colunas), outra ligação tenta reactivá-lo numa tarefa própria, que se espera até 2 s.
+    private sealed class DesactivarEReactivarAlvo(BaseTeste bd, Guid alvoId) : DbCommandInterceptor
+    {
+        private int _desactivou;
+        private int _reactivou;
+
+        public bool Disparou => _desactivou == 1 && _reactivou == 1;
+
+        public int VersaoDepoisDeDesactivar { get; private set; }
+
+        public Task? Reactivacao { get; private set; }
+
+        public bool ReactivacaoAcabouNoPrazo { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("UPDATE", StringComparison.OrdinalIgnoreCase)
+                && command.CommandText.Contains("Utilizador", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _desactivou, 1) == 0)
+            {
+                var ct = TestContext.Current.CancellationToken;
+                await using var outra = bd.Abrir(null);
+                var alvo = await outra.Set<Utilizador>().AsTracking().SingleAsync(u => u.Id == alvoId, ct);
+                alvo.Activo = false;
+                await outra.SaveChangesAsync(ct);
+                VersaoDepoisDeDesactivar = alvo.Versao;
+            }
+
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("Nome", StringComparison.Ordinal)
+                && command.CommandText.Contains("Utilizador", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _reactivou, 1) == 0)
+            {
+                var ct = TestContext.Current.CancellationToken;
+                var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                prazo.CancelAfter(TimeSpan.FromSeconds(10));
+                Reactivacao = Task.Run(
+                    async () =>
+                    {
+                        try
+                        {
+                            await using var outra = bd.Abrir(null);
+                            var alvo = await outra.Set<Utilizador>().AsTracking().SingleAsync(u => u.Id == alvoId, prazo.Token);
+                            alvo.Activo = true;
+                            await outra.SaveChangesAsync(prazo.Token);
+                        }
+                        finally
+                        {
+                            prazo.Dispose();
+                        }
+                    },
+                    ct);
+                ReactivacaoAcabouNoPrazo = await Task.WhenAny(Reactivacao, Task.Delay(TimeSpan.FromSeconds(2), ct)) == Reactivacao;
+            }
+
+            return result;
+        }
+    }
+
     // Na leitura do Utilizador com todas as colunas (a releitura com tracking; a primeira só projecta duas), outra ligação
     // promove o alvo e desactiva o outro administrador, com commit, antes de a leitura correr.
     private sealed class PromoverAntesDaReleitura(BaseTeste bd, Guid alvoId, Guid outroId) : DbCommandInterceptor

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.Testing.Contentores;
 
@@ -34,6 +35,11 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<Serie>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<ContadorSerie>().CountAsync(ct));
+        Assert.Contains(migracoes, m => m.EndsWith("_Identidade", StringComparison.Ordinal));
+        Assert.Equal(0, await contexto.Set<Utilizador>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Perfil>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<PerfilPermissao>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Acesso>().CountAsync(ct));
         Assert.Equal("date", await TipoDaColunaAsync(contexto, "ContadorSerie", "UltimaData", ct));
     }
 

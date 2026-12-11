@@ -153,6 +153,9 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacao =>
         Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar, Operacao.Alterar);
 
+    public static IEnumerable<TheoryDataRow<string, Operacao>> CasosDarMudarRetirar =>
+        Sgbds.Com(Operacao.Dar, Operacao.Mudar, Operacao.Retirar);
+
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacaoDeAcessos =>
         Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar);
 
@@ -805,6 +808,29 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         }
 
         Assert.All(utilizadores.Where(u => u.Id != alvo.Id), u => Assert.Equal(1, u.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosDarMudarRetirar))]
+    public async Task DarMudarOuRetirarAcesso_EmpresaSemAdministrador_LancaInvalidOperationException(string sgbd, Operacao operacao)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var consulta = await GravarPerfilAsync(bd, bd.A, "Consulta");
+        var autor = await NovoAcessoAsync(bd, bd.A, consulta.Id, "Autor");
+        var alvo = await NovoAcessoAsync(bd, bd.A, consulta.Id, "Alvo");
+        var livre = await GravarUtilizadorAsync(bd, "Livre");
+        var cenB = await CriarCenarioAsync(bd, bd.B);
+        var versaoAntes = Assert.Single(await LerAsync<Perfil>(bd), p => p.Id == cenB.PerfilAdministrador).Versao;
+
+        var ex = await RecusarAsync<InvalidOperationException>(bd, bd.A, c => operacao switch
+        {
+            Operacao.Dar => GestorAcessos.DarAcessoAsync(c, autor.UtilizadorId, livre.Id, consulta.Id, Ct),
+            Operacao.Mudar => GestorAcessos.MudarAcessoAsync(c, autor.UtilizadorId, alvo.Id, 1, consulta.Id, Ct),
+            _ => GestorAcessos.RetirarAcessoAsync(c, autor.UtilizadorId, alvo.Id, Ct),
+        });
+
+        Assert.Equal("A empresa activa não tem perfil Administrador.", ex.Message);
+        Assert.Equal(versaoAntes, Assert.Single(await LerAsync<Perfil>(bd), p => p.Id == cenB.PerfilAdministrador).Versao);
     }
 
     /// <summary>Uma empresa com o perfil Administrador, o seu utilizador e os perfis «IT» e «Consulta».</summary>

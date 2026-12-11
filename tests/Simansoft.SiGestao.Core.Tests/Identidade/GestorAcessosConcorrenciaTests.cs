@@ -1,6 +1,11 @@
 using System.Data.Common;
 
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+
+using Npgsql;
 
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Tests.Dados;
@@ -27,6 +32,20 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
         Sgbds.Com(Disputa.RetirarProprio, Disputa.MudarProprio, Disputa.RetirarUmAoOutro);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // SQL Server: erro 1205; PostgreSQL: SQLSTATE 40P01. Procura na excepção e na cadeia de InnerException.
+    private static bool EhImpasse(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is SqlException { Number: 1205 } or PostgresException { SqlState: "40P01" })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // Confirma que a segunda tarefa não acaba com a transacção da primeira aberta; depois do commit da primeira, devolve a excepção com que acaba.
     private static async Task<Exception> EsperarRecusaAsync(Task segunda, CancellationTokenSource cancelamento, IDbContextTransaction transaccao1)
@@ -218,11 +237,70 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
 
         var resultados = await Task.WhenAll(tarefas);
 
-        // A que falha recebe a recusa do último administrador ou um impasse (o teste não exige qual).
+        // A que falha recebe a recusa do último administrador ou um impasse reconhecido pelo código do SGBD (o teste não exige qual).
+        // Um tempo esgotado ou outra DbException não é aceite.
         var falha = Assert.Single(resultados, r => r is not null)!;
         Assert.True(
-            falha is InvalidOperationException { Message: GestorAcessosTests.UltimoAdministradorInstalacao } || falha is DbException || falha.InnerException is DbException,
+            falha is InvalidOperationException { Message: GestorAcessosTests.UltimoAdministradorInstalacao } || EhImpasse(falha),
             $"Falha inesperada: {falha}");
         Assert.Single(await GestorAcessosTests.LerAsync<Utilizador>(bd), u => u.Activo && u.AdministradorInstalacao);
+    }
+
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AlterarUtilizadorAsync_AlvoPromovidoEntreAsLeituras_LancaDbUpdateConcurrencyException(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var outro = await GestorAcessosTests.GravarUtilizadorAsync(bd, "Outro", administradorInstalacao: true);
+        var alvo = await GestorAcessosTests.GravarUtilizadorAsync(bd, "Alvo");
+
+        // A promoção e a desactivação, numa só gravação, sobem a versão do alvo de 1 para 2; confere-se no fim pela leitura.
+        const int versaoDaReleitura = 2;
+        var interceptor = new PromoverAntesDaReleitura(bd, alvo.Id, outro.Id);
+        await using var contexto = bd.Abrir(null, interceptor);
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+
+        var ex = await Record.ExceptionAsync(() => GestorAcessos.AlterarUtilizadorAsync(contexto, alvo.Id, versaoDaReleitura, "Alvo", false, true, ct));
+        await transaccao.RollbackAsync(ct);
+
+        Assert.True(interceptor.Disparou, "A releitura do utilizador não foi intercalada.");
+        Assert.Equal(versaoDaReleitura, interceptor.VersaoDoAlvo);
+        var recusa = Assert.IsType<DbUpdateConcurrencyException>(ex);
+        Assert.Equal(GestorAcessosTests.UtilizadorAlterado, recusa.Message);
+        var activos = Assert.Single(await GestorAcessosTests.LerAsync<Utilizador>(bd), u => u.Activo && u.AdministradorInstalacao);
+        Assert.Equal(alvo.Id, activos.Id);
+    }
+
+    // Na leitura do Utilizador com todas as colunas (a releitura com tracking; a primeira só projecta duas), outra ligação
+    // promove o alvo e desactiva o outro administrador, com commit, antes de a leitura correr.
+    private sealed class PromoverAntesDaReleitura(BaseTeste bd, Guid alvoId, Guid outroId) : DbCommandInterceptor
+    {
+        private int _disparou;
+
+        public bool Disparou => _disparou == 1;
+
+        public int VersaoDoAlvo { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("Nome", StringComparison.Ordinal)
+                && command.CommandText.Contains("Utilizador", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _disparou, 1) == 0)
+            {
+                var ct = TestContext.Current.CancellationToken;
+                await using var outra = bd.Abrir(null);
+                var utilizadores = await outra.Set<Utilizador>().AsTracking().Where(u => u.Id == alvoId || u.Id == outroId).ToListAsync(ct);
+                var alvo = utilizadores.Single(u => u.Id == alvoId);
+                alvo.AdministradorInstalacao = true;
+                utilizadores.Single(u => u.Id == outroId).Activo = false;
+                await outra.SaveChangesAsync(ct);
+                VersaoDoAlvo = alvo.Versao;
+            }
+
+            return result;
+        }
     }
 }

@@ -87,3 +87,11 @@
 - O numerador conta com o isolamento por omissão, READ COMMITTED, incluindo RCSI. Com isolamento mais alto, o SGBD recusa a segunda transacção com erro de serialização ou impasse, em vez de repetir o número.
 - Depois de qualquer excepção do `NumerarAsync`, o chamador desfaz a transacção e, se quiser repetir, abre outra. No PostgreSQL, um erro de SQL deixa a transacção abortada. A data posterior ao dia local recusa-se antes de bloquear a série. As outras recusas de data e a do contador esgotado vêm depois do bloqueio e deixam a `Versao` da série somada nessa transacção; um commit grava-a, sem efeito no histórico.
 - Uma distro que ligue a repetição automática do EF (`EnableRetryOnFailure`) tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`.
+
+### Permissões
+
+- O módulo declara as suas permissões numa classe estática do seu projecto, como a `PermissoesBase` do `Core`. Cada uma tem um código `Area.Accao`: dois segmentos separados por um ponto, só com letras (A–Z, a–z), cada um começado por maiúscula, até 100 caracteres. `Vendas.Emitir` é válido; `vendas.emitir`, `Vendas.Emitir2` e `Vendas.Emitir.Tudo` não são.
+- `new Permissao(codigo, descricao)` recusa um código fora desta regra e uma descrição vazia.
+- O módulo regista as suas no método de registo, com `servicos.AddPermissoes(...)`. A chamada recusa com `ArgumentException` um código já registado, na base, por outra chamada de `AddPermissoes` ou na mesma chamada. A comparação não distingue maiúsculas: `Vendas.EMITIR` repete `Vendas.Emitir`, e o erro sai na chamada que o repete. Uma `Permissao` não se regista no contentor por outra via: a chamada não a vê, e um código repetido só daria erro quando o catálogo se resolvesse.
+- As quatro permissões da base já estão no catálogo. Não se registam outra vez: a chamada recusa-as como repetidas.
+- O `CatalogoPermissoes` é registado como singleton pelo `AddPermissoes`, com a base sempre primeiro e depois as dos módulos, pela ordem de registo. `Todas` devolve-as todas; `Contem(codigo)` diz se um código existe, com comparação exacta. O construtor do catálogo não junta a base, por isso o `CatalogoPermissoes` não se regista à mão: o `AddPermissoes` substitui um que já esteja registado.

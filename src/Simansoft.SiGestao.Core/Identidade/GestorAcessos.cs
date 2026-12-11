@@ -212,6 +212,13 @@ public static class GestorAcessos
         try
         {
             var noConjunto = utilizador.Activo && utilizador.AdministradorInstalacao;
+
+            // Promovido entre as leituras: sem bloqueio nem contagem, não se pode retirar o estado ou a marca.
+            if (!perde && noConjunto && (!activo || !administradorInstalacao))
+            {
+                throw new DbUpdateConcurrencyException("O utilizador foi alterado entretanto; leia-o de novo.");
+            }
+
             if (perde && noConjunto
                 && !await contexto.Set<Utilizador>().AsNoTracking()
                     .AnyAsync(u => u.Id != utilizadorId && u.AdministradorInstalacao && u.Activo, ct)

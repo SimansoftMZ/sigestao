@@ -109,6 +109,13 @@ Depois das revisões do `guardiao-dados` e do `revisor-pr`, em 2026-12-11. Nenhu
 - **Recusas:** o `RecusarAsync` dos testes passa a conferir que o `ChangeTracker` fica como estava antes da operação. A comparação do estado da base só prova que nada ficou confirmado, porque a transacção se desfaz.
 - **Testes novos**, fora da tabela acima: `AlterarUtilizadorAsync_NomeInvalido_LancaArgumentException`, `CriarPerfilAdministradorAsync_UtilizadorJaTemAcesso_LancaDbUpdateExceptionELargaOQueAcrescentou`, `MudarAcessoAsync_MesmoPerfil_NaoGravaNemSobeAVersao`, `MudarAcessoAsync_AcessoJaSeguidoPeloChamador_GravaEDevolveOutraInstancia`, `AlterarUtilizadorAsync_SemPerderEstadoNemMarca_NaoBloqueiaAdministradores` (quatro casos) e, na concorrência, `CriarPerfilAdministradorAsync_EmpresaAComTransaccaoAberta_EmpresaBNoPrazo`. A contagem passa a 29 métodos e 63 casos por SGBD no `GestorAcessosTests`, e a 5 métodos e 7 casos por SGBD no `GestorAcessosConcorrenciaTests`.
 
+**Da revisão do pull request (Copilot), no mesmo dia:**
+
+- **Alvo promovido entre as leituras.** O `AlterarUtilizadorAsync` decide se bloqueia pela primeira leitura do alvo. Se outra transacção o tornar administrador activo antes da releitura e o pedido trouxer a `versao` que a releitura encontra, a operação tirava-lhe o estado ou a marca sem bloquear nem contar, e podia ser o último. Passa a recusar com a `DbUpdateConcurrencyException` do utilizador quando a releitura pede um bloqueio que não se fez. Teste: `AlterarUtilizadorAsync_AlvoPromovidoEntreAsLeituras_LancaDbUpdateConcurrencyException`, com um interceptor de comandos que intercala as escritas.
+- **Bloqueio com zero linhas:** teste novo `DarMudarOuRetirarAcesso_EmpresaSemAdministrador_LancaInvalidOperationException` (três casos).
+- **Impasse:** o teste das desactivações largadas juntas só aceita o erro 1205 do SQL Server ou o SQLSTATE `40P01` do PostgreSQL, e não qualquer `DbException`.
+- A contagem final é de 30 métodos e 66 casos por SGBD no `GestorAcessosTests`, e de 6 métodos e 8 casos por SGBD no `GestorAcessosConcorrenciaTests`.
+
 **Limites conhecidos, que ficam como estão:**
 
 - **Espera na tabela `Utilizador`.** O bloqueio e a contagem dos administradores da instalação procuram por `AdministradorInstalacao` e `Activo`, e a tabela não tem índice por essas colunas. No SQL Server com READ COMMITTED por bloqueios (contentor e LocalDB; não no Azure SQL Database, que usa RCSI, nem no PostgreSQL), desactivar ou retirar a marca a um administrador pode esperar por uma escrita pendente noutro utilizador qualquer, e o inverso. Não perde dados. Fechar isto pede um índice novo, ou seja, uma migração, que esta fase não faz; fica para decisão do responsável.

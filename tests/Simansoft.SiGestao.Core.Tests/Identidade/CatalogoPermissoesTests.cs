@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+
 using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Core.Tests.Identidade;

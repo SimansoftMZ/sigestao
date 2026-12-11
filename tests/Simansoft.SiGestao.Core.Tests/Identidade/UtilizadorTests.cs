@@ -19,7 +19,7 @@ public class UtilizadorTests
         ["", "   ", null!, new string('a', 201)];
 
     public static TheoryData<string> EmailsInvalidos =>
-        ["", "   ", null!, EmailComTamanho(257), " ana@exemplo.test", "ana@exemplo.test "];
+        ["", "   ", null!, EmailComTamanho(257), " ana@exemplo.test", "ana@exemplo.test ", new string('̈́', 256), "a\uD800@exemplo.test"];
 
     private static string EmailComTamanho(int tamanho) => new string('a', tamanho - "@exemplo.test".Length) + "@exemplo.test";
 

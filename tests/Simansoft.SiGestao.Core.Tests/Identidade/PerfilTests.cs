@@ -5,6 +5,7 @@ namespace Simansoft.SiGestao.Core.Tests.Identidade;
 public class PerfilTests
 {
     private const string MensagemNome = "O nome do perfil deve ter entre 1 e 100 caracteres, sem espaços no início nem no fim.";
+    private const string MensagemReservado = "O nome «Administrador» está reservado ao perfil Administrador.";
     private const string MensagemAdministrador = "O perfil Administrador não se altera nem se apaga.";
 
     private static readonly CatalogoPermissoes Catalogo = new(PermissoesBase.Todas);
@@ -40,6 +41,33 @@ public class PerfilTests
 
         Assert.Equal("nome", ex.ParamName);
         Assert.StartsWith(MensagemNome, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("administrador")]
+    [InlineData("ADMINISTRADOR")]
+    public void Construtor_NomeReservado_LancaArgumentException(string nome)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new Perfil(nome, [], Catalogo));
+
+        Assert.Equal("nome", ex.ParamName);
+        Assert.StartsWith(MensagemReservado, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("administrador")]
+    [InlineData("ADMINISTRADOR")]
+    public void Nome_Reservado_LancaArgumentException(string nome)
+    {
+        var perfil = new Perfil("IT", [], Catalogo);
+
+        var ex = Assert.Throws<ArgumentException>(() => perfil.Nome = nome);
+
+        Assert.Equal("nome", ex.ParamName);
+        Assert.StartsWith(MensagemReservado, ex.Message, StringComparison.Ordinal);
+        Assert.Equal("IT", perfil.Nome);
     }
 
     [Theory]

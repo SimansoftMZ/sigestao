@@ -16,7 +16,7 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203214334_Numeracao";
+    public override string LastMigrationId => "20261211093554_Identidade";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,166 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Empresa");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Acesso", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("PerfilId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("UtilizadorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_Acesso_Empresa");
+
+                b.HasIndex("UtilizadorId");
+
+                b.HasIndex("EmpresaId", "PerfilId")
+                    .HasDatabaseName("IX_Acesso_Perfil");
+
+                b.HasIndex(new[] { "EmpresaId", "UtilizadorId" }, "IX_Acesso_Empresa_Utilizador")
+                    .IsUnique();
+
+                b.ToTable("Acesso");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Administrador")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Nome")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_Perfil_Empresa");
+
+                b.HasIndex(new[] { "EmpresaId", "Nome" }, "IX_Perfil_EmpresaId_Nome")
+                    .IsUnique();
+
+                b.ToTable("Perfil");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.PerfilPermissao", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("PerfilId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Permissao")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_PerfilPermissao_Empresa");
+
+                b.HasIndex(new[] { "EmpresaId", "PerfilId", "Permissao" }, "IX_PerfilPermissao_PerfilPerm")
+                    .IsUnique();
+
+                b.ToTable("PerfilPermissao");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Utilizador", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Activo")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("AdministradorInstalacao")
+                    .HasColumnType("bit");
+
+                b.Property<DateTime?>("BloqueadoAte")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<string>("CarimboSeguranca")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("EmailNormalizado")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("HashPalavraPasse")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<bool>("MudarPalavraPasse")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Nome")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("TentativasFalhadas")
+                    .HasColumnType("int");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "EmailNormalizado" }, "IX_Utilizador_EmailNormalizado")
+                    .IsUnique();
+
+                b.ToTable("Utilizador");
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.ContadorSerie", b =>
@@ -137,6 +297,59 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Serie");
             });
 
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Acesso", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Acesso_Empresa");
+
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Utilizador", null)
+                    .WithMany()
+                    .HasForeignKey("UtilizadorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Acesso_Utilizador");
+
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Perfil", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId", "PerfilId")
+                    .HasPrincipalKey("EmpresaId", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Acesso_Perfil");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Perfil_Empresa");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.PerfilPermissao", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_PerfilPermissao_Empresa");
+
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Perfil", null)
+                    .WithMany("Permissoes")
+                    .HasForeignKey("EmpresaId", "PerfilId")
+                    .HasPrincipalKey("EmpresaId", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("FK_PerfilPermissao_Perfil");
+            });
+
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.ContadorSerie", b =>
             {
                 b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
@@ -163,6 +376,11 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("FK_Serie_Empresa");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>
+            {
+                b.Navigation("Permissoes");
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>

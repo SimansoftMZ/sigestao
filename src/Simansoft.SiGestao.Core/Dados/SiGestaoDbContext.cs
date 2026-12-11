@@ -4,12 +4,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, as datas em UTC, a versão e o isolamento entre empresas.
-/// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.</summary>
+/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões e acessos), as datas em UTC, a versão e o isolamento entre empresas.
+/// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.
+/// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».</summary>
 [CLSCompliant(false)]
 public abstract class SiGestaoDbContext : DbContext
 {
@@ -57,6 +59,28 @@ public abstract class SiGestaoDbContext : DbContext
             .ReferenciaDeEmpresa<ContadorSerie, Serie>(c => c.SerieId, DeleteBehavior.Restrict, navegacaoInversa: s => s.Contadores)
             .HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(ContadorSerie.SerieId), nameof(ContadorSerie.Ano)], "IX_ContadorSerie_Serie_Ano")
             .IsUnique();
+        modelBuilder.Entity<Utilizador>(u =>
+        {
+            u.Property(x => x.Nome).HasMaxLength(200);
+            u.Property(x => x.Email).HasMaxLength(256);
+            u.Property(x => x.EmailNormalizado).HasMaxLength(256);
+            u.Property(x => x.HashPalavraPasse).HasMaxLength(500);
+            u.Property(x => x.CarimboSeguranca).HasMaxLength(100);
+            u.HasIndex(x => x.EmailNormalizado, "IX_Utilizador_EmailNormalizado").IsUnique();
+        });
+        var perfil = modelBuilder.EntidadeDeEmpresa<Perfil>(this);
+        perfil.Property(p => p.Nome).HasMaxLength(100);
+        perfil.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Perfil.Nome)], "IX_Perfil_EmpresaId_Nome").IsUnique();
+        var permissao = modelBuilder.EntidadeDeEmpresa<PerfilPermissao>(this)
+            .ReferenciaDeEmpresa<PerfilPermissao, Perfil>(p => p.PerfilId, DeleteBehavior.Cascade, navegacaoInversa: p => p.Permissoes);
+        permissao.Property(p => p.Permissao).HasMaxLength(100);
+        permissao.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(PerfilPermissao.PerfilId), nameof(PerfilPermissao.Permissao)], "IX_PerfilPermissao_PerfilPerm").IsUnique();
+        var acesso = modelBuilder.EntidadeDeEmpresa<Acesso>(this)
+            .ReferenciaDeEmpresa<Acesso, Perfil>(a => a.PerfilId, DeleteBehavior.Restrict);
+        acesso.HasOne<Utilizador>().WithMany().HasForeignKey(a => a.UtilizadorId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_Acesso_Utilizador");
+        acesso.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Acesso.UtilizadorId)], "IX_Acesso_Empresa_Utilizador").IsUnique();
     }
 
     /// <inheritdoc />
@@ -99,6 +123,20 @@ public abstract class SiGestaoDbContext : DbContext
             if (entrada is { Entity: ContadorSerie, State: EntityState.Deleted })
             {
                 throw new InvalidOperationException("Um contador de série não se apaga.");
+            }
+
+            if (entrada is { Entity: Perfil, State: EntityState.Modified or EntityState.Deleted }
+                && ((bool)entrada.Property(nameof(Perfil.Administrador)).OriginalValue!
+                    || (bool)entrada.Property(nameof(Perfil.Administrador)).CurrentValue!))
+            {
+                throw new InvalidOperationException("O perfil Administrador não se altera nem se apaga.");
+            }
+
+            if (entrada is { Entity: Perfil novo, State: EntityState.Added }
+                && (bool)entrada.Property(nameof(Perfil.Administrador)).CurrentValue!
+                && !string.Equals(novo.Nome, "Administrador", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("O perfil Administrador só se cria com o nome «Administrador».");
             }
 
             if (entrada.Entity is Empresa empresa)

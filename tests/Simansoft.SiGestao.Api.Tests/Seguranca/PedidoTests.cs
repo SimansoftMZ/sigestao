@@ -41,6 +41,13 @@ public class PedidoTests(ContentoresSgbd contentores)
         ExigePermissao,
     }
 
+    public enum OutroEsquema
+    {
+        SoOutroEsquema,
+        BearerEOutroEsquema,
+        SoBearer,
+    }
+
     public enum SemAcesso
     {
         OutraEmpresa,
@@ -80,6 +87,8 @@ public class PedidoTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Valor>> CasosValor => Sgbds.Com(Valor.NaoGuid, Valor.DoisValores, Valor.Vazio);
 
     public static IEnumerable<TheoryDataRow<string, Exigencia>> CasosExigencia => Sgbds.Com(Exigencia.ExigeEmpresa, Exigencia.ExigePermissao);
+
+    public static IEnumerable<TheoryDataRow<string, OutroEsquema>> CasosOutroEsquema => Sgbds.Com(OutroEsquema.SoOutroEsquema, OutroEsquema.BearerEOutroEsquema, OutroEsquema.SoBearer);
 
     public static IEnumerable<TheoryDataRow<string, SemAcesso>> CasosSemAcesso => Sgbds.Com(SemAcesso.OutraEmpresa, SemAcesso.Inexistente, SemAcesso.GuidVazio);
 
@@ -357,14 +366,40 @@ public class PedidoTests(ContentoresSgbd contentores)
     }
 
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Exigencia_OutroEsquemaDeAutenticacao_Responde401(string sgbd)
+    [MemberData(nameof(CasosOutroEsquema))]
+    public async Task Exigencia_PoliticaComOutroEsquema_LancaInvalidOperationException(string sgbd, OutroEsquema caso)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
-        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/v1/teste/outro-esquema");
-        pedido.Headers.Add(EsquemaTeste.Cabecalho, "1");
+        string? acesso = null;
+        if (caso != OutroEsquema.SoOutroEsquema)
+        {
+            var utilizador = await host.CriarUtilizadorAsync();
+            (acesso, _) = await host.ObterTokensAsync(utilizador);
+        }
 
-        using var resposta = await host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/v1/teste/outro-esquema");
+        if (acesso is not null)
+        {
+            pedido.Headers.Authorization = new("Bearer", acesso);
+        }
+
+        if (caso != OutroEsquema.SoBearer)
+        {
+            pedido.Headers.Add(EsquemaTeste.Cabecalho, "1");
+        }
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken));
+
+        Assert.Contains("só o esquema bearer do siGestão é aceite", excepcao.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Exigencia_SemTokenNumEndpointSemOutroEsquema_Responde401(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/permissao");
 
         await HostApi.ConferirProblemaAsync(resposta, 401, MensagemSemSessao);
     }

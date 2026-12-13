@@ -144,3 +144,11 @@ Aprovadas pelo responsável em 2026-12-13, todas com a recomendação.
 ### Correcção de um teste pelo CI (2026-12-13)
 
 - **`XEmpresa_ValorInvalido_Responde400`, caso `Vazio`:** no primeiro CI (commit `73d3890`) só este caso falhou (200 em vez de 400); os outros testes de integração passaram. O `HttpClient` não envia um cabeçalho de valor vazio, por isso o pedido chegava sem `X-Empresa`. O caso passa a pôr o cabeçalho directamente no `HttpContext` do `TestServer`. O código de produção não mudou.
+
+### Segundo regresso ao código (2026-12-13), pela revisão do Copilot
+
+1. **A palavra-passe nova igual à actual desligava a marca da palavra-passe temporária** sem a substituir. O `POST eu/palavra-passe` recusa-a, depois de conferir a actual: 400 «A palavra-passe nova tem de ser diferente da actual.»; nada muda (hash, carimbo e marca iguais).
+2. **O `CheckPasswordAsync` grava quando o hash precisa de ser refeito** (`SuccessRehashNeeded`): muda o hash e o carimbo antes de a nova ser validada, e uma nova recusada terminava as sessões sem devolver tokens. A actual passa a conferir-se pelo `IPasswordHasher<Utilizador>.VerifyHashedPassword`, sem gravar; o `ChangePasswordAsync` grava o hash novo de qualquer forma.
+3. **Uma mudança bem-sucedida não repunha `TentativasFalhadas`.** O contador volta a zero na mesma gravação da mudança (pelo store, em memória, antes do `ChangePasswordAsync`).
+4. **O `MapSiGestao()` sobre um grupo de rotas não detectava a falta do `UseSiGestao()`.** A guarda passa a ler a marca nas `Properties` do `IApplicationBuilder` que qualquer `IEndpointRouteBuilder` cria (`CreateApplicationBuilder()`), que partilham as do `WebApplication`.
+5. **Uma política com outro esquema de autenticação contornava as exigências:** o middleware via o pedido como anónimo e não conferia nada, e o `UseAuthorization()` autenticava depois pelo outro esquema. Num endpoint que não é anónimo e tem exigências (`ExigenciaPedido`), um pedido que o esquema bearer não autenticou responde logo 401 «É preciso entrar para usar este recurso.». O siGestão só valida sessões do seu esquema bearer; um endpoint da distro sem exigências e com política de outro esquema fica à responsabilidade da distro (registado no guia).

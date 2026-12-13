@@ -9,6 +9,8 @@
     <Project Path="src/Simansoft.SiGestao.Testing/Simansoft.SiGestao.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Simansoft.SiGestao.Api.Contracts.Tests/Simansoft.SiGestao.Api.Contracts.Tests.csproj" />
+    <Project Path="tests/Simansoft.SiGestao.Api.Tests/Simansoft.SiGestao.Api.Tests.csproj" />
     <Project Path="tests/Simansoft.SiGestao.Comunidade.Tests/Simansoft.SiGestao.Comunidade.Tests.csproj" />
     <Project Path="tests/Simansoft.SiGestao.Core.Tests/Simansoft.SiGestao.Core.Tests.csproj" />
     <Project Path="tests/Simansoft.SiGestao.SampleData.Tests/Simansoft.SiGestao.SampleData.Tests.csproj" />

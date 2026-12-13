@@ -104,7 +104,7 @@
 ### Acessos
 
 - O perfil Administrador cria-o só o `CriarPerfilAdministradorAsync`, e só numa empresa sem Administrador. Os acessos (`Acesso`), `Activo` e `AdministradorInstalacao` alteram-se só pelo `GestorAcessos`, em `Identidade/GestorAcessos.cs`.
-- As operações correm dentro da transacção do chamador, com um contexto sem alterações pendentes. Excepto `AlterarUtilizadorAsync`, exigem empresa activa. Depois de qualquer excepção, o chamador desfaz a transacção.
+- As operações correm dentro da transacção do chamador, com um contexto sem alterações pendentes. Excepto `AlterarUtilizadorAsync`, exigem empresa activa. Depois de qualquer excepção, o chamador desfaz a transacção. O gestor pode largar do contexto a instância do `Acesso` ou do `Utilizador` que o chamador já seguisse, mesmo quando recusa; o chamador usa a que o gestor devolve e não grava pela antiga.
 - Regra «cabe»: um perfil cabe no autor se o autor for Administrador, ou se o perfil não for o Administrador e todos os seus códigos estiverem nos do autor. As permissões do autor não vêm do chamador: o gestor recebe o `autorId` e lê o acesso dele à empresa activa, depois do bloqueio.
 - Dar, mudar e retirar um acesso seguem a ordem bloquear, ler, contar, gravar.
   - Bloqueiam a linha do perfil Administrador da empresa activa, com um `ExecuteUpdate` da `Versao`. Os convites do sub-projecto 3b vão partilhar este bloqueio ([ADR 0021](../adr/0021-auto-registo-convites-e-email.md)).

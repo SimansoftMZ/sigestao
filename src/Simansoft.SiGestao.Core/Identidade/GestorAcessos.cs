@@ -198,8 +198,9 @@ public static class GestorAcessos
 
         if (perde)
         {
+            // O alvo entra sempre no bloqueio: se outra transacção o desactivar entretanto, não pode ser reactivado antes da releitura.
             await contexto.Set<Utilizador>()
-                .Where(u => u.AdministradorInstalacao && u.Activo)
+                .Where(u => (u.AdministradorInstalacao && u.Activo) || u.Id == utilizadorId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Versao, x => x.Versao + 1), ct)
                 .ConfigureAwait(false);
         }
@@ -227,7 +228,7 @@ public static class GestorAcessos
                 throw new InvalidOperationException("A instalação tem de ficar com pelo menos um administrador activo.");
             }
 
-            if (utilizador.Versao != (perde && noConjunto ? versao + 1 : versao))
+            if (utilizador.Versao != (perde ? versao + 1 : versao))
             {
                 throw new DbUpdateConcurrencyException("O utilizador foi alterado entretanto; leia-o de novo.");
             }

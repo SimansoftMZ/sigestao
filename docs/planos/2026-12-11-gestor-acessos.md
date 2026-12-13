@@ -115,7 +115,8 @@ Depois das revisões do `guardiao-dados` e do `revisor-pr`, em 2026-12-11. Nenhu
 - **Bloqueio com zero linhas:** teste novo `DarMudarOuRetirarAcesso_EmpresaSemAdministrador_LancaInvalidOperationException` (três casos).
 - **Impasse:** o teste das desactivações largadas juntas só aceita o erro 1205 do SQL Server ou o SQLSTATE `40P01` do PostgreSQL, e não qualquer `DbException`.
 - **Perfil novo inexistente no `MudarAcessoAsync`:** teste novo `MudarAcessoAsync_PerfilNovoInexistente_LancaArgumentException` (inexistente e de outra empresa), pedido pela segunda revisão.
-- A contagem final é de 31 métodos e 68 casos por SGBD no `GestorAcessosTests`, e de 6 métodos e 8 casos por SGBD no `GestorAcessosConcorrenciaTests`.
+- **Alvo fora do bloqueio** (2026-12-13, terceiro regresso, autorizado pelo responsável). Se outra transacção desactivasse o alvo entre a primeira leitura e o bloqueio, ele ficava fora do conjunto bloqueado e podia ser reactivado antes da releitura; a operação descontava então um incremento que não tinha feito. O bloqueio passa a incluir sempre o alvo, além dos administradores activos, e a versão esperada passa a ser `versao` + 1 sempre que houve bloqueio. É um desvio ao desenho acima, que bloqueava só os administradores activos. Teste: `AlterarUtilizadorAsync_AlvoDesactivadoAntesDoBloqueio_FicaBloqueadoAteAoFim`.
+- A contagem final é de 31 métodos e 68 casos por SGBD no `GestorAcessosTests`, e de 7 métodos e 9 casos por SGBD no `GestorAcessosConcorrenciaTests`.
 
 **Limites conhecidos, que ficam como estão:**
 

@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Core.Empresas;
@@ -33,12 +34,13 @@ public sealed class HostApi : IAsyncDisposable
 
     private readonly WebApplication _aplicacao;
 
-    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs)
+    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs, ContadorComandos comandos)
     {
         _aplicacao = aplicacao;
         Cliente = cliente;
         Relogio = relogio;
         Logs = logs;
+        Comandos = comandos;
     }
 
     public HttpClient Cliente { get; }
@@ -46,6 +48,8 @@ public sealed class HostApi : IAsyncDisposable
     public RelogioAjustavel Relogio { get; }
 
     public LogsCapturados Logs { get; }
+
+    public ContadorComandos Comandos { get; }
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
@@ -56,6 +60,7 @@ public sealed class HostApi : IAsyncDisposable
         var cadeia = await Bases.GetOrAdd(sgbd, _ => new Lazy<Task<string>>(() => CriarBaseAsync(contentor))).Value;
         var relogio = new RelogioAjustavel();
         var logs = new LogsCapturados();
+        var comandos = new ContadorComandos();
 
         var construtor = WebApplication.CreateSlimBuilder();
         construtor.WebHost.UseTestServer();
@@ -63,15 +68,25 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Logging.SetMinimumLevel(LogLevel.Trace);
         construtor.Services.AddSingleton<ILoggerProvider>(logs);
         construtor.Services.AddScoped<EmpresaActual>();
-        construtor.Services.AddDbContext<ContextoApiTeste>(o => contentor.Configurar(o, cadeia));
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => contentor.Configurar(o, cadeia).AddInterceptors(comandos));
+        construtor.Services.AddPermissoes(new Permissao("Teste.Ler", "Ler os dados de teste"));
         construtor.Services.AddSingleton<TimeProvider>(relogio);
         construtor.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         construtor.Services.AddSiGestao<ContextoApiTeste>();
 
         var aplicacao = construtor.Build();
-        aplicacao.MapSiGestao();
+        aplicacao.UseSiGestao();
+        var v1 = aplicacao.MapSiGestao();
+
+        // Endpoints de prova das exigências (interpretação 7 do plano).
+        v1.MapGet("/teste/autenticado", () => "ok");
+        v1.MapGet("/teste/empresa", (EmpresaActual empresa) => empresa.Id.ToString()).ExigeEmpresa();
+        v1.MapGet("/teste/permissao", () => "ok").ExigePermissao("Teste.Ler");
+        v1.MapGet("/teste/instalacao", () => "ok").ExigeAdministradorInstalacao();
+        aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
+
         await aplicacao.StartAsync(ct);
-        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs);
+        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs, comandos);
     }
 
     /// <summary>Lê o corpo da resposta como JSON.</summary>
@@ -88,9 +103,9 @@ public sealed class HostApi : IAsyncDisposable
     }
 
     /// <summary>Cria um utilizador com email único, pelo <see cref="UserManager{TUser}"/>; sem palavra-passe indicada usa a <see cref="PalavraPasseDeTeste"/>.</summary>
-    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null)
+    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null, bool administradorInstalacao = false)
     {
-        var utilizador = NovoUtilizador();
+        var utilizador = NovoUtilizador(administradorInstalacao);
         await using var ambito = Servicos.CreateAsyncScope();
         var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
         var resultado = await gestor.CreateAsync(utilizador, palavraPasse ?? PalavraPasseDeTeste);
@@ -123,6 +138,81 @@ public sealed class HostApi : IAsyncDisposable
             JsonContent.Create(new PedidoRenovar(tokenRenovacao!), SiGestaoJsonContext.Default.PedidoRenovar),
             TestContext.Current.CancellationToken);
 
+    /// <summary>Entra com a <see cref="PalavraPasseDeTeste"/> (ou a indicada) e devolve os tokens de acesso e de renovação.</summary>
+    public async Task<(string Acesso, string Renovacao)> ObterTokensAsync(Utilizador utilizador, string? palavraPasse = null)
+    {
+        using var resposta = await EntrarAsync(utilizador.Email, palavraPasse ?? PalavraPasseDeTeste);
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await LerAsync(resposta);
+        return (corpo.RootElement.GetProperty("accessToken").GetString()!, corpo.RootElement.GetProperty("refreshToken").GetString()!);
+    }
+
+    /// <summary>Envia um pedido, com o token de acesso e o cabeçalho <c>X-Empresa</c> (um ou mais valores) quando indicados.</summary>
+    public Task<HttpResponseMessage> PedidoAsync(HttpMethod metodo, string rota, string? tokenAcesso = null, StringValues empresa = default, HttpContent? corpo = null)
+    {
+        var pedido = new HttpRequestMessage(metodo, rota) { Content = corpo };
+        if (tokenAcesso is not null)
+        {
+            pedido.Headers.Authorization = new("Bearer", tokenAcesso);
+        }
+
+        if (empresa.Count > 0)
+        {
+            pedido.Headers.TryAddWithoutValidation("X-Empresa", (IEnumerable<string>)empresa.ToArray()!);
+        }
+
+        return Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Grava uma empresa <c>PT</c> (sem empresa activa) e cria o perfil Administrador e o acesso do utilizador, numa transacção.</summary>
+    public async Task<Guid> CriarEmpresaAsync(Guid administradorId, string? nome = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = new Empresa(nome ?? $"Empresa {Guid.NewGuid():N}", "PT", Guid.NewGuid().ToString("N")[..20].ToUpperInvariant(), "Africa/Maputo");
+        await using (var ambito = Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            contexto.Add(empresa);
+            await contexto.SaveChangesAsync(ct);
+        }
+
+        await using (var ambito = Servicos.CreateAsyncScope())
+        {
+            ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa.Id);
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+            await GestorAcessos.CriarPerfilAdministradorAsync(contexto, administradorId, ct);
+            await transaccao.CommitAsync(ct);
+        }
+
+        return empresa.Id;
+    }
+
+    /// <summary>Cria um perfil novo com as permissões indicadas e dá-o ao utilizador, pelo <see cref="GestorAcessos"/>.</summary>
+    public async Task<Perfil> DarAcessoAsync(Guid empresaId, Guid autorId, Guid utilizadorId, params string[] permissoes)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var perfil = new Perfil($"Perfil {Guid.NewGuid():N}", permissoes, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>());
+        contexto.Add(perfil);
+        await contexto.SaveChangesAsync(ct);
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+        await GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfil.Id, ct);
+        await transaccao.CommitAsync(ct);
+        return perfil;
+    }
+
+    /// <summary>Liga o <c>MudarPalavraPasse</c> directo na base, sem mexer no carimbo.</summary>
+    public async Task LigarMudarPalavraPasseAsync(Guid id)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.MudarPalavraPasse, true), TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Lê o utilizador num contexto novo, sem tracking; nulo se não existir.</summary>
     public async Task<Utilizador?> LerUtilizadorAsync(Guid id)
     {
@@ -151,7 +241,8 @@ public sealed class HostApi : IAsyncDisposable
         await _aplicacao.DisposeAsync();
     }
 
-    private static Utilizador NovoUtilizador() => new("Utilizador de teste", $"{Guid.NewGuid():N}@exemplo.test");
+    private static Utilizador NovoUtilizador(bool administradorInstalacao = false) =>
+        new("Utilizador de teste", $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
 
     private static async Task<string> CriarBaseAsync(ContentorSgbd contentor)
     {

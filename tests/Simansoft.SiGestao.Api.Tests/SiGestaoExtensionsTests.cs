@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,5 +106,27 @@ public class SiGestaoExtensionsTests
         Assert.Equal(original.Code, erro.Code);
         Assert.False(string.IsNullOrWhiteSpace(erro.Description));
         Assert.NotEqual(original.Description, erro.Description);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("semponto")]
+    [InlineData("a.B")]
+    public async Task ExigePermissao_CodigoInvalido_LancaArgumentException(string codigo)
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+        var endpoint = aplicacao.MapGet("/x", () => "ok");
+
+        Assert.Throws<ArgumentException>(() => endpoint.ExigePermissao(codigo));
+    }
+
+    [Fact]
+    public async Task MapSiGestao_SemUseSiGestao_LancaInvalidOperationException()
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapSiGestao());
+
+        Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
     }
 }

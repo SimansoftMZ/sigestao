@@ -32,6 +32,7 @@ public class PedidoTests(ContentoresSgbd contentores)
     {
         NaoGuid,
         DoisValores,
+        Vazio,
     }
 
     public enum Exigencia
@@ -76,7 +77,7 @@ public class PedidoTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, Sessao>> CasosSessao => Sgbds.Com(Sessao.SemToken, Sessao.TokenInvalido, Sessao.TokenExpirado);
 
-    public static IEnumerable<TheoryDataRow<string, Valor>> CasosValor => Sgbds.Com(Valor.NaoGuid, Valor.DoisValores);
+    public static IEnumerable<TheoryDataRow<string, Valor>> CasosValor => Sgbds.Com(Valor.NaoGuid, Valor.DoisValores, Valor.Vazio);
 
     public static IEnumerable<TheoryDataRow<string, Exigencia>> CasosExigencia => Sgbds.Com(Exigencia.ExigeEmpresa, Exigencia.ExigePermissao);
 
@@ -177,9 +178,13 @@ public class PedidoTests(ContentoresSgbd contentores)
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var utilizador = await host.CriarUtilizadorAsync();
         var (acesso, _) = await host.ObterTokensAsync(utilizador);
-        var cabecalho = valor == Valor.NaoGuid
-            ? new StringValues("nao-e-um-guid")
-            : new StringValues([Guid.NewGuid().ToString(), Guid.NewGuid().ToString()]);
+        // StringValues("") tem Count 1: o auxiliar envia o cabeçalho X-Empresa presente, com valor vazio.
+        var cabecalho = valor switch
+        {
+            Valor.NaoGuid => new StringValues("nao-e-um-guid"),
+            Valor.Vazio => new StringValues(string.Empty),
+            _ => new StringValues([Guid.NewGuid().ToString(), Guid.NewGuid().ToString()]),
+        };
 
         using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado", acesso, cabecalho);
 

@@ -30,7 +30,9 @@ internal static class PedidoMiddleware
         catch (BadHttpRequestException e) when (!ctx.Response.HasStarted)
         {
             // Não se usa a mensagem da excepção: pode trazer partes do corpo.
-            await RecusarAsync(ctx, e.StatusCode, "O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros.");
+            await RecusarAsync(ctx, e.StatusCode, e.StatusCode == StatusCodes.Status400BadRequest
+                ? "O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros."
+                : "O pedido não se consegue ler.");
             return;
         }
 
@@ -78,11 +80,11 @@ internal static class PedidoMiddleware
             return;
         }
 
-        var cabecalho = ctx.Request.Headers[CabecalhoEmpresa];
-        var comEmpresa = cabecalho.Count > 0;
+        var comEmpresa = ctx.Request.Headers.ContainsKey(CabecalhoEmpresa);
         if (comEmpresa)
         {
-            if (cabecalho.Count > 1 || !Guid.TryParse(cabecalho[0], out var empresaId))
+            var cabecalho = ctx.Request.Headers[CabecalhoEmpresa];
+            if (cabecalho.Count != 1 || !Guid.TryParse(cabecalho[0], out var empresaId))
             {
                 await RecusarAsync(ctx, StatusCodes.Status400BadRequest, "O cabeçalho X-Empresa tem de ter um só identificador de empresa (GUID).");
                 return;

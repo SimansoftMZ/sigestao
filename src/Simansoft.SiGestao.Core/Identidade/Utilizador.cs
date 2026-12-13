@@ -103,17 +103,17 @@ public sealed class Utilizador : Entidade
         }
     }
 
-    /// <summary>Carimbo de segurança (32 caracteres hexadecimais); invalida as sessões quando muda.</summary>
-    public string CarimboSeguranca { get; private set; }
+    /// <summary>Carimbo de segurança (valor aleatório); invalida as sessões quando muda.</summary>
+    public string CarimboSeguranca { get; internal set; }
 
     /// <summary>Hash da palavra-passe, se tiver.</summary>
-    public string? HashPalavraPasse { get; private set; }
+    public string? HashPalavraPasse { get; internal set; }
 
     /// <summary>Tentativas de entrada falhadas seguidas.</summary>
-    public int TentativasFalhadas { get; private set; }
+    public int TentativasFalhadas { get; internal set; }
 
     /// <summary>Fim do bloqueio, em UTC, se estiver bloqueado.</summary>
-    public DateTime? BloqueadoAte { get; private set; }
+    public DateTime? BloqueadoAte { get; internal set; }
 
     /// <summary>Indica se tem de mudar a palavra-passe na próxima entrada.</summary>
     public bool MudarPalavraPasse { get; private set; }

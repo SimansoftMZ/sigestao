@@ -1,0 +1,109 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+using Simansoft.SiGestao.Core.Dados;
+using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
+
+namespace Simansoft.SiGestao.Api.Tests;
+
+public class SiGestaoExtensionsTests
+{
+    private static readonly IdentityErrorDescriber Base = new();
+
+    // Um nome por método público do IdentityErrorDescriber do .NET 11 (lista explícita, sem reflexão).
+    public static TheoryData<string> Metodos =>
+    [
+        nameof(IdentityErrorDescriber.DefaultError),
+        nameof(IdentityErrorDescriber.ConcurrencyFailure),
+        nameof(IdentityErrorDescriber.PasswordMismatch),
+        nameof(IdentityErrorDescriber.InvalidToken),
+        nameof(IdentityErrorDescriber.RecoveryCodeRedemptionFailed),
+        nameof(IdentityErrorDescriber.LoginAlreadyAssociated),
+        nameof(IdentityErrorDescriber.InvalidUserName),
+        nameof(IdentityErrorDescriber.InvalidEmail),
+        nameof(IdentityErrorDescriber.DuplicateUserName),
+        nameof(IdentityErrorDescriber.DuplicateEmail),
+        nameof(IdentityErrorDescriber.InvalidRoleName),
+        nameof(IdentityErrorDescriber.DuplicateRoleName),
+        nameof(IdentityErrorDescriber.UserAlreadyHasPassword),
+        nameof(IdentityErrorDescriber.UserLockoutNotEnabled),
+        nameof(IdentityErrorDescriber.UserAlreadyInRole),
+        nameof(IdentityErrorDescriber.UserNotInRole),
+        nameof(IdentityErrorDescriber.PasswordTooShort),
+        nameof(IdentityErrorDescriber.PasswordRequiresUniqueChars),
+        nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric),
+        nameof(IdentityErrorDescriber.PasswordRequiresDigit),
+        nameof(IdentityErrorDescriber.PasswordRequiresLower),
+        nameof(IdentityErrorDescriber.PasswordRequiresUpper),
+    ];
+
+    private static IdentityError Chamar(IdentityErrorDescriber descritor, string metodo) => metodo switch
+    {
+        nameof(IdentityErrorDescriber.DefaultError) => descritor.DefaultError(),
+        nameof(IdentityErrorDescriber.ConcurrencyFailure) => descritor.ConcurrencyFailure(),
+        nameof(IdentityErrorDescriber.PasswordMismatch) => descritor.PasswordMismatch(),
+        nameof(IdentityErrorDescriber.InvalidToken) => descritor.InvalidToken(),
+        nameof(IdentityErrorDescriber.RecoveryCodeRedemptionFailed) => descritor.RecoveryCodeRedemptionFailed(),
+        nameof(IdentityErrorDescriber.LoginAlreadyAssociated) => descritor.LoginAlreadyAssociated(),
+        nameof(IdentityErrorDescriber.InvalidUserName) => descritor.InvalidUserName("ana"),
+        nameof(IdentityErrorDescriber.InvalidEmail) => descritor.InvalidEmail("ana"),
+        nameof(IdentityErrorDescriber.DuplicateUserName) => descritor.DuplicateUserName("ana"),
+        nameof(IdentityErrorDescriber.DuplicateEmail) => descritor.DuplicateEmail("ana"),
+        nameof(IdentityErrorDescriber.InvalidRoleName) => descritor.InvalidRoleName("papel"),
+        nameof(IdentityErrorDescriber.DuplicateRoleName) => descritor.DuplicateRoleName("papel"),
+        nameof(IdentityErrorDescriber.UserAlreadyHasPassword) => descritor.UserAlreadyHasPassword(),
+        nameof(IdentityErrorDescriber.UserLockoutNotEnabled) => descritor.UserLockoutNotEnabled(),
+        nameof(IdentityErrorDescriber.UserAlreadyInRole) => descritor.UserAlreadyInRole("papel"),
+        nameof(IdentityErrorDescriber.UserNotInRole) => descritor.UserNotInRole("papel"),
+        nameof(IdentityErrorDescriber.PasswordTooShort) => descritor.PasswordTooShort(12),
+        nameof(IdentityErrorDescriber.PasswordRequiresUniqueChars) => descritor.PasswordRequiresUniqueChars(1),
+        nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric) => descritor.PasswordRequiresNonAlphanumeric(),
+        nameof(IdentityErrorDescriber.PasswordRequiresDigit) => descritor.PasswordRequiresDigit(),
+        nameof(IdentityErrorDescriber.PasswordRequiresLower) => descritor.PasswordRequiresLower(),
+        nameof(IdentityErrorDescriber.PasswordRequiresUpper) => descritor.PasswordRequiresUpper(),
+        _ => throw new ArgumentOutOfRangeException(nameof(metodo), metodo, "Método desconhecido."),
+    };
+
+    [Fact]
+    public void AddSiGestao_ContextoDaDistro_ResolveComoSiGestaoDbContextNoMesmoAmbito()
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddScoped<EmpresaActual>();
+        servicos.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        servicos.AddSiGestao<ContextoApiTeste>();
+
+        using var fornecedor = servicos.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        using var primeiro = fornecedor.CreateScope();
+        using var segundo = fornecedor.CreateScope();
+
+        var base1 = primeiro.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
+        var concreto1 = primeiro.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var base2 = segundo.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
+        Assert.Same(concreto1, base1);
+        Assert.NotSame(base1, base2);
+        Assert.NotNull(primeiro.ServiceProvider.GetRequiredService<UserManager<Utilizador>>());
+        Assert.NotNull(primeiro.ServiceProvider.GetRequiredService<SignInManager<Utilizador>>());
+    }
+
+    [Theory]
+    [MemberData(nameof(Metodos))]
+    public void DescritorErros_CadaErro_MensagemEmPortuguesComCodigoOriginal(string metodo)
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSiGestao<ContextoApiTeste>();
+        using var fornecedor = servicos.BuildServiceProvider();
+        using var ambito = fornecedor.CreateScope();
+        var descritor = ambito.ServiceProvider.GetRequiredService<IdentityErrorDescriber>();
+
+        var erro = Chamar(descritor, metodo);
+        var original = Chamar(Base, metodo);
+
+        Assert.Equal(original.Code, erro.Code);
+        Assert.False(string.IsNullOrWhiteSpace(erro.Description));
+        Assert.NotEqual(original.Description, erro.Description);
+    }
+}

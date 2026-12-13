@@ -159,6 +159,29 @@ O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador
 - **Interceptores.** `BaseTeste.Abrir(empresa, params IInterceptor[] interceptores)` aceita interceptores do EF. O `NumeradorTests` usa-os para simular uma gravação que falha (`FalhaNaGravacao`).
 - **LocalDB.** Se o teste der timeout de ligação no LocalDB, aplica-se o arranque explícito da instância descrito em [Instância externa de SQL Server](#instância-externa-de-sql-server).
 
+## API HTTP (`Api.Tests`)
+
+O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre o `TestServer` (`Microsoft.AspNetCore.TestHost`). Não sobe a Comunidade nem usa o `Mvc.Testing`: cada teste monta o seu host com `AddSiGestao<ContextoApiTeste>()` e `MapSiGestao()`.
+
+- **`Sgbds`:** as linhas de `Theory` por SGBD, como no `Core.Tests`. `Sgbds.Todos` dá PostgreSQL e SQL Server; `Sgbds.Com(...)` cruza-as com outros valores. As linhas levam o trait `Sgbd`. A fixture `ContentoresSgbd` declara-se no próprio `Sgbds.cs`.
+- **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções e a `EmpresaActual`.
+- **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd)` monta-o e arranca-o. Expõe:
+  - `Cliente`, o `HttpClient` do `TestServer`; `Servicos`, para resolver serviços; `Relogio` e `Logs`;
+  - `CriarUtilizadorAsync(palavraPasse?)`, pelo `UserManager`, com email único `<guid>@exemplo.test`; sem palavra-passe indicada, usa `PalavraPasseDeTeste`;
+  - `GravarUtilizadorAsync()`, pelo contexto e sem palavra-passe, para o utilizador que nunca a definiu;
+  - `EntrarAsync`, `RenovarAsync` e `LerUtilizadorAsync` (contexto novo, sem tracking);
+  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção;
+  - `ConferirProblemaAsync`, que confere o estado, o `application/problem+json` e o `detail` exacto.
+- **Base partilhada:** cada SGBD tem uma base para todo o assembly, criada uma vez com `EnsureCreatedAsync`. O `HostApi` guarda-a num dicionário estático de `Lazy<Task>`. Cada teste tem o seu host e os seus utilizadores, com emails únicos, e nenhum teste conta linhas globais. As fases seguintes que precisem de uma base sem dados de outros testes acrescentam essa opção ao `HostApi`.
+- **`RelogioAjustavel`:** um `TimeProvider` cujo `Agora` o teste ajusta, e que começa na hora actual. É o relógio que a validade dos tokens usa (o handler bearer e o `renovar` lêem o `TimeProvider` do contentor). O `RelogioFixo` do kit não serve, porque não avança. Os testes do bloqueio comparam com o relógio real, que o `RelogioAjustavel` não altera.
+- **`LogsCapturados`:** um `ILoggerProvider` com nível `Trace`, que guarda a mensagem formatada e a excepção de cada registo. O teste do fluxo completo exige que haja registos, para não passar com a captura desligada, e confere que nenhuma palavra-passe, token ou hash aparece neles.
+- **Interruptor do JSON:** o `.csproj` tem `JsonSerializerIsReflectionEnabledByDefault=false`. Se o servidor serializar um tipo sem source generator, falha já em JIT, e não só em AOT. Os pedidos enviam-se com `JsonContent.Create(pedido, SiGestaoJsonContext.Default.PedidoEntrar)`, o que confirma também os nomes em camelCase.
+- **Unitários no mesmo projecto:** `SiGestaoExtensionsTests` não tem trait `Sgbd`, por isso corre também em `windows-latest` e `macos-26-intel`.
+
+O `tests/Simansoft.SiGestao.Api.Contracts.Tests` tem o mesmo interruptor do JSON e testa a ida e volta de cada DTO pelo `SiGestaoJsonContext`, com as propriedades em camelCase.
+
+Os testes de integração têm o trait `Sgbd` e correm nas linhas de SGBD da [matriz do CI](#matriz-do-ci).
+
 ## Nomes
 
 Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só comportamento.

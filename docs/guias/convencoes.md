@@ -116,3 +116,12 @@
 - Limites conhecidos:
   - No SQL Server com READ COMMITTED por bloqueios (contentor e LocalDB), desactivar ou retirar a marca a um administrador pode esperar por escritas pendentes noutros utilizadores; não perde dados, e só um índice novo, que é uma migração, o fecha.
   - `CriarPerfilAdministradorAsync` com um utilizador que já tem acesso à empresa, ou com duas chamadas em simultâneo, responde com `DbUpdateException` dos índices únicos, fora das recusas acima; só o caminho de reparação o faz.
+
+## Utilizador e API
+
+- Só o `UtilizadorStore` escreve no `Utilizador` o hash da palavra-passe, o carimbo de segurança, as tentativas falhadas e o fim do bloqueio (`HashPalavraPasse`, `CarimboSeguranca`, `TentativasFalhadas`, `BloqueadoAte`). Na criação, o construtor do `Utilizador` põe o carimbo. Os setters são `internal` porque o `Api` os vê pelo `InternalsVisibleTo`; a regra é convenção, verificada pelo `revisor-pr`.
+- `Activo` e `AdministradorInstalacao` alteram-se só pelo `GestorAcessos`, como os acessos.
+- Um DTO de pedido tem o prefixo `Pedido` (`PedidoEntrar`, `PedidoRenovar`); uma resposta própria tem o prefixo `Resposta`. As propriedades são em português (`palavraPasse`, `tokenRenovacao`), em camelCase no JSON. A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, em inglês, porque é o que o framework escreve.
+- Cada DTO novo entra no `SiGestaoJsonContext`, com `[JsonSerializable]`.
+- Os DTO ficam na raiz de `Simansoft.SiGestao.Api.Contracts`, e não em pastas por módulo, porque uma pasta obrigaria a um namespace diferente do projecto. É a excepção à regra das pastas, aceite no plano da fase 5.
+- Os endpoints de autenticação são os únicos anónimos da API: `entrar` e `renovar` têm `AllowAnonymous()` no grupo `/v1/seguranca/autenticacao`. Os restantes exigem autenticação a partir da fase 6 (ver [API HTTP](api.md)).

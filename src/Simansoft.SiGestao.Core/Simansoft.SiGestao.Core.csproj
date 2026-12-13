@@ -2,5 +2,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <InternalsVisibleTo Include="Simansoft.SiGestao.Core.Tests" />
+    <InternalsVisibleTo Include="Simansoft.SiGestao.Api" />
   </ItemGroup>
 </Project>

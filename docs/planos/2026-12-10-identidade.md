@@ -129,7 +129,7 @@ O `IsolamentoInterceptor` não precisa de mudar: aceita o `ExecuteUpdate` que s�
 
 **Testes:**
 - unitários (`Api.Contracts.Tests`): ida e volta em JSON de cada DTO pelo `SiGestaoJsonContext`, com as propriedades em camelCase;
-- integração, nos SGBD (`Api.Tests`): entrar com sucesso devolve o `AccessTokenResponse` com `expiresIn` de 3 600; palavra-passe errada, utilizador inexistente, inactivo e sem palavra-passe respondem 401 com a mesma mensagem; 5 falhas bloqueiam, também um utilizador novo; a mensagem de bloqueio só aparece com a palavra-passe certa, e conferi-la não conta como falha; renovar devolve tokens novos; renovar recusa um token expirado, um utilizador inactivo e um carimbo diferente; uma palavra-passe de 11 caracteres é recusada e uma de 12 só com letras é aceite; os erros do Identity saem em português; os logs capturados não contêm palavras-passe nem tokens; o store grava e lê cada campo que o Identity lhe pede.
+- integração, nos SGBD (`Api.Tests`): entrar com sucesso devolve o `AccessTokenResponse` com `expiresIn` de 3 600; palavra-passe errada, utilizador inexistente, inactivo e sem palavra-passe respondem 401 com a mesma mensagem; 5 falhas bloqueiam, também um utilizador novo; durante o bloqueio a resposta é a genérica com a palavra-passe certa ou errada, sem a conferir (decisão do responsável em 2026-12-13, que mudou a secção 6 da especificação); renovar devolve tokens novos; renovar recusa um token expirado, um utilizador inactivo e um carimbo diferente; uma palavra-passe de 11 caracteres é recusada e uma de 12 só com letras é aceite; os erros do Identity saem em português; os logs capturados não contêm palavras-passe nem tokens; o store grava e lê cada campo que o Identity lhe pede.
 
 **Etapas condicionais:** revisão de dados, não. Documentação: `api.md` (novo: autenticação, erros e versionamento), `visao-geral.md` (projectos `Api`, `Api.Contracts` e `Api.Client` no diagrama), `testes.md` (testes da API com o `TestServer`) e um ADR novo que substitui o 0020, com as três chamadas e o `AddSiGestao<TContexto>()` (dúvida 2).
 
@@ -139,7 +139,8 @@ O `IsolamentoInterceptor` não precisa de mudar: aceita o `ExecuteUpdate` que s�
 - middleware, com no máximo duas queries sem tracking: lê o utilizador do token (401 se não existir, estiver inactivo ou tiver outro carimbo), aplica a palavra-passe temporária e, havendo `X-Empresa`, lê o acesso, define a `EmpresaActual` uma vez e preenche o `AcessoActual`;
 - autorização por metadados: autenticação por omissão, `.ExigeEmpresa()`, `.ExigePermissao("Codigo")` e `.ExigeAdministradorInstalacao()`;
 - `GET /v1/seguranca/eu` e `POST /v1/seguranca/eu/palavra-passe`;
-- `UseSiGestao()`, que põe por ordem a autenticação, o middleware e a autorização (dúvida 2).
+- `UseSiGestao()`, que põe por ordem a autenticação, o middleware e a autorização (dúvida 2);
+- as recusas de JSON inválido em `ProblemDetails` com `detail` em português, para todas as rotas: hoje um corpo `null` ou vazio responde 400 sem corpo, e um JSON malformado ou com um tipo errado responde `problem+json` em inglês (achado da revisão do pull request da fase 5, adiado pelo responsável em 2026-12-13).
 
 **Ficheiros:**
 - criar no `Api` o middleware, o `AcessoActual`, os metadados e os dois endpoints; alterar o registo e o mapa da fase 5;
@@ -153,7 +154,8 @@ O `IsolamentoInterceptor` não precisa de mudar: aceita o `ExecuteUpdate` que s�
 - `X-Empresa` que não é um `Guid` responde 400; em falta num endpoint com `.ExigeEmpresa()` responde 400 e diz qual cabeçalho falta; sem acesso responde 403, igual para uma empresa que não existe; um pedido anónimo ignora o cabeçalho;
 - `.ExigePermissao`: 403 sem a permissão e 200 com ela; o perfil Administrador passa em qualquer permissão, incluindo uma registada só pelo teste; `.ExigeAdministradorInstalacao`: 403 e 200; um endpoint sem metadados exige autenticação;
 - `GET eu` devolve os dados do utilizador e as empresas a que tem acesso, com o nome do perfil e se é Administrador;
-- um pedido autenticado com empresa faz duas queries antes do endpoint, contadas por um interceptor de comandos.
+- um pedido autenticado com empresa faz duas queries antes do endpoint, contadas por um interceptor de comandos;
+- corpo `null`, vazio, malformado e com um tipo errado, no `entrar` e no `renovar`, respondem 400 em `application/problem+json` com `detail` em português.
 
 Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam nas fases 8 a 10; aqui provam-se com endpoints que o teste mapeia no grupo `/v1` (interpretação 7).
 

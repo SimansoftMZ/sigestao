@@ -1,0 +1,92 @@
+using System.Security.Claims;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+
+using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Core.Dados;
+using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
+
+namespace Simansoft.SiGestao.Api.Seguranca;
+
+/// <summary>Endpoints do próprio utilizador: <c>GET eu</c> e <c>POST eu/palavra-passe</c>; valem com a palavra-passe temporária.</summary>
+internal static class EuEndpoints
+{
+    public static void MapEu(this RouteGroupBuilder v1)
+    {
+        var grupo = v1.MapGroup("/seguranca/eu").WithMetadata(new ExigenciaPedido { PermitePalavraPasseTemporaria = true });
+        grupo.MapGet(string.Empty, ObterAsync);
+        grupo.MapPost("/palavra-passe", MudarPalavraPasseAsync);
+    }
+
+    private static async Task<IResult> ObterAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, CancellationToken ct)
+    {
+        _ = Guid.TryParse(quem.FindFirstValue(ClaimTypes.NameIdentifier), out var id);
+        var utilizador = await contexto.Set<Utilizador>().AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new { u.Nome, u.Email, u.AdministradorInstalacao, u.MudarPalavraPasse })
+            .FirstOrDefaultAsync(ct);
+        if (utilizador is null)
+        {
+            return TypedResults.Problem(AutenticacaoEndpoints.MensagemRenovacao, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var filtro = new[] { ModeloExtensions.FiltroEmpresa };
+        var empresas = await (
+            from a in contexto.Set<Acesso>().IgnoreQueryFilters(filtro).AsNoTracking()
+            where a.UtilizadorId == id
+            join p in contexto.Set<Perfil>().IgnoreQueryFilters(filtro) on new { a.EmpresaId, a.PerfilId } equals new { p.EmpresaId, PerfilId = p.Id }
+            join e in contexto.Set<Empresa>() on a.EmpresaId equals e.Id
+            orderby e.Nome, e.Id
+            select new RespostaEuEmpresa(e.Id, e.Nome, p.Nome, p.Administrador)).ToListAsync(ct);
+
+        return TypedResults.Ok(new RespostaEu(id, utilizador.Nome, utilizador.Email, utilizador.AdministradorInstalacao, utilizador.MudarPalavraPasse, empresas));
+    }
+
+    private static async Task<IResult> MudarPalavraPasseAsync(
+        PedidoMudarPalavraPasse pedido,
+        ClaimsPrincipal quem,
+        UserManager<Utilizador> utilizadores,
+        SignInManager<Utilizador> sessoes)
+    {
+        if (string.IsNullOrEmpty(pedido.PalavraPasseActual) || string.IsNullOrEmpty(pedido.PalavraPasseNova))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe actual e a nova.");
+        }
+
+        if (await utilizadores.GetUserAsync(quem) is not { } utilizador)
+        {
+            return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
+        }
+
+        if (await utilizadores.IsLockedOutAsync(utilizador))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.");
+        }
+
+        if (!await utilizadores.CheckPasswordAsync(utilizador, pedido.PalavraPasseActual))
+        {
+            await utilizadores.AccessFailedAsync(utilizador);
+            return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe actual está errada.");
+        }
+
+        // O ChangePasswordAsync grava o hash, o carimbo novo e esta marca num só SaveChanges.
+        utilizador.MudarPalavraPasse = false;
+        var resultado = await utilizadores.ChangePasswordAsync(utilizador, pedido.PalavraPasseActual, pedido.PalavraPasseNova);
+        if (!resultado.Succeeded)
+        {
+            return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
+                ? Recusar(StatusCodes.Status409Conflict, "A conta foi alterada entretanto. Tente de novo.")
+                : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
+        }
+
+        return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
+    }
+
+    private static ProblemHttpResult Recusar(int estado, string detalhe) => TypedResults.Problem(detalhe, statusCode: estado);
+}

@@ -1,0 +1,48 @@
+using Microsoft.AspNetCore.Builder;
+
+using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Core.Identidade;
+
+namespace Simansoft.SiGestao.Api;
+
+/// <summary>Exigências de um endpoint ou grupo, conferidas pelo middleware do pedido (<c>UseSiGestao</c>). Cada uma exige também autenticação.</summary>
+[CLSCompliant(false)]
+public static class ExigenciasExtensions
+{
+    /// <summary>Exige o cabeçalho <c>X-Empresa</c> com uma empresa a que o utilizador tem acesso.</summary>
+    /// <typeparam name="TBuilder">Tipo do construtor.</typeparam>
+    /// <param name="construtor">Endpoint ou grupo.</param>
+    /// <returns>O mesmo construtor.</returns>
+    public static TBuilder ExigeEmpresa<TBuilder>(this TBuilder construtor)
+        where TBuilder : IEndpointConventionBuilder =>
+        Exigir(construtor, new ExigenciaPedido { Empresa = true });
+
+    /// <summary>Exige a empresa e que o perfil do utilizador nela tenha a permissão.</summary>
+    /// <typeparam name="TBuilder">Tipo do construtor.</typeparam>
+    /// <param name="construtor">Endpoint ou grupo.</param>
+    /// <param name="codigo">Código da permissão, da forma <c>Area.Accao</c>.</param>
+    /// <returns>O mesmo construtor.</returns>
+    /// <exception cref="ArgumentException">O código não tem a forma de uma permissão.</exception>
+    public static TBuilder ExigePermissao<TBuilder>(this TBuilder construtor, string codigo)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        _ = new Permissao(codigo, "validação do código");
+        return Exigir(construtor, new ExigenciaPedido { Permissao = codigo });
+    }
+
+    /// <summary>Exige que o utilizador seja administrador da instalação.</summary>
+    /// <typeparam name="TBuilder">Tipo do construtor.</typeparam>
+    /// <param name="construtor">Endpoint ou grupo.</param>
+    /// <returns>O mesmo construtor.</returns>
+    public static TBuilder ExigeAdministradorInstalacao<TBuilder>(this TBuilder construtor)
+        where TBuilder : IEndpointConventionBuilder =>
+        Exigir(construtor, new ExigenciaPedido { AdministradorInstalacao = true });
+
+    private static TBuilder Exigir<TBuilder>(TBuilder construtor, ExigenciaPedido exigencia)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        ArgumentNullException.ThrowIfNull(construtor);
+        construtor.Add(b => b.Metadata.Add(exigencia));
+        return construtor.RequireAuthorization();
+    }
+}

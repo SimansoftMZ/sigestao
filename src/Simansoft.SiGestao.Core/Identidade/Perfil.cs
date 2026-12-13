@@ -5,7 +5,7 @@ namespace Simansoft.SiGestao.Core.Identidade;
 /// <summary>Perfil de uma empresa: um nome e um conjunto de permissões do catálogo.</summary>
 public sealed class Perfil : EntidadeDeEmpresa
 {
-    private const string NomeAdministrador = "Administrador";
+    internal const string NomeAdministrador = "Administrador";
     private const string MensagemAdministrador = "O perfil Administrador não se altera nem se apaga.";
 
     private string _nome;

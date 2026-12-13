@@ -35,6 +35,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Utilizador | `Utilizador` | Pessoa que entra no siGestão; é global e chega às empresas por acessos. Substitui a «Conta» do V1 |
 | Perfil | `Perfil` | Conjunto de permissões definido numa empresa; o perfil Administrador tem todas. Substitui o «Grupo de contas» do V1 |
 | Acesso | `Acesso` | Ligação de um utilizador a uma empresa, com um perfil |
+| Gestor de acessos | `GestorAcessos` | Classe do `Core` que cria o perfil Administrador de uma empresa, dá, muda e retira acessos sem escalada de privilégios e protege os últimos administradores |
 | Permissão | `Permissao` | Acção que um perfil autoriza, com código `Area.Accao` declarado por um módulo (por exemplo, `Empresa.Alterar`) |
 | Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões declaradas pelos módulos de uma distro |
 | Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca não dá acesso directo aos dados das empresas, mas a redefinição permite-lhe chegar a qualquer conta, para recuperação |

@@ -122,7 +122,16 @@ Limites desta fase:
 
 ## Erros
 
-Os erros são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
+Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
+
+**JSON inválido, limite desta fase.** Um pedido cujo corpo o ASP.NET Core não consegue ler é recusado antes de chegar ao endpoint, e a resposta ainda não segue a regra acima:
+
+| Corpo do pedido | Resposta |
+|---|---|
+| `null` ou vazio | 400 sem corpo |
+| JSON malformado, ou um campo com o tipo errado | 400 em `application/problem+json`, com `title` e `errors` em inglês e sem `detail` |
+
+O tratamento destas recusas, com `detail` em português, chega na fase 6, no `UseSiGestao()`, para todas as rotas.
 
 Os erros do Identity (`IdentityResult`) também saem em português, com o `Code` original (por exemplo, `PasswordTooShort` ou `DuplicateEmail`). Nesta fase só chegam ao código, porque nenhum endpoint cria ou altera utilizadores. As fases 8 e 10 traduzem-nos em 400 e 409.
 
@@ -151,7 +160,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no plano da identidade:
 
-- **Fase 6:** autenticação por omissão no grupo `/v1`; `UseSiGestao()`; o middleware do pedido, que lê o utilizador do token a cada pedido; o cabeçalho `X-Empresa`, com `AcessoActual` e os metadados `.ExigeEmpresa()`, `.ExigePermissao(...)` e `.ExigeAdministradorInstalacao()`; `eu` e a palavra-passe temporária. A marca `MudarPalavraPasse` existe no modelo, mas nenhum endpoint a aplica antes da fase 6.
+- **Fase 6:** autenticação por omissão no grupo `/v1`; `UseSiGestao()`; as recusas de JSON inválido em `ProblemDetails` com `detail` em português; o middleware do pedido, que lê o utilizador do token a cada pedido; o cabeçalho `X-Empresa`, com `AcessoActual` e os metadados `.ExigeEmpresa()`, `.ExigePermissao(...)` e `.ExigeAdministradorInstalacao()`; `eu` e a palavra-passe temporária. A marca `MudarPalavraPasse` existe no modelo, mas nenhum endpoint a aplica antes da fase 6.
 - **Fase 7:** OpenAPI em `/openapi/v1.json`; a Data Protection da Comunidade; a exigência de HTTPS no guia de distros.
 - **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API.
 - **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).

@@ -155,3 +155,7 @@ Primeiro regresso ao código (2026-12-13), por achados do `revisor-pr` e da leit
 - **Código:** a conta bloqueada junta-se aos casos que vão pelo hash fixo (email inexistente, inactivo, sem palavra-passe), para o tempo de resposta também não a distinguir; o `CheckPasswordAsync` sai do endpoint.
 - **Testes:** `EntrarAsync_ContaBloqueada_SoMostraBloqueioComPalavraPasseCerta` passa a `EntrarAsync_ContaBloqueada_RespondeSempreAMensagemGenerica`; entra `EntrarAsync_BloqueioTerminado_EntraComPalavraPasseCerta`.
 - Substitui, no «Desenho» e na tabela dos testes acima, o que lá está sobre a mensagem de bloqueio.
+
+### Adiado para a fase 6 (2026-12-13)
+
+- **JSON inválido** (revisão do Copilot ao pull request 83). Um corpo `null` ou vazio responde 400 sem corpo; um JSON malformado ou com um tipo errado responde `application/problem+json` com `title` e `errors` em inglês, sem `detail`. Confirmado com um teste descartável nos dois endpoints. Seria o terceiro regresso ao código; o responsável decidiu tratar na fase 6, no `UseSiGestao()`, para todas as rotas. Neste pull request só a documentação muda: o guia da API diz o que acontece hoje, e o índice ganhou a entrega e o teste na fase 6.

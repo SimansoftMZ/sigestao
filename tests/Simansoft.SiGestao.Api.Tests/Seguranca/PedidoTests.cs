@@ -342,4 +342,17 @@ public class PedidoTests(ContentoresSgbd contentores)
 
         await HostApi.ConferirProblemaAsync(resposta, 401, MensagemSemSessao);
     }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Exigencia_OutroEsquemaDeAutenticacao_Responde401(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/v1/teste/outro-esquema");
+        pedido.Headers.Add(EsquemaTeste.Cabecalho, "1");
+
+        using var resposta = await host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+
+        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemSemSessao);
+    }
 }

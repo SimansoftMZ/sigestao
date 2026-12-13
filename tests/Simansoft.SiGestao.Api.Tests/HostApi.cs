@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 
 using Simansoft.SiGestao.Api.Contracts;
@@ -75,6 +77,9 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         construtor.Services.AddSiGestao<ContextoApiTeste>();
 
+        // Esquema à parte (não é o esquema por omissão), para provar políticas que o usam.
+        construtor.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
+
         var aplicacao = construtor.Build();
         aplicacao.UseSiGestao();
         var v1 = aplicacao.MapSiGestao();
@@ -84,6 +89,9 @@ public sealed class HostApi : IAsyncDisposable
         v1.MapGet("/teste/empresa", (EmpresaActual empresa) => empresa.Id.ToString()).ExigeEmpresa();
         v1.MapGet("/teste/permissao", () => "ok").ExigePermissao("Teste.Ler");
         v1.MapGet("/teste/instalacao", () => "ok").ExigeAdministradorInstalacao();
+        v1.MapGet("/teste/outro-esquema", () => "ok")
+            .RequireAuthorization(p => p.AddAuthenticationSchemes(EsquemaTeste.Nome).RequireAuthenticatedUser())
+            .ExigePermissao("Teste.Ler");
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 
         await aplicacao.StartAsync(ct);
@@ -232,6 +240,17 @@ public sealed class HostApi : IAsyncDisposable
         await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
             .Where(u => u.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.MudarPalavraPasse, true), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Grava o hash da palavra-passe de teste no formato antigo do Identity (V2), que o hasher actual aceita mas manda refazer.</summary>
+    public async Task GravarHashAntigoAsync(Guid id)
+    {
+        var hash = new PasswordHasher<Utilizador>(Options.Create(new PasswordHasherOptions { CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2 }))
+            .HashPassword(NovoUtilizador(), PalavraPasseDeTeste);
+        await using var ambito = Servicos.CreateAsyncScope();
+        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.HashPalavraPasse, hash), TestContext.Current.CancellationToken);
     }
 
     /// <summary>Lê o utilizador num contexto novo, sem tracking; nulo se não existir.</summary>

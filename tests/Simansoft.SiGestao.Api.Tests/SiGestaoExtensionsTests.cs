@@ -129,4 +129,28 @@ public class SiGestaoExtensionsTests
 
         Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
     }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoSemUseSiGestao_LancaInvalidOperationException()
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapGroup(string.Empty).MapSiGestao());
+
+        Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoComUseSiGestao_NaoLanca()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.Services.AddAuthentication();
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+
+        var v1 = aplicacao.MapGroup(string.Empty).MapSiGestao();
+
+        Assert.NotNull(v1);
+    }
 }

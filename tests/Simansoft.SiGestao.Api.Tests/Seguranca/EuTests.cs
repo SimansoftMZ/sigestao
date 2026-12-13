@@ -165,6 +165,64 @@ public class EuTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarPalavraPasseAsync_NovaIgualAActual_Responde400ENaoMuda(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await host.LigarMudarPalavraPasseAsync(utilizador.Id);
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseDeTeste, HostApi.PalavraPasseDeTeste));
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, "A palavra-passe nova tem de ser diferente da actual.");
+        var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.Equal(antes.HashPalavraPasse, depois.HashPalavraPasse);
+        Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+        Assert.True(depois.MudarPalavraPasse);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarPalavraPasseAsync_DepoisDeFalhas_RepoeTentativasFalhadas(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        for (var i = 0; i < 4; i++)
+        {
+            using var errada = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseErrada, PalavraPasseNova));
+            await HostApi.ConferirProblemaAsync(errada, 400, "A palavra-passe actual está errada.");
+        }
+
+        Assert.Equal(4, (await host.LerUtilizadorAsync(utilizador.Id))!.TentativasFalhadas);
+
+        using var valida = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseDeTeste, PalavraPasseNova));
+
+        Assert.Equal(200, (int)valida.StatusCode);
+        Assert.Equal(0, (await host.LerUtilizadorAsync(utilizador.Id))!.TentativasFalhadas);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarPalavraPasseAsync_NovaRecusadaComHashAntigo_NaoMudaHashNemCarimbo(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await host.GravarHashAntigoAsync(utilizador.Id);
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseDeTeste, "12345678901"));
+
+        Assert.Equal(400, (int)resposta.StatusCode);
+        var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.Equal(antes.HashPalavraPasse, depois.HashPalavraPasse);
+        Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+    }
+
+    [Theory]
     [MemberData(nameof(CasosPedidoRecusado))]
     public async Task MudarPalavraPasseAsync_PedidoInvalido_Responde400EmPortugues(string sgbd, PedidoRecusado caso)
     {

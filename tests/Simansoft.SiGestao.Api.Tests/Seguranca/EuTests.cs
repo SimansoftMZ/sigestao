@@ -210,8 +210,8 @@ public class EuTests(ContentoresSgbd contentores)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var utilizador = await host.CriarUtilizadorAsync();
-        await host.GravarHashAntigoAsync(utilizador.Id);
         var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        await host.GravarHashAntigoAsync(utilizador.Id);
         var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
 
         using var resposta = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseDeTeste, "12345678901"));

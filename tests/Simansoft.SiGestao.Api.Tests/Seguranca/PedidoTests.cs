@@ -292,6 +292,19 @@ public class PedidoTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Autorizacao_PoliticaRecusada_Responde403EmProblemDetails(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/politica-recusada", acesso);
+
+        await HostApi.ConferirProblemaAsync(resposta, 403, "Não tem permissão para este pedido.");
+    }
+
+    [Theory]
     [MemberData(nameof(CasosMarca))]
     public async Task ExigeAdministradorInstalacao_PorMarca_Responde403Ou200(string sgbd, Marca marca)
     {

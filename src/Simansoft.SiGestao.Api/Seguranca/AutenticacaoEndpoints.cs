@@ -14,11 +14,10 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Endpoints <c>entrar</c> e <c>renovar</c>, anónimos; os tokens emitem-se sempre pelo <see cref="SignInManager{TUser}"/>.</summary>
 internal static class AutenticacaoEndpoints
 {
-    private const string MensagemGenerica = "O email ou a palavra-passe estão errados.";
-    private const string MensagemBloqueio = "A conta está bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
+    private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
     private const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
-    // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não há palavra-passe a conferir: email desconhecido, utilizador inactivo ou sem palavra-passe.
+    // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não se confere a palavra-passe: email desconhecido, utilizador inactivo, sem palavra-passe ou conta bloqueada.
     private static readonly Utilizador Isco = new("Isco", "isco@exemplo.invalid");
     private static string? _hashIsco;
 
@@ -41,7 +40,10 @@ internal static class AutenticacaoEndpoints
         }
 
         var utilizador = await utilizadores.FindByEmailAsync(pedido.Email);
-        if (utilizador is null || !utilizador.Activo || !await utilizadores.HasPasswordAsync(utilizador))
+        if (utilizador is null
+            || !utilizador.Activo
+            || !await utilizadores.HasPasswordAsync(utilizador)
+            || await utilizadores.IsLockedOutAsync(utilizador))
         {
             _hashIsco ??= hasher.HashPassword(Isco, "isco-sem-significado");
             hasher.VerifyHashedPassword(Isco, _hashIsco, pedido.PalavraPasse);
@@ -50,16 +52,9 @@ internal static class AutenticacaoEndpoints
 
         sessoes.AuthenticationScheme = IdentityConstants.BearerScheme;
         var resultado = await sessoes.PasswordSignInAsync(utilizador, pedido.PalavraPasse, isPersistent: false, lockoutOnFailure: true);
-        if (resultado.Succeeded)
-        {
-            // O handler bearer já escreveu a resposta.
-            return TypedResults.Empty;
-        }
 
-        // Só quem sabe a palavra-passe vê o bloqueio; conferir não conta como falha.
-        return resultado.IsLockedOut && await utilizadores.CheckPasswordAsync(utilizador, pedido.PalavraPasse)
-            ? Recusar(MensagemBloqueio)
-            : Recusar(MensagemGenerica);
+        // O handler bearer já escreveu a resposta de sucesso; qualquer outro resultado (incluindo bloqueio por corrida) responde a genérica.
+        return resultado.Succeeded ? TypedResults.Empty : Recusar(MensagemGenerica);
     }
 
     private static async Task<IResult> RenovarAsync(

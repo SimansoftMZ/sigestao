@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Core.Identidade;
@@ -125,11 +126,24 @@ public class RenovarTests(ContentoresSgbd contentores)
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var utilizador = await host.CriarUtilizadorAsync();
         var (_, renovacao) = await EntrarAsync(host, utilizador);
-        await host.DesactivarAsync(utilizador.Id);
+        var antes = await host.LerUtilizadorAsync(utilizador.Id);
+        Assert.NotNull(antes);
+
+        // Directo na base, sem renovar o carimbo: assim só a verificação do estado activo pode recusar.
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+                .Where(u => u.Id == utilizador.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.Activo, false), TestContext.Current.CancellationToken);
+        }
 
         using var resposta = await host.RenovarAsync(renovacao);
 
         await HostApi.ConferirProblemaAsync(resposta, 401, MensagemRenovacao);
+        var depois = await host.LerUtilizadorAsync(utilizador.Id);
+        Assert.NotNull(depois);
+        Assert.False(depois.Activo);
+        Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
     }
 
     [Theory]

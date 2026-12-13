@@ -159,3 +159,7 @@ Primeiro regresso ao código (2026-12-13), por achados do `revisor-pr` e da leit
 ### Adiado para a fase 6 (2026-12-13)
 
 - **JSON inválido** (revisão do Copilot ao pull request 83). Um corpo `null` ou vazio responde 400 sem corpo; um JSON malformado ou com um tipo errado responde `application/problem+json` com `title` e `errors` em inglês, sem `detail`. Confirmado com um teste descartável nos dois endpoints. Seria o terceiro regresso ao código; o responsável decidiu tratar na fase 6, no `UseSiGestao()`, para todas as rotas. Neste pull request só a documentação muda: o guia da API diz o que acontece hoje, e o índice ganhou a entrega e o teste na fase 6.
+
+### Acerto de um teste (2026-12-13), pela revisão do Copilot
+
+- **`RenovarAsync_UtilizadorInactivo_Responde401` não cobria a verificação do estado activo.** Desactivava pelo `GestorAcessos`, que renova o carimbo, e o 401 vinha do `ValidateSecurityStampAsync`. Passa a desactivar directamente na base, sem mexer no carimbo, e confere que o carimbo ficou igual. Sem o `CanSignInAsync` no `renovar`, o teste falha nos dois SGBD (conferido com uma mutação temporária). Só mudou o teste; o código de produção ficou igual.

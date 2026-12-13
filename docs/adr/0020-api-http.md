@@ -1,6 +1,6 @@
 # ADR 0020 — API HTTP
 
-- **Estado:** aceite
+- **Estado:** substituído por ADR 0029
 - **Data:** 2026-11-30
 
 ## Contexto

@@ -53,3 +53,6 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Origem | `Origem` | De onde veio a acção registada na auditoria: `Api`, `Comando` ou `Sistema` |
 | Correlação | `Correlacao` | Identificador comum aos registos de auditoria do mesmo pedido HTTP ou comando |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |
+| Token de acesso | — | Token bearer que a entrada devolve e que um pedido usa para se identificar; vale 1 hora |
+| Token de renovação | `TokenRenovacao` | Token que a entrada devolve com o de acesso; troca-se por tokens novos durante 14 dias, sem pedir a palavra-passe |
+| Bloqueio da conta | `BloqueadoAte` | Suspensão da entrada de um utilizador por 15 minutos, depois de cinco falhas seguidas com a palavra-passe errada |

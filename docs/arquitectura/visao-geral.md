@@ -45,6 +45,16 @@ A base pode ser usada a partir de qualquer linguagem .NET e de qualquer framewor
 
 Ver [ADR 0011](../adr/0011-interface-e-consumidores.md).
 
+## API HTTP
+
+A API HTTP está em dois projectos, e o cliente está previsto:
+
+- `Simansoft.SiGestao.Api`: biblioteca do servidor, com os endpoints, o store do Identity sobre o `SiGestaoDbContext` e os tokens bearer. Depende do `Core` e do `Api.Contracts`. A distro chama `AddSiGestao<TContexto>()`, `UseSiGestao()` (previsto na fase 6) e `MapSiGestao()`.
+- `Simansoft.SiGestao.Api.Contracts`: DTO e `SiGestaoJsonContext`, sem pacotes nem projectos de referência.
+- `Simansoft.SiGestao.Api.Client`: cliente HTTP tipado para as aplicações, previsto para a Fase 3 (ADR 0029). Ainda não existe.
+
+Os endpoints de autenticação estão em `src/Simansoft.SiGestao.Api/Seguranca/`. As rotas e os erros estão em [API HTTP](../guias/api.md). Ver [ADR 0029](../adr/0029-api-http.md), que substitui o [ADR 0020](../adr/0020-api-http.md).
+
 ## Diagrama
 
 ```mermaid
@@ -52,7 +62,9 @@ flowchart TD
     subgraph base["sigestao (AGPL-3.0)"]
         nucleo[Núcleo]
         modulos[Módulos base]
-        contratos[Contratos e cliente HTTP]
+        api["Api: endpoints, Identity e tokens"]
+        apiContratos["Api.Contracts: DTO e JSON"]
+        apiCliente["Api.Client, previsto na Fase 3"]
         subgraph comunidade["Distro Comunidade"]
             comHost[Host Comunidade]
             comData[Comunidade.Data]
@@ -66,6 +78,8 @@ flowchart TD
         migracoes[Migrações por SGBD]
     end
     nucleo --> modulos
+    nucleo --> api
+    api --> apiContratos
     nucleo --> comData
     modulos --> comData
     comData --> migPg
@@ -76,5 +90,6 @@ flowchart TD
     base -- pacotes NuGet --> host
     proprios --> host
     host --> migracoes
-    contratos -- HTTP / OpenAPI --> clientes[MAUI, ASP.NET, Blazor, outros]
+    api -- HTTP / OpenAPI --> clientes[MAUI, ASP.NET, Blazor, outros]
+    apiCliente -.-> clientes
 ```

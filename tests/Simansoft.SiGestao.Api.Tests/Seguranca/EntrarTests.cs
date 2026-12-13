@@ -34,6 +34,12 @@ public class EntrarTests(ContentoresSgbd contentores)
         PalavraPasseNula,
     }
 
+    public enum EmailImpossivel
+    {
+        NaoCaracter,
+        Nulo,
+    }
+
     private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
 
     public static IEnumerable<TheoryDataRow<string, Recusa>> CasosRecusa => Sgbds.Com(Recusa.PalavraPasseErrada, Recusa.Inexistente, Recusa.Inactivo, Recusa.SemPalavraPasse);
@@ -43,6 +49,20 @@ public class EntrarTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Tentativa>> CasosTentativa => Sgbds.Com(Tentativa.Certa, Tentativa.Errada);
 
     public static IEnumerable<TheoryDataRow<string, Falta>> CasosFalta => Sgbds.Com(Falta.EmailVazio, Falta.PalavraPasseNula);
+
+    public static IEnumerable<TheoryDataRow<string, EmailImpossivel>> CasosEmailImpossivel => Sgbds.Com(EmailImpossivel.NaoCaracter, EmailImpossivel.Nulo);
+
+    [Theory]
+    [MemberData(nameof(CasosEmailImpossivel))]
+    public async Task EntrarAsync_EmailImpossivelDePesquisar_Responde401ComMensagemGenerica(string sgbd, EmailImpossivel caso)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var email = caso == EmailImpossivel.NaoCaracter ? "a\uFFFEb@exemplo.mz" : "a\u0000b@exemplo.mz";
+
+        using var resposta = await host.EntrarAsync(email, "palavra-passe-qualquer");
+
+        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemGenerica);
+    }
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]

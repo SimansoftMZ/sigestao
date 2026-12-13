@@ -84,14 +84,13 @@ Recusas, todas em `ProblemDetails`:
 | Estado | Quando | `detail` |
 |---|---|---|
 | 400 | `email` ou `palavraPasse` nulos ou vazios | Indique o email e a palavra-passe. |
-| 401 | palavra-passe errada, email inexistente, utilizador inactivo ou sem palavra-passe | O email ou a palavra-passe estão errados. |
-| 401 | conta bloqueada, só com a palavra-passe certa | A conta está bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde. |
+| 401 | palavra-passe errada, email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada | O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada. |
 
-Os quatro casos da primeira linha de 401 têm a mesma mensagem, para não revelar se o email existe ou se a conta está inactiva.
+Todos os 401 têm a mesma mensagem, para não revelar se o email existe, se a conta está inactiva ou bloqueada, nem se a palavra-passe está certa.
 
-**Bloqueio.** A quinta falha seguida com a palavra-passe errada bloqueia a conta durante **15 minutos** (`BloqueadoAte`) e põe a contagem de falhas a zero. Uma entrada certa põe a contagem a zero. Durante o bloqueio, uma tentativa, certa ou errada, não muda o fim do bloqueio nem a contagem: conferir a palavra-passe não conta como falha, por isso a mensagem de bloqueio só aparece a quem sabe a palavra-passe. O bloqueio vale para todos os utilizadores.
+**Bloqueio.** A quinta falha seguida com a palavra-passe errada bloqueia a conta durante **15 minutos** (`BloqueadoAte`) e põe a contagem de falhas a zero. Uma entrada certa põe a contagem a zero. Durante o bloqueio, o endpoint não confere a palavra-passe: a resposta é a mesma com a palavra-passe certa ou errada, e a tentativa não muda o fim do bloqueio nem a contagem. Se a resposta dependesse da palavra-passe, quem bloqueasse a conta teria tentativas ilimitadas com confirmação. O bloqueio vale para todos os utilizadores.
 
-**Tempo de resposta.** Quando não há palavra-passe para conferir (email inexistente, utilizador inactivo ou sem palavra-passe), o endpoint confere a palavra-passe recebida contra um hash fixo, para o tempo se aproximar do de uma palavra-passe errada. O hash fixo calcula-se no primeiro pedido que precisa dele, que por isso demora mais. Não há teste de tempos: não se afirma que os tempos sejam iguais.
+**Tempo de resposta.** Quando não há palavra-passe para conferir (email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada), o endpoint confere a palavra-passe recebida contra um hash fixo, para o tempo se aproximar do de uma palavra-passe errada. O hash fixo calcula-se no primeiro pedido que precisa dele, que por isso demora mais. Não há teste de tempos: não se afirma que os tempos sejam iguais.
 
 ## Renovar
 

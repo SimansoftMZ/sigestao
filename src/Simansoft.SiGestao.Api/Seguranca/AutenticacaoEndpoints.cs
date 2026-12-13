@@ -1,0 +1,93 @@
+using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+
+using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Core.Identidade;
+
+namespace Simansoft.SiGestao.Api.Seguranca;
+
+/// <summary>Endpoints <c>entrar</c> e <c>renovar</c>, anónimos; os tokens emitem-se sempre pelo <see cref="SignInManager{TUser}"/>.</summary>
+internal static class AutenticacaoEndpoints
+{
+    private const string MensagemGenerica = "O email ou a palavra-passe estão errados.";
+    private const string MensagemBloqueio = "A conta está bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
+    private const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
+
+    // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não há palavra-passe a conferir.
+    private static readonly Utilizador Isco = new("Isco", "isco@exemplo.invalid");
+    private static string? _hashIsco;
+
+    public static void MapAutenticacao(this RouteGroupBuilder v1)
+    {
+        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous();
+        grupo.MapPost("/entrar", EntrarAsync);
+        grupo.MapPost("/renovar", RenovarAsync);
+    }
+
+    private static async Task<IResult> EntrarAsync(
+        PedidoEntrar pedido,
+        UserManager<Utilizador> utilizadores,
+        SignInManager<Utilizador> sessoes,
+        IPasswordHasher<Utilizador> hasher)
+    {
+        if (string.IsNullOrEmpty(pedido.Email) || string.IsNullOrEmpty(pedido.PalavraPasse))
+        {
+            return TypedResults.Problem("Indique o email e a palavra-passe.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var utilizador = await utilizadores.FindByEmailAsync(pedido.Email);
+        if (utilizador is null || !await utilizadores.HasPasswordAsync(utilizador))
+        {
+            _hashIsco ??= hasher.HashPassword(Isco, "isco-sem-significado");
+            hasher.VerifyHashedPassword(Isco, _hashIsco, pedido.PalavraPasse);
+            return Recusar(MensagemGenerica);
+        }
+
+        sessoes.AuthenticationScheme = IdentityConstants.BearerScheme;
+        var resultado = await sessoes.PasswordSignInAsync(utilizador, pedido.PalavraPasse, isPersistent: false, lockoutOnFailure: true);
+        if (resultado.Succeeded)
+        {
+            // O handler bearer já escreveu a resposta.
+            return TypedResults.Empty;
+        }
+
+        // Só quem sabe a palavra-passe vê o bloqueio; conferir não conta como falha.
+        return resultado.IsLockedOut && await utilizadores.CheckPasswordAsync(utilizador, pedido.PalavraPasse)
+            ? Recusar(MensagemBloqueio)
+            : Recusar(MensagemGenerica);
+    }
+
+    private static async Task<IResult> RenovarAsync(
+        PedidoRenovar pedido,
+        SignInManager<Utilizador> sessoes,
+        IOptionsMonitor<BearerTokenOptions> opcoes,
+        TimeProvider relogio)
+    {
+        if (string.IsNullOrEmpty(pedido.TokenRenovacao))
+        {
+            return TypedResults.Problem("Indique o token de renovação.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var bilhete = opcoes.Get(IdentityConstants.BearerScheme).RefreshTokenProtector.Unprotect(pedido.TokenRenovacao);
+        if (bilhete?.Properties.ExpiresUtc is not { } expira || relogio.GetUtcNow() >= expira)
+        {
+            return Recusar(MensagemRenovacao);
+        }
+
+        if (await sessoes.ValidateSecurityStampAsync(bilhete.Principal) is not { } utilizador
+            || !await sessoes.CanSignInAsync(utilizador))
+        {
+            return Recusar(MensagemRenovacao);
+        }
+
+        return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
+    }
+
+    private static ProblemHttpResult Recusar(string mensagem) =>
+        TypedResults.Problem(mensagem, statusCode: StatusCodes.Status401Unauthorized);
+}

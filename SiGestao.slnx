@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Simansoft.SiGestao.Api.Contracts/Simansoft.SiGestao.Api.Contracts.csproj" />
+    <Project Path="src/Simansoft.SiGestao.Api/Simansoft.SiGestao.Api.csproj" />
     <Project Path="src/Simansoft.SiGestao.Comunidade.Data/Simansoft.SiGestao.Comunidade.Data.csproj" />
     <Project Path="src/Simansoft.SiGestao.Comunidade.Migrations.PostgreSql/Simansoft.SiGestao.Comunidade.Migrations.PostgreSql.csproj" />
     <Project Path="src/Simansoft.SiGestao.Comunidade.Migrations.SqlServer/Simansoft.SiGestao.Comunidade.Migrations.SqlServer.csproj" />

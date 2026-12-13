@@ -23,11 +23,19 @@ public class RenovarTests(ContentoresSgbd contentores)
         TokenDeAcesso,
     }
 
+    public enum Limite
+    {
+        QuaseExpirado,
+        Expirado,
+    }
+
     private const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
     public static IEnumerable<TheoryDataRow<string, Valido>> CasosValido => Sgbds.Com(Valido.Novo, Valido.QuaseExpirado);
 
     public static IEnumerable<TheoryDataRow<string, Recusado>> CasosRecusado => Sgbds.Com(Recusado.Expirado, Recusado.Lixo, Recusado.TokenDeAcesso);
+
+    public static IEnumerable<TheoryDataRow<string, Limite>> CasosRelogioAdiantado => Sgbds.Com(Limite.QuaseExpirado, Limite.Expirado);
 
     private static async Task<(string Acesso, string Renovacao)> EntrarAsync(HostApi host, Utilizador utilizador)
     {
@@ -82,6 +90,32 @@ public class RenovarTests(ContentoresSgbd contentores)
         using var resposta = await host.RenovarAsync(token);
 
         await HostApi.ConferirProblemaAsync(resposta, 401, MensagemRenovacao);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosRelogioAdiantado))]
+    public async Task RenovarAsync_RelogioAdiantadoAntesDeEntrar_ValidadeContaDoRelogioDoHost(string sgbd, Limite limite)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        host.Relogio.Agora = host.Relogio.Agora.AddDays(30);
+        var entrada = host.Relogio.Agora;
+        var (acesso, renovacao) = await EntrarAsync(host, utilizador);
+        host.Relogio.Agora = limite == Limite.QuaseExpirado ? entrada.AddDays(14).AddSeconds(-1) : entrada.AddDays(14).AddSeconds(1);
+
+        using var resposta = await host.RenovarAsync(renovacao);
+
+        if (limite == Limite.QuaseExpirado)
+        {
+            Assert.Equal(200, (int)resposta.StatusCode);
+            using var corpo = await HostApi.LerAsync(resposta);
+            Assert.NotEqual(acesso, corpo.RootElement.GetProperty("accessToken").GetString());
+            Assert.NotEqual(renovacao, corpo.RootElement.GetProperty("refreshToken").GetString());
+        }
+        else
+        {
+            await HostApi.ConferirProblemaAsync(resposta, 401, MensagemRenovacao);
+        }
     }
 
     [Theory]

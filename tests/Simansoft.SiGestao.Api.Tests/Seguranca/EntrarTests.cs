@@ -196,6 +196,7 @@ public class EntrarTests(ContentoresSgbd contentores)
         using var renovada = await host.RenovarAsync(renovacao);
 
         Assert.Equal(200, (int)renovada.StatusCode);
+        Assert.NotEmpty(host.Logs.Registos);
         string[] segredos = [HostApi.PalavraPasseDeTeste, HostApi.PalavraPasseErrada, acesso, renovacao, hash];
         foreach (var (mensagem, excepcao) in host.Logs.Registos)
         {

@@ -129,6 +129,53 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_DepoisDeFalhaDeConcorrencia_VoltaAFalhar(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await using var primeiro = host.Servicos.CreateAsyncScope();
+        await using var segundo = host.Servicos.CreateAsyncScope();
+        var gestor1 = primeiro.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+        var gestor2 = segundo.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+        var u1 = (await gestor1.FindByIdAsync(utilizador.Id.ToString()))!;
+        var u2 = (await gestor2.FindByIdAsync(utilizador.Id.ToString()))!;
+        Assert.True((await gestor1.UpdateSecurityStampAsync(u1)).Succeeded);
+        var gravado = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.False((await gestor2.UpdateSecurityStampAsync(u2)).Succeeded);
+
+        var resultado = await gestor2.UpdateSecurityStampAsync(u2);
+
+        Assert.False(resultado.Succeeded);
+        var erro = Assert.Single(resultado.Errors);
+        Assert.Equal(new IdentityErrorDescriber().ConcurrencyFailure().Code, erro.Code);
+        var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.Equal(gravado.CarimboSeguranca, depois.CarimboSeguranca);
+        Assert.Equal(gravado.Versao, depois.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_InstanciaNaoSeguida_Grava(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        // A operação altera a instância em memória: guardam-se os valores de antes.
+        var (carimboAntes, versaoAntes) = (antes.CarimboSeguranca, antes.Versao);
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+
+        var resultado = await gestor.UpdateSecurityStampAsync(antes);
+
+        Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.NotEqual(carimboAntes, depois.CarimboSeguranca);
+        Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+        Assert.Equal(versaoAntes + 1, depois.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task CreateAsync_PalavraPasseCom11Caracteres_Recusa(string sgbd)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);

@@ -34,8 +34,7 @@ public class EntrarTests(ContentoresSgbd contentores)
         PalavraPasseNula,
     }
 
-    private const string MensagemGenerica = "O email ou a palavra-passe estão errados.";
-    private const string MensagemBloqueio = "A conta está bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
+    private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
 
     public static IEnumerable<TheoryDataRow<string, Recusa>> CasosRecusa => Sgbds.Com(Recusa.PalavraPasseErrada, Recusa.Inexistente, Recusa.Inactivo, Recusa.SemPalavraPasse);
 
@@ -145,7 +144,7 @@ public class EntrarTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(CasosTentativa))]
-    public async Task EntrarAsync_ContaBloqueada_SoMostraBloqueioComPalavraPasseCerta(string sgbd, Tentativa tentativa)
+    public async Task EntrarAsync_ContaBloqueada_RespondeSempreAMensagemGenerica(string sgbd, Tentativa tentativa)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var utilizador = await host.CriarUtilizadorAsync();
@@ -159,11 +158,38 @@ public class EntrarTests(ContentoresSgbd contentores)
 
         using var resposta = await host.EntrarAsync(utilizador.Email, certa ? HostApi.PalavraPasseDeTeste : HostApi.PalavraPasseErrada);
 
-        await HostApi.ConferirProblemaAsync(resposta, 401, certa ? MensagemBloqueio : MensagemGenerica);
+        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemGenerica);
         var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
         Assert.NotNull(antes.BloqueadoAte);
         Assert.Equal(antes.BloqueadoAte, depois.BloqueadoAte);
         Assert.Equal(antes.TentativasFalhadas, depois.TentativasFalhadas);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarAsync_BloqueioTerminado_EntraComPalavraPasseCerta(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        for (var i = 0; i < 5; i++)
+        {
+            using var falha = await host.EntrarAsync(utilizador.Email, HostApi.PalavraPasseErrada);
+        }
+
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = await gestor.FindByIdAsync(utilizador.Id.ToString());
+            var resultado = await gestor.SetLockoutEndDateAsync(carregado!, DateTimeOffset.UtcNow.AddMinutes(-1));
+            Assert.True(resultado.Succeeded);
+        }
+
+        using var resposta = await host.EntrarAsync(utilizador.Email, HostApi.PalavraPasseDeTeste);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await HostApi.LerAsync(resposta);
+        Assert.False(string.IsNullOrEmpty(corpo.RootElement.GetProperty("accessToken").GetString()));
+        Assert.False(string.IsNullOrEmpty(corpo.RootElement.GetProperty("refreshToken").GetString()));
     }
 
     [Theory]

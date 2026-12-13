@@ -54,6 +54,20 @@ internal static class PedidoMiddleware
             return;
         }
 
+        if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+        {
+            // Outro esquema de autenticação misturaria identidades com as exigências do siGestão.
+            var politica = await AuthorizationPolicy.CombineAsync(
+                ctx.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>(),
+                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
+                endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>());
+            if (politica is not null && politica.AuthenticationSchemes.Any(e => e != IdentityConstants.BearerScheme))
+            {
+                throw new InvalidOperationException(
+                    $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e uma política com outro esquema de autenticação; só o esquema bearer do siGestão é aceite.");
+            }
+        }
+
         if (ctx.User.Identity?.IsAuthenticated != true)
         {
             // Outro esquema de autenticação não passa por aqui: com exigências, recusa-se já.

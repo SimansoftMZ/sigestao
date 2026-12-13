@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -162,6 +163,26 @@ public sealed class HostApi : IAsyncDisposable
         }
 
         return Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Envia um GET com o cabeçalho <c>X-Empresa</c> vazio directo ao servidor: o <see cref="HttpClient"/> não envia cabeçalhos de valor vazio.</summary>
+    public Task<HttpContext> PedidoComEmpresaVaziaAsync(string rota, string tokenAcesso) =>
+        _aplicacao.GetTestServer().SendAsync(ctx =>
+        {
+            ctx.Request.Method = "GET";
+            ctx.Request.Path = rota;
+            ctx.Request.Headers.Authorization = "Bearer " + tokenAcesso;
+            ctx.Request.Headers["X-Empresa"] = string.Empty;
+        });
+
+    /// <summary>Como <see cref="ConferirProblemaAsync(HttpResponseMessage, int, string)"/>, para a resposta de um <see cref="HttpContext"/>.</summary>
+    public static async Task ConferirProblemaAsync(HttpContext contexto, int estado, string detalhe)
+    {
+        Assert.Equal(estado, contexto.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", contexto.Response.ContentType);
+        using var leitor = new StreamReader(contexto.Response.Body);
+        using var documento = JsonDocument.Parse(await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(detalhe, documento.RootElement.GetProperty("detail").GetString());
     }
 
     /// <summary>Grava uma empresa <c>PT</c> (sem empresa activa) e cria o perfil Administrador e o acesso do utilizador, numa transacção.</summary>

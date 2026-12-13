@@ -178,13 +178,17 @@ public class PedidoTests(ContentoresSgbd contentores)
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var utilizador = await host.CriarUtilizadorAsync();
         var (acesso, _) = await host.ObterTokensAsync(utilizador);
-        // StringValues("") tem Count 1: o auxiliar envia o cabeçalho X-Empresa presente, com valor vazio.
-        var cabecalho = valor switch
+        if (valor == Valor.Vazio)
         {
-            Valor.NaoGuid => new StringValues("nao-e-um-guid"),
-            Valor.Vazio => new StringValues(string.Empty),
-            _ => new StringValues([Guid.NewGuid().ToString(), Guid.NewGuid().ToString()]),
-        };
+            // O HttpClient não envia cabeçalhos vazios: este caso vai directo ao servidor.
+            var contexto = await host.PedidoComEmpresaVaziaAsync("/v1/teste/autenticado", acesso);
+            await HostApi.ConferirProblemaAsync(contexto, 400, MensagemEmpresaInvalida);
+            return;
+        }
+
+        var cabecalho = valor == Valor.NaoGuid
+            ? new StringValues("nao-e-um-guid")
+            : new StringValues([Guid.NewGuid().ToString(), Guid.NewGuid().ToString()]);
 
         using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado", acesso, cabecalho);
 

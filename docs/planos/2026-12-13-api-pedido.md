@@ -140,3 +140,7 @@ Aprovadas pelo responsável em 2026-12-13, todas com a recomendação.
 - **Desvio aceite:** `AddRouting()` no `AddSiGestao`, porque a autorização precisa do `EndpointDataSource` num contentor validado ao construir; é `TryAdd` e o `WebApplication` já o tem.
 - **Para decisão do responsável:** o 401 não leva `WWW-Authenticate: Bearer` (registado para a fase 7 no índice e no guia).
 - **Verificação local incompleta:** o motor do Docker deixou de responder depois do código; os testes de integração desta fase foram verificados só no CI.
+
+### Correcção de um teste pelo CI (2026-12-13)
+
+- **`XEmpresa_ValorInvalido_Responde400`, caso `Vazio`:** no primeiro CI (commit `73d3890`) só este caso falhou (200 em vez de 400); os outros testes de integração passaram. O `HttpClient` não envia um cabeçalho de valor vazio, por isso o pedido chegava sem `X-Empresa`. O caso passa a pôr o cabeçalho directamente no `HttpContext` do `TestServer`. O código de produção não mudou.

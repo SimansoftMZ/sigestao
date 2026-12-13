@@ -165,6 +165,7 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 
 **Entrega:** o documento OpenAPI `v1` e a API ligada na Comunidade:
 - `AddOpenApi("v1")` no `Api`, com o esquema bearer, o parâmetro `X-Empresa` nas operações com `.ExigeEmpresa()` ou `.ExigePermissao(...)`, as respostas `ProblemDetails`, os comentários XML dos DTO e as etiquetas «Módulo — Recurso» (ADR 0022);
+- decidir se o 401 leva `WWW-Authenticate: Bearer`, que a fase 6 não põe (limite em `docs/guias/api.md`);
 - a Comunidade chama `AddSiGestao<ComunidadeDbContext>()`, que regista o seu contexto também como `SiGestaoDbContext` (dúvida 2), `UseSiGestao()`, `MapSiGestao()` e `MapOpenApi()`, e guarda as chaves da Data Protection na pasta de `ProteccaoDados:Pasta`, ou no local por omissão se a chave não existir;
 - o teste da documentação obrigatória (I14) e o das rotas debaixo de `/v1`.
 

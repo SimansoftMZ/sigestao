@@ -129,3 +129,14 @@ Aprovadas pelo responsável em 2026-12-13, todas com a recomendação.
 6. **Forma da recusa do JSON inválido.** **Recomendação:** `ThrowOnBadRequest` ligado no `AddSiGestao` e a captura da `BadHttpRequestException` no `UseSiGestao()` (conferido com a sonda), mais o 415 pelo estado da resposta, com duas mensagens fixas, sem usar o texto da excepção, que pode trazer partes do corpo; cobre também os parâmetros de rota e de query mal formados da distro. O `title` fica o do RFC, como em todas as respostas da fase 5. Alternativa: `CustomizeProblemDetails`, que não apanha o corpo nulo ou vazio sem também ligar o `UseStatusCodePages`.
 7. **Guarda contra o esquecimento do `UseSiGestao()`.** Sem ele, o `WebApplication` põe sozinho a autenticação e a autorização: os endpoints exigiriam autenticação, mas nenhuma exigência de empresa, permissão ou marca seria conferida, sem aviso. **Recomendação:** o `MapSiGestao()` lança excepção se o `UseSiGestao()` não tiver sido chamado antes (quando recebe o `WebApplication`). Alternativa: só a documentação.
 8. **Tamanho.** São 9 ficheiros de produção, 7 de testes e 82 casos de integração; menor do que a fase 5. **Recomendação:** não dividir. Se o responsável preferir, a fronteira é entre 6a (`UseSiGestao`, middleware, exigências, `AcessoActual`, JSON inválido, `PedidoTests` e `JsonInvalidoTests`) e 6b (`eu`, `Utilizador.cs`, DTO, `EuTests`); a 6b reutiliza o `HostApi` da 6a.
+
+## Acertos da revisão
+
+### Primeiro regresso ao código (2026-12-13)
+
+- **`X-Empresa` presente e vazio** (revisor, N3 por verificar): a presença decide-se por `Headers.ContainsKey`, para um cabeçalho vazio dar o 400 do plano mesmo que chegue sem valores. Teste: caso `Vazio` em `XEmpresa_ValorInvalido_Responde400`.
+- **Recusas do Kestrel que não são 400** (revisor, N1 de baixa gravidade): um 413 ou um 408 mantém o estado, mas leva «O pedido não se consegue ler.» em vez da mensagem do JSON. Sem teste: o `TestServer` não aplica o limite do corpo.
+- **Glossário:** entrou «Acesso actual».
+- **Desvio aceite:** `AddRouting()` no `AddSiGestao`, porque a autorização precisa do `EndpointDataSource` num contentor validado ao construir; é `TryAdd` e o `WebApplication` já o tem.
+- **Para decisão do responsável:** o 401 não leva `WWW-Authenticate: Bearer` (registado para a fase 7 no índice e no guia).
+- **Verificação local incompleta:** o motor do Docker deixou de responder depois do código; os testes de integração desta fase foram verificados só no CI.

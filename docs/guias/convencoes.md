@@ -124,4 +124,12 @@
 - Um DTO de pedido tem o prefixo `Pedido` (`PedidoEntrar`, `PedidoRenovar`); uma resposta própria tem o prefixo `Resposta`. As propriedades são em português (`palavraPasse`, `tokenRenovacao`), em camelCase no JSON. A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, em inglês, porque é o que o framework escreve.
 - Cada DTO novo entra no `SiGestaoJsonContext`, com `[JsonSerializable]`.
 - Os DTO ficam na raiz de `Simansoft.SiGestao.Api.Contracts`, e não em pastas por módulo, porque uma pasta obrigaria a um namespace diferente do projecto. É a excepção à regra das pastas, aceite no plano da fase 5.
-- Os endpoints de autenticação são os únicos anónimos da API: `entrar` e `renovar` têm `AllowAnonymous()` no grupo `/v1/seguranca/autenticacao`. Os restantes exigem autenticação a partir da fase 6 (ver [API HTTP](api.md)).
+- Os endpoints de autenticação são os únicos anónimos da API: `entrar` e `renovar` têm `AllowAnonymous()` no grupo `/v1/seguranca/autenticacao`. Os restantes exigem autenticação, por omissão no grupo `/v1` (ver [API HTTP](api.md)).
+
+### Exigências e acesso actual
+
+- Um endpoint declara o que exige com `.ExigeEmpresa()`, `.ExigePermissao("Area.Accao")` ou `.ExigeAdministradorInstalacao()`, do namespace `Simansoft.SiGestao.Api`. Vale no endpoint e no grupo; cada uma acrescenta também `RequireAuthorization()`, por isso não se põe à mão.
+- Não se repete no código do endpoint o que a exigência já confere. O middleware recusa antes de o endpoint correr: 400 sem empresa, 403 sem acesso ou sem permissão.
+- Dentro do endpoint, `AcessoActual` (injectável) responde a uma regra que a exigência não cobre: `Tem("Area.Accao")` diz se o utilizador tem a permissão na empresa do pedido, e `Administrador` diz se o perfil é o Administrador. Sem `X-Empresa`, `Tem` é sempre falso.
+- Num pedido HTTP só o middleware define a `EmpresaActual` e o `AcessoActual`, a partir de `X-Empresa`. O endpoint lê-os e não os define.
+- Um código de permissão tem a forma `Area.Accao` (ver [Permissões](#permissões)); a exigência não confere se o código existe no catálogo.

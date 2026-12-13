@@ -22,6 +22,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | País | `Pais` | País de uma entidade, pelo código ISO 3166-1 alfa-2 (por exemplo, `MZ`) |
 | Consumidor final | — | Cliente sem número fiscal identificado; em Moçambique usa o NUIT `000000000` |
 | Empresa actual | `EmpresaActual` | Empresa em nome da qual corre o pedido; delimita os dados visíveis e onde se grava |
+| Acesso actual | `AcessoActual` | Acesso do utilizador à empresa actual: se o perfil é o Administrador e as permissões que tem nela; o middleware do pedido define-o a partir de `X-Empresa` |
 | Entidade | `Entidade` | Registo com identificador próprio (`Id`) e `Versao` |
 | Entidade de empresa | `EntidadeDeEmpresa` | Entidade que pertence a uma só empresa e só é visível nela |
 | Referência de empresa | `ReferenciaDeEmpresa` | Ligação de uma entidade de empresa a outra da mesma empresa; a base de dados garante-a, porque a chave estrangeira inclui o `EmpresaId` |

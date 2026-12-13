@@ -18,7 +18,7 @@ internal static class AutenticacaoEndpoints
     private const string MensagemBloqueio = "A conta está bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
     private const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
-    // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não há palavra-passe a conferir.
+    // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não há palavra-passe a conferir: email desconhecido, utilizador inactivo ou sem palavra-passe.
     private static readonly Utilizador Isco = new("Isco", "isco@exemplo.invalid");
     private static string? _hashIsco;
 
@@ -41,7 +41,7 @@ internal static class AutenticacaoEndpoints
         }
 
         var utilizador = await utilizadores.FindByEmailAsync(pedido.Email);
-        if (utilizador is null || !await utilizadores.HasPasswordAsync(utilizador))
+        if (utilizador is null || !utilizador.Activo || !await utilizadores.HasPasswordAsync(utilizador))
         {
             _hashIsco ??= hasher.HashPassword(Isco, "isco-sem-significado");
             hasher.VerifyHashedPassword(Isco, _hashIsco, pedido.PalavraPasse);

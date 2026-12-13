@@ -63,6 +63,17 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
     public async Task<IdentityResult> UpdateAsync(Utilizador user, CancellationToken cancellationToken)
     {
         Validar(user, cancellationToken);
+        if (contexto.Entry(user).State == EntityState.Detached)
+        {
+            // O validador do Identity pode já ter carregado outra instância do mesmo utilizador: larga-se, vale a recebida.
+            foreach (var outra in contexto.ChangeTracker.Entries<Utilizador>().Where(e => e.Entity.Id == user.Id).ToList())
+            {
+                outra.State = EntityState.Detached;
+            }
+
+            contexto.Update(user);
+        }
+
         try
         {
             await contexto.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -70,7 +81,11 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
         }
         catch (DbUpdateConcurrencyException)
         {
-            contexto.Entry(user).State = EntityState.Detached;
+            // O contexto já pôs Versao = original + 1; repõe-se para a instância largada não passar por cima de outro pedido.
+            var entrada = contexto.Entry(user);
+            var versao = entrada.Property(nameof(Entidade.Versao));
+            versao.CurrentValue = versao.OriginalValue;
+            entrada.State = EntityState.Detached;
             return IdentityResult.Failed(descritor.ConcurrencyFailure());
         }
     }

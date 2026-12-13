@@ -103,7 +103,7 @@ public sealed class Utilizador : Entidade
         }
     }
 
-    /// <summary>Carimbo de segurança (32 caracteres hexadecimais); invalida as sessões quando muda.</summary>
+    /// <summary>Carimbo de segurança (valor aleatório); invalida as sessões quando muda.</summary>
     public string CarimboSeguranca { get; internal set; }
 
     /// <summary>Hash da palavra-passe, se tiver.</summary>

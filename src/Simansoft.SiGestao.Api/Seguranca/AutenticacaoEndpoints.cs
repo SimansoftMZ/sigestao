@@ -39,7 +39,10 @@ internal static class AutenticacaoEndpoints
             return TypedResults.Problem("Indique o email e a palavra-passe.", statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var utilizador = await utilizadores.FindByEmailAsync(pedido.Email);
+        // Um email impossível de pesquisar (normalizador recusa-o ou tem '\0') conta como inexistente.
+        var utilizador = PodePesquisar(utilizadores, pedido.Email)
+            ? await utilizadores.FindByEmailAsync(pedido.Email)
+            : null;
         if (utilizador is null
             || !utilizador.Activo
             || !await utilizadores.HasPasswordAsync(utilizador)
@@ -55,6 +58,18 @@ internal static class AutenticacaoEndpoints
 
         // O handler bearer já escreveu a resposta de sucesso; qualquer outro resultado (incluindo bloqueio por corrida) responde a genérica.
         return resultado.Succeeded ? TypedResults.Empty : Recusar(MensagemGenerica);
+    }
+
+    private static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)
+    {
+        try
+        {
+            return !email.Contains('\0') && utilizadores.NormalizeEmail(email) is not null;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static async Task<IResult> RenovarAsync(

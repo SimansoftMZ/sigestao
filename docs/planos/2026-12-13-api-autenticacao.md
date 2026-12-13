@@ -163,3 +163,10 @@ Primeiro regresso ao código (2026-12-13), por achados do `revisor-pr` e da leit
 ### Acerto de um teste (2026-12-13), pela revisão do Copilot
 
 - **`RenovarAsync_UtilizadorInactivo_Responde401` não cobria a verificação do estado activo.** Desactivava pelo `GestorAcessos`, que renova o carimbo, e o 401 vinha do `ValidateSecurityStampAsync`. Passa a desactivar directamente na base, sem mexer no carimbo, e confere que o carimbo ficou igual. Sem o `CanSignInAsync` no `renovar`, o teste falha nos dois SGBD (conferido com uma mutação temporária). Só mudou o teste; o código de produção ficou igual.
+
+### Terceiro regresso ao código (2026-12-13), autorizado pelo responsável
+
+- **Um email que não se consegue pesquisar fazia o `entrar` terminar em erro 500** (revisão do Copilot ao pull request 83; confirmado com um teste descartável). Com `U+FFFE`, o normalizador do Identity lança `ArgumentException` dentro do `FindByEmailAsync`, nos dois SGBD. Com `U+0000`, o PostgreSQL recusa a pesquisa em texto (erro 22021); o SQL Server responde o 401 genérico. O `AGENTS.md` manda parar ao terceiro regresso; o responsável autorizou-o («Sim, corrige já»).
+- **Código:** antes de pesquisar, o `entrar` trata como inexistente um email que o normalizador do Identity não aceita ou que tem `U+0000`. Segue pelo caminho do hash fixo e responde o 401 genérico, como qualquer email que não é de ninguém. Não se apanham excepções da base: uma falha da base continua a ser um erro 500.
+- **Testes:** `EntrarAsync_EmailImpossivelDePesquisar_Responde401ComMensagemGenerica`, com os casos `U+FFFE` e `U+0000`, nos dois SGBD.
+- **Fora, para decisão do responsável:** o construtor do `Utilizador` (no `Core`, já na `main`) aceita um email com `U+0000`; no PostgreSQL a gravação falha na base, no SQL Server grava.

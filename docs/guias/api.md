@@ -88,6 +88,8 @@ Recusas, todas em `ProblemDetails`:
 
 Todos os 401 têm a mesma mensagem, para não revelar se o email existe, se a conta está inactiva ou bloqueada, nem se a palavra-passe está certa.
 
+Um email que não se consegue pesquisar conta como inexistente: é o caso de um email que o normalizador do Identity não aceita (por exemplo, com `U+FFFE`) ou que tem `U+0000`, que o PostgreSQL não guarda em texto. A resposta é o mesmo 401, nos dois SGBD.
+
 **Bloqueio.** A quinta falha seguida com a palavra-passe errada bloqueia a conta durante **15 minutos** (`BloqueadoAte`) e põe a contagem de falhas a zero. Uma entrada certa põe a contagem a zero. Durante o bloqueio, o endpoint não confere a palavra-passe: a resposta é a mesma com a palavra-passe certa ou errada, e a tentativa não muda o fim do bloqueio nem a contagem. Se a resposta dependesse da palavra-passe, quem bloqueasse a conta teria tentativas ilimitadas com confirmação. O bloqueio vale para todos os utilizadores.
 
 **Tempo de resposta.** Quando não há palavra-passe para conferir (email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada), o endpoint confere a palavra-passe recebida contra um hash fixo, para o tempo se aproximar do de uma palavra-passe errada. O hash fixo calcula-se no primeiro pedido que precisa dele, que por isso demora mais. Não há teste de tempos: não se afirma que os tempos sejam iguais.

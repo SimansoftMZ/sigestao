@@ -11,7 +11,7 @@ internal sealed class ResultadoAutorizacao : IAuthorizationMiddlewareResultHandl
     {
         if (authorizeResult.Challenged)
         {
-            return PedidoMiddleware.RecusarAsync(context, StatusCodes.Status401Unauthorized, "É preciso entrar para usar este recurso.");
+            return PedidoMiddleware.RecusarAsync(context, StatusCodes.Status401Unauthorized, PedidoMiddleware.MensagemSemSessao);
         }
 
         return authorizeResult.Forbidden

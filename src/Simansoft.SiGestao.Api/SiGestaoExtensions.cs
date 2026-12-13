@@ -90,7 +90,7 @@ public static class SiGestaoExtensions
     public static RouteGroupBuilder MapSiGestao(this IEndpointRouteBuilder rotas)
     {
         ArgumentNullException.ThrowIfNull(rotas);
-        if (rotas is IApplicationBuilder aplicacao && !aplicacao.Properties.ContainsKey(MarcaUseSiGestao))
+        if (!rotas.CreateApplicationBuilder().Properties.ContainsKey(MarcaUseSiGestao))
         {
             throw new InvalidOperationException("Chame UseSiGestao() antes de MapSiGestao().");
         }

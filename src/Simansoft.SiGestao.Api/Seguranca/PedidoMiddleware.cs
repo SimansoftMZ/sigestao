@@ -16,6 +16,8 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Tratamento do pedido (utilizador, palavra-passe temporária, empresa, acesso e exigências); delegates estáticos, sem reflexão.</summary>
 internal static class PedidoMiddleware
 {
+    public const string MensagemSemSessao = "É preciso entrar para usar este recurso.";
+
     private const string CabecalhoEmpresa = "X-Empresa";
 
     public static Task RecusarAsync(HttpContext ctx, int estado, string detalhe) =>
@@ -46,8 +48,21 @@ internal static class PedidoMiddleware
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
         var endpoint = ctx.GetEndpoint();
-        if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null || ctx.User.Identity?.IsAuthenticated != true)
+        if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
         {
+            await seguinte(ctx);
+            return;
+        }
+
+        if (ctx.User.Identity?.IsAuthenticated != true)
+        {
+            // Outro esquema de autenticação não passa por aqui: com exigências, recusa-se já.
+            if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+            {
+                await RecusarAsync(ctx, StatusCodes.Status401Unauthorized, MensagemSemSessao);
+                return;
+            }
+
             await seguinte(ctx);
             return;
         }

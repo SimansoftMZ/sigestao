@@ -54,7 +54,7 @@ var v1 = app.MapSiGestao();                           // o grupo /v1, para a dis
 
 Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o routing implícito do `WebApplication` já corre antes do middleware da distro.
 
-**`MapSiGestao()`** mapeia o grupo `/v1` e devolve-o. Os endpoints da distro acrescentam-se a esse grupo. Quando recebe o `WebApplication` sem `UseSiGestao()` chamado antes, lança `InvalidOperationException` («Chame UseSiGestao() antes de MapSiGestao().»). Sem essa guarda, o `WebApplication` põe sozinho a autenticação e a autorização, e as exigências de empresa, permissão e marca não se conferiam.
+**`MapSiGestao()`** mapeia o grupo `/v1` e devolve-o. Os endpoints da distro acrescentam-se a esse grupo. Quando é chamado (sobre o `WebApplication` ou sobre um grupo de rotas) sem `UseSiGestao()` chamado antes, lança `InvalidOperationException` («Chame UseSiGestao() antes de MapSiGestao().»). Sem essa guarda, o `WebApplication` põe sozinho a autenticação e a autorização, e as exigências de empresa, permissão e marca não se conferiam.
 
 **O que a distro regista ela própria:**
 
@@ -146,12 +146,14 @@ Pedido (`application/json`):
 | 400 | campo nulo ou vazio | Indique a palavra-passe actual e a nova. |
 | 400 | conta bloqueada, pelo bloqueio do `entrar` | A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde. |
 | 400 | palavra-passe actual errada | A palavra-passe actual está errada. |
+| 400 | palavra-passe nova igual à actual | A palavra-passe nova tem de ser diferente da actual. |
 | 400 | palavra-passe nova recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | a descrição do erro do Identity, em português, separadas por espaço se houver mais de uma |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
 
 - Uma palavra-passe actual errada conta para o bloqueio, como no `entrar`. A quinta falha seguida bloqueia a conta por 15 minutos. Com a conta bloqueada, a resposta é a de bloqueio e a palavra-passe actual não se confere.
-- Uma recusa que não seja a da palavra-passe actual não grava nada.
+- Uma recusa que não seja a da palavra-passe actual não grava nada: a palavra-passe actual confere-se sem gravar, mesmo quando o hash dela está num formato antigo.
+- Com sucesso, a contagem de tentativas falhadas volta a zero, na mesma gravação da mudança.
 - Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo formato do `entrar`. A marca `MudarPalavraPasse` fica desligada.
 - **As outras sessões terminam.** A mudança muda o carimbo de segurança, e todos os tokens anteriores deixam de valer, os de acesso e de renovação desta sessão incluídos. Um pedido com eles responde 401 (passo 1 do tratamento do pedido, ou o `renovar`).
 
@@ -284,6 +286,7 @@ Estes pontos chegam em fases seguintes, como está no plano da identidade:
 
 ## Limites conhecidos
 
+- **Só se validam sessões do esquema bearer do siGestão.** Um endpoint com exigências (`ExigeEmpresa`, `ExigePermissao`, `ExigeAdministradorInstalacao`) responde 401 a um pedido que esse esquema não autenticou, mesmo que a política do endpoint aceite outro esquema. Um endpoint da distro sem exigências e com uma política de outro esquema não passa pelas verificações do siGestão (utilizador activo, carimbo, palavra-passe temporária): fica à responsabilidade da distro.
 - **O 401 não leva `WWW-Authenticate: Bearer`.** As respostas 401 saem só em `ProblemDetails`, sem o cabeçalho que o esquema bearer põe por omissão. Decisão para a fase 7.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.

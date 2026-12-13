@@ -52,7 +52,10 @@ internal static class EuEndpoints
         PedidoMudarPalavraPasse pedido,
         ClaimsPrincipal quem,
         UserManager<Utilizador> utilizadores,
-        SignInManager<Utilizador> sessoes)
+        SignInManager<Utilizador> sessoes,
+        IPasswordHasher<Utilizador> cifrador,
+        IUserStore<Utilizador> loja,
+        CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.PalavraPasseActual) || string.IsNullOrEmpty(pedido.PalavraPasseNova))
         {
@@ -69,13 +72,21 @@ internal static class EuEndpoints
             return Recusar(StatusCodes.Status400BadRequest, "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.");
         }
 
-        if (!await utilizadores.CheckPasswordAsync(utilizador, pedido.PalavraPasseActual))
+        // Confere-se sem gravar: o CheckPasswordAsync refaz e grava o hash antes de a nova ser validada.
+        if (utilizador.HashPalavraPasse is null
+            || cifrador.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, pedido.PalavraPasseActual) == PasswordVerificationResult.Failed)
         {
             await utilizadores.AccessFailedAsync(utilizador);
             return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe actual está errada.");
         }
 
-        // O ChangePasswordAsync grava o hash, o carimbo novo e esta marca num só SaveChanges.
+        if (string.Equals(pedido.PalavraPasseActual, pedido.PalavraPasseNova, StringComparison.Ordinal))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe nova tem de ser diferente da actual.");
+        }
+
+        // Em memória (o store não grava); o ChangePasswordAsync grava o hash, o carimbo, as tentativas e esta marca num só SaveChanges.
+        await ((IUserLockoutStore<Utilizador>)loja).ResetAccessFailedCountAsync(utilizador, ct);
         utilizador.MudarPalavraPasse = false;
         var resultado = await utilizadores.ChangePasswordAsync(utilizador, pedido.PalavraPasseActual, pedido.PalavraPasseNova);
         if (!resultado.Succeeded)

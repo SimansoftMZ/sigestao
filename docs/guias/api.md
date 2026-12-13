@@ -1,6 +1,6 @@
 # API HTTP
 
-A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity e tokens bearer), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0020](../adr/0020-api-http.md), substituído pelo [ADR 0029](../adr/0029-api-http.md) (as três chamadas de registo e mapeamento), e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
+A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity e tokens bearer), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
 > **O que existe nesta fase (fase 5 da identidade).** Só `entrar` e `renovar`. Ainda não há autenticação por omissão no grupo `/v1` nem `UseSiGestao()`: chegam na fase 6. Até lá, um endpoint que a distro junte ao grupo `/v1` fica anónimo. Também não há cabeçalho `X-Empresa` lido, nem OpenAPI, nem endpoints para criar utilizadores ou empresas.
 
@@ -146,7 +146,7 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 
 ## Versionamento
 
-Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não muda a versão. Uma mudança incompatível cria a `/v2`, e a `/v1` mantém-se pelo menos 12 meses, marcada como obsoleta (ADR 0020).
+Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não muda a versão. Uma mudança incompatível cria a `/v2`, e a `/v1` mantém-se pelo menos 12 meses, marcada como obsoleta (ADR 0029).
 
 ## Ainda não existe
 
@@ -155,7 +155,7 @@ Estes pontos chegam em fases seguintes, como está no plano da identidade:
 - **Fase 6:** autenticação por omissão no grupo `/v1`; `UseSiGestao()`; o middleware do pedido, que lê o utilizador do token a cada pedido; o cabeçalho `X-Empresa`, com `AcessoActual` e os metadados `.ExigeEmpresa()`, `.ExigePermissao(...)` e `.ExigeAdministradorInstalacao()`; `eu` e a palavra-passe temporária. A marca `MudarPalavraPasse` existe no modelo, mas nenhum endpoint a aplica antes da fase 6.
 - **Fase 7:** OpenAPI em `/openapi/v1.json`; a Data Protection da Comunidade; a exigência de HTTPS no guia de distros.
 - **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API.
-- **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0020).
+- **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 
 ## Limites conhecidos
 

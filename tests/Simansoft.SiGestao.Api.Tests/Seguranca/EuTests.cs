@@ -166,6 +166,24 @@ public class EuTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ObterEuAsync_ComOutroTipoDeClaimDoIdentificador_Responde200(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            servicos => servicos.PostConfigure<IdentityOptions>(o => o.ClaimsIdentity.UserIdClaimType = "sub"));
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, Rota, acesso);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        var eu = JsonSerializer.Deserialize(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), SiGestaoJsonContext.Default.RespostaEu)!;
+        Assert.Equal(utilizador.Id, eu.Id);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task MudarPalavraPasseAsync_NovaIgualAActual_Responde400ENaoMuda(string sgbd)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);

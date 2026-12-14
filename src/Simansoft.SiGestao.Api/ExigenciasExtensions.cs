@@ -5,7 +5,7 @@ using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api;
 
-/// <summary>Exigências de um endpoint ou grupo, conferidas pelo middleware do pedido (<c>UseSiGestao</c>). Cada uma exige também autenticação.</summary>
+/// <summary>Exigências de um endpoint ou grupo, conferidas pelo middleware do pedido (<c>UseSiGestao</c>). Cada uma exige também autenticação e, sem o middleware, a autorização recusa o pedido.</summary>
 [CLSCompliant(false)]
 public static class ExigenciasExtensions
 {
@@ -43,6 +43,6 @@ public static class ExigenciasExtensions
     {
         ArgumentNullException.ThrowIfNull(construtor);
         construtor.Add(b => b.Metadata.Add(exigencia));
-        return construtor.RequireAuthorization();
+        return construtor.RequireAuthorization(p => p.RequireAuthenticatedUser().AddRequirements(PedidoTratado.Instancia));
     }
 }

@@ -49,22 +49,30 @@ internal static class PedidoMiddleware
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
         var endpoint = ctx.GetEndpoint();
-        if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+        var anonimo = endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+        if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null && anonimo)
         {
-            // Configurações da distro que deixariam as exigências por conferir ou com a identidade de outro esquema.
-            if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
-            {
-                throw new InvalidOperationException(
-                    $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e está marcado como anónimo.");
-            }
+            throw new InvalidOperationException(
+                $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e está marcado como anónimo.");
+        }
 
-            var omissao = await ctx.RequestServices.GetRequiredService<IAuthenticationSchemeProvider>().GetDefaultAuthenticateSchemeAsync();
-            if (omissao?.Name != IdentityConstants.BearerScheme)
-            {
-                throw new InvalidOperationException(
-                    $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.");
-            }
+        if (endpoint is null || anonimo)
+        {
+            await seguinte(ctx);
+            return;
+        }
 
+        // Só se validam sessões do bearer: com outro esquema por omissão, o ctx.User viria de outro esquema
+        // e uma política com o bearer só o autenticaria depois daqui.
+        var omissao = await ctx.RequestServices.GetRequiredService<IAuthenticationSchemeProvider>().GetDefaultAuthenticateSchemeAsync();
+        if (omissao?.Name != IdentityConstants.BearerScheme)
+        {
+            throw new InvalidOperationException(
+                $"O endpoint {endpoint.DisplayName} passa pelo siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.");
+        }
+
+        if (endpoint.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+        {
             // Outro esquema de autenticação misturaria identidades com as exigências do siGestão.
             var politica = await AuthorizationPolicy.CombineAsync(
                 ctx.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>(),
@@ -76,16 +84,11 @@ internal static class PedidoMiddleware
                     $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e uma política com outro esquema de autenticação; só o esquema bearer do siGestão é aceite.");
             }
         }
-        else if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
-        {
-            await seguinte(ctx);
-            return;
-        }
 
         if (ctx.User.Identity?.IsAuthenticated != true)
         {
             // Outro esquema de autenticação não passa por aqui: com exigências, recusa-se já.
-            if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+            if (endpoint.Metadata.GetMetadata<ExigenciaPedido>() is not null)
             {
                 await RecusarAsync(ctx, StatusCodes.Status401Unauthorized, MensagemSemSessao);
                 return;
@@ -95,7 +98,7 @@ internal static class PedidoMiddleware
             return;
         }
 
-        var exigencias = endpoint?.Metadata.GetOrderedMetadata<ExigenciaPedido>() ?? [];
+        var exigencias = endpoint.Metadata.GetOrderedMetadata<ExigenciaPedido>();
         var servicos = ctx.RequestServices;
         var contexto = servicos.GetRequiredService<SiGestaoDbContext>();
         var ct = ctx.RequestAborted;
@@ -176,6 +179,7 @@ internal static class PedidoMiddleware
             }
         }
 
+        ctx.Items[PedidoTratado.Marca] = true;
         await seguinte(ctx);
     }
 }

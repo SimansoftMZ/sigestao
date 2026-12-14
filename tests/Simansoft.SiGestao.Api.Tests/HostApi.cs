@@ -94,7 +94,6 @@ public sealed class HostApi : IAsyncDisposable
         v1.MapGet("/teste/outro-esquema", () => "ok")
             .RequireAuthorization(p => p.AddAuthenticationSchemes(EsquemaTeste.Nome).RequireAuthenticatedUser())
             .ExigePermissao("Teste.Ler");
-        v1.MapGet("/teste/anonimo-com-exigencia", () => "ok").AllowAnonymous().ExigePermissao("Teste.Ler");
         v1.MapGet("/teste/politica-recusada", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => false));
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 

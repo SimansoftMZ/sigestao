@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -407,13 +408,47 @@ public class PedidoTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Exigencia_EndpointAnonimo_LancaInvalidOperationException(string sgbd)
+    public async Task Exigencia_PoliticaPorOmissaoPersonalizada_Responde403(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            servicos => servicos.PostConfigure<AuthorizationOptions>(o =>
+                o.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("claim-que-o-token-nao-tem").Build()));
+        var utilizador = await host.CriarUtilizadorAsync();
+        var empresa = await host.CriarEmpresaAsync(utilizador.Id);
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/permissao", acesso, empresa.ToString());
+
+        await HostApi.ConferirProblemaAsync(resposta, 403, "Não tem permissão para este pedido.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RotaInexistente_PalavraPasseTemporaria_Responde403(string sgbd)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await host.LigarMudarPalavraPasseAsync(utilizador.Id);
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
 
-        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => host.PedidoAsync(HttpMethod.Get, "/v1/teste/anonimo-com-exigencia"));
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/rota-que-nao-existe", acesso);
 
-        Assert.Contains("está marcado como anónimo", excepcao.Message);
+        await HostApi.ConferirProblemaAsync(resposta, 403, "Tem de mudar a palavra-passe antes de continuar.");
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RotaInexistente_ComToken_Responde404(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/rota-que-nao-existe", acesso);
+
+        Assert.Equal(404, (int)resposta.StatusCode);
     }
 
     [Theory]

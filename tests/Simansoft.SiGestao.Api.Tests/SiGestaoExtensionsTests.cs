@@ -163,6 +163,26 @@ public class SiGestaoExtensionsTests
     }
 
     [Fact]
+    public async Task Exigencias_AnonimasSemUseSiGestao_LancaInvalidOperationException()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddAuthentication(EsquemaTeste.Nome).AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.MapGroup("/publico").AllowAnonymous().MapGet("/fora", () => "ok").ExigePermissao("Teste.Ler");
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await aplicacao.StartAsync(ct);
+            using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/publico/fora", UriKind.Relative), ct);
+        });
+
+        Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Fact]
     public async Task MapSiGestao_GrupoComUseSiGestao_NaoLanca()
     {
         var construtor = WebApplication.CreateSlimBuilder();

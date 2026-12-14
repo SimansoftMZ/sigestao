@@ -170,3 +170,11 @@ Pela revisão do Copilot ao commit `b4ec7ec`. O responsável autorizou-o («Sim,
 ### Quinto regresso ao código (2026-12-14), autorizado pelo responsável
 
 Pela revisão do Copilot ao commit `faa6d9b`, autorizado pelo responsável («Sim, corrige já»). O middleware e o `GET eu` liam o identificador do utilizador sempre em `ClaimTypes.NameIdentifier`. Com `IdentityOptions.ClaimsIdentity.UserIdClaimType` configurado com outro tipo, os tokens emitidos são válidos mas todos os pedidos autenticados respondiam 401. Os dois passam a ler o tipo configurado, como o carimbo já fazia. Teste: `ObterEuAsync_ComOutroTipoDeClaimDoIdentificador_Responde200`.
+
+### Sexto regresso ao código (2026-12-14), autorizado pelo responsável
+
+Pela revisão do Copilot ao commit `1b2cfa6`, autorizado pelo responsável, que prefere corrigir já a adiar («Adiar a correcção de um problema, complica alterações futuras.»).
+
+- **Exigências sem `UseSiGestao()`:** as exigências eram só metadados que o middleware lê. Uma distro que mapeie `.ExigePermissao(...)` sem chamar `UseSiGestao()` recebia a autenticação e a autorização implícitas do `WebApplication`, e qualquer utilizador autenticado chegava ao endpoint. As exigências passam a juntar à política do endpoint o requisito `PedidoTratado`, que é o seu próprio handler (o `PassThroughAuthorizationHandler` do ASP.NET Core corre-o, sem registo) e só passa quando o middleware marcou o pedido em `HttpContext.Items`, depois de conferir todas as exigências. Sem o middleware, a autorização recusa (403).
+- **Outro esquema por omissão em endpoints sem exigências:** a guarda do esquema por omissão (quarto regresso) passa a valer para todos os endpoints que não são anónimos, e não só para os que têm exigências: o `UseSiGestao()` só valida sessões do bearer do siGestão, e uma política que nomeie o bearer só o autenticaria depois do middleware. O siGestão passa a exigir que o seu bearer seja o esquema de autenticação por omissão da aplicação. Os pedidos sem endpoint (404) não são afectados. A mensagem passa a «O endpoint {nome} passa pelo siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.».
+- **Testes:** `Exigencias_SemUseSiGestao_Responde403` (unitário, sem base, com o esquema de teste por omissão) e `SemExigencias_OutroEsquemaPorOmissao_LancaInvalidOperationException` (`/v1/teste/autenticado`).

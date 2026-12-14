@@ -65,7 +65,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 ## Autenticação por omissão
 
-O grupo `/v1` exige autenticação. `entrar` e `renovar` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
+O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). `entrar` e `renovar` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
 
 Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
 

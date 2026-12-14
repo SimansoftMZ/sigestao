@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -96,9 +97,17 @@ public static class SiGestaoExtensions
         }
 
         var v1 = rotas.MapGroup("/v1");
-        v1.RequireAuthorization();
+        // A política por omissão não se junta a uma política explícita do endpoint: o requisito de utilizador autenticado vai à parte.
+        v1.RequireAuthorization().WithMetadata(ExigeAutenticacao.Instancia);
         v1.MapAutenticacao();
         v1.MapEu();
         return v1;
+    }
+
+    private sealed class ExigeAutenticacao : IAuthorizationRequirementData
+    {
+        public static readonly ExigeAutenticacao Instancia = new();
+
+        public IEnumerable<IAuthorizationRequirement> GetRequirements() => [new DenyAnonymousAuthorizationRequirement()];
     }
 }

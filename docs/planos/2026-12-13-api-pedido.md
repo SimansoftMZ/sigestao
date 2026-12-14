@@ -187,3 +187,10 @@ Pela revisão do Copilot ao commit `0337ff0`, autorizado pelo responsável («Si
 - **Política por omissão anulada:** a política explícita do sexto regresso fazia o `AuthorizationPolicy.CombineAsync` deixar de juntar a `DefaultPolicy`. O requisito `PedidoTratado` passa a vir da `ExigenciaPedido`, que implementa `IAuthorizationRequirementData`, e as exigências voltam a acrescentar só `RequireAuthorization()`, que usa a política por omissão.
 - **Rotas inexistentes:** sem endpoint, o middleware deixava passar o pedido sem as verificações comuns. Passa a tratá-lo como um endpoint sem exigências: com token, confere o utilizador, o carimbo, a palavra-passe temporária e o `X-Empresa`; sem token, segue para o 404.
 - **Testes:** `Exigencias_AnonimasSemUseSiGestao_LancaInvalidOperationException` (unitário, grupo com `AllowAnonymous()`), `Exigencia_PoliticaPorOmissaoPersonalizada_Responde403` (a `DefaultPolicy` exige uma claim que o token não tem) e `RotaInexistente_PalavraPasseTemporaria_Responde403` e `RotaInexistente_ComToken_Responde404`.
+
+### Oitavo regresso ao código (2026-12-14), autorizado pelo responsável
+
+Pela revisão do Copilot ao commit `1fdbce8`, autorizado pelo responsável («Sim, corrige já»). É uma regressão do sétimo regresso: a guarda das exigências anónimas passou para a convenção `Finally` do `Exigir`, mas o grupo `eu` juntava a `ExigenciaPedido` directamente com `WithMetadata` e ficava sem ela. Com `MapGroup("").AllowAnonymous().MapSiGestao()`, o `GET eu` respondia a um token revogado ou de um utilizador inactivo.
+
+- **Código:** o grupo `eu` passa a declarar a exigência pelo `Exigir` (que fica `internal`), com a guarda de montagem e o `RequireAuthorization()` das outras exigências. Nenhum outro sítio cria uma `ExigenciaPedido` fora do `Exigir`.
+- **Teste:** `MapSiGestao_GrupoAnonimo_LancaInvalidOperationException` (unitário, sem base): o `MapSiGestao()` real dentro de um grupo com `AllowAnonymous()` lança ao construir os endpoints, com a mensagem «está marcado como anónimo».

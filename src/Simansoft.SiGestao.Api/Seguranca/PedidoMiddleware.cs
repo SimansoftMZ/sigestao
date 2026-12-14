@@ -49,14 +49,8 @@ internal static class PedidoMiddleware
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
         var endpoint = ctx.GetEndpoint();
-        var anonimo = endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null;
-        if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null && anonimo)
-        {
-            throw new InvalidOperationException(
-                $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e está marcado como anónimo.");
-        }
-
-        if (endpoint is null || anonimo)
+        // As exigências num endpoint anónimo recusam-se ao montar a rota (ExigenciasExtensions).
+        if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
         {
             await seguinte(ctx);
             return;
@@ -68,10 +62,10 @@ internal static class PedidoMiddleware
         if (omissao?.Name != IdentityConstants.BearerScheme)
         {
             throw new InvalidOperationException(
-                $"O endpoint {endpoint.DisplayName} passa pelo siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.");
+                $"O endpoint {endpoint?.DisplayName ?? ctx.Request.Path} passa pelo siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.");
         }
 
-        if (endpoint.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+        if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
         {
             // Outro esquema de autenticação misturaria identidades com as exigências do siGestão.
             var politica = await AuthorizationPolicy.CombineAsync(
@@ -88,7 +82,7 @@ internal static class PedidoMiddleware
         if (ctx.User.Identity?.IsAuthenticated != true)
         {
             // Outro esquema de autenticação não passa por aqui: com exigências, recusa-se já.
-            if (endpoint.Metadata.GetMetadata<ExigenciaPedido>() is not null)
+            if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
             {
                 await RecusarAsync(ctx, StatusCodes.Status401Unauthorized, MensagemSemSessao);
                 return;
@@ -98,7 +92,8 @@ internal static class PedidoMiddleware
             return;
         }
 
-        var exigencias = endpoint.Metadata.GetOrderedMetadata<ExigenciaPedido>();
+        // Sem endpoint (rota inexistente), as verificações comuns correm como num endpoint sem exigências.
+        var exigencias = endpoint?.Metadata.GetOrderedMetadata<ExigenciaPedido>() ?? [];
         var servicos = ctx.RequestServices;
         var contexto = servicos.GetRequiredService<SiGestaoDbContext>();
         var ct = ctx.RequestAborted;

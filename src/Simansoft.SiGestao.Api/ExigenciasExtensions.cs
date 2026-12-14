@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 
 using Simansoft.SiGestao.Api.Seguranca;
@@ -43,6 +44,15 @@ public static class ExigenciasExtensions
     {
         ArgumentNullException.ThrowIfNull(construtor);
         construtor.Add(b => b.Metadata.Add(exigencia));
-        return construtor.RequireAuthorization(p => p.RequireAuthenticatedUser().AddRequirements(PedidoTratado.Instancia));
+
+        // Sem o middleware, a autorização saltaria uma rota anónima: recusa-se ao montar a rota.
+        construtor.Finally(b =>
+        {
+            if (b.Metadata.OfType<IAllowAnonymous>().Any())
+            {
+                throw new InvalidOperationException($"O endpoint {b.DisplayName} tem exigências do siGestão e está marcado como anónimo.");
+            }
+        });
+        return construtor.RequireAuthorization();
     }
 }

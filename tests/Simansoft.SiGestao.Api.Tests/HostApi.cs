@@ -56,7 +56,7 @@ public sealed class HostApi : IAsyncDisposable
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
-    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd)
+    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
@@ -80,6 +80,8 @@ public sealed class HostApi : IAsyncDisposable
         // Esquema à parte (não é o esquema por omissão), para provar políticas que o usam.
         construtor.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
 
+        configurar?.Invoke(construtor.Services);
+
         var aplicacao = construtor.Build();
         aplicacao.UseSiGestao();
         var v1 = aplicacao.MapSiGestao();
@@ -92,6 +94,7 @@ public sealed class HostApi : IAsyncDisposable
         v1.MapGet("/teste/outro-esquema", () => "ok")
             .RequireAuthorization(p => p.AddAuthenticationSchemes(EsquemaTeste.Nome).RequireAuthenticatedUser())
             .ExigePermissao("Teste.Ler");
+        v1.MapGet("/teste/anonimo-com-exigencia", () => "ok").AllowAnonymous().ExigePermissao("Teste.Ler");
         v1.MapGet("/teste/politica-recusada", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => false));
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 

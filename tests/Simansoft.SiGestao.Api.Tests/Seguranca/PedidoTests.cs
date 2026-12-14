@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -402,5 +403,36 @@ public class PedidoTests(ContentoresSgbd contentores)
         using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/permissao");
 
         await HostApi.ConferirProblemaAsync(resposta, 401, MensagemSemSessao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Exigencia_EndpointAnonimo_LancaInvalidOperationException(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => host.PedidoAsync(HttpMethod.Get, "/v1/teste/anonimo-com-exigencia"));
+
+        Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Exigencia_OutroEsquemaPorOmissao_LancaInvalidOperationException(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            servicos => servicos.PostConfigure<AuthenticationOptions>(o =>
+            {
+                o.DefaultScheme = EsquemaTeste.Nome;
+                o.DefaultAuthenticateScheme = EsquemaTeste.Nome;
+            }));
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => host.PedidoAsync(HttpMethod.Get, "/v1/teste/permissao", acesso));
+
+        Assert.Contains("o esquema de autenticação por omissão não é o bearer do siGestão", excepcao.Message);
     }
 }

@@ -194,3 +194,10 @@ Pela revisão do Copilot ao commit `1fdbce8`, autorizado pelo responsável («Si
 
 - **Código:** o grupo `eu` passa a declarar a exigência pelo `Exigir` (que fica `internal`), com a guarda de montagem e o `RequireAuthorization()` das outras exigências. Nenhum outro sítio cria uma `ExigenciaPedido` fora do `Exigir`.
 - **Teste:** `MapSiGestao_GrupoAnonimo_LancaInvalidOperationException` (unitário, sem base): o `MapSiGestao()` real dentro de um grupo com `AllowAnonymous()` lança ao construir os endpoints, com a mensagem «está marcado como anónimo».
+
+### Nono regresso ao código (2026-12-14), autorizado pelo responsável
+
+Pela revisão do Copilot ao commit `75a81cc`, autorizado pelo responsável («Sim, corrige já»). O `RequireAuthorization()` do grupo `/v1` só exige autenticação pela política por omissão, e o ASP.NET Core deixa de a juntar quando o endpoint tem uma política explícita. Um endpoint da distro no `/v1`, sem exigências e com uma política explícita que não exija utilizador (por exemplo `RequireAuthorization(p => p.RequireAssertion(_ => true))`), aceitava pedidos sem token.
+
+- **Código:** o grupo `/v1` junta um metadado que implementa `IAuthorizationRequirementData` e devolve o `DenyAnonymousAuthorizationRequirement`. Soma-se a qualquer política do endpoint sem anular a política por omissão. Os endpoints anónimos (`entrar`, `renovar`) não são afectados, porque a autorização salta-os.
+- **Teste:** `MapSiGestao_PoliticaExplicitaSemToken_Responde401` (unitário, sem base): um endpoint da distro no `/v1` com uma política explícita permissiva responde 401 a um pedido sem token.

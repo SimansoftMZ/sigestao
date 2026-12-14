@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -178,6 +179,22 @@ public class SiGestaoExtensionsTests
             await aplicacao.StartAsync(ct);
             using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/publico/fora", UriKind.Relative), ct);
         });
+
+        Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoAnonimo_LancaInvalidOperationException()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapGroup(string.Empty).AllowAnonymous().MapSiGestao();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() =>
+            ((IEndpointRouteBuilder)aplicacao).DataSources.SelectMany(d => d.Endpoints).ToList());
 
         Assert.Contains("está marcado como anónimo", excepcao.Message);
     }

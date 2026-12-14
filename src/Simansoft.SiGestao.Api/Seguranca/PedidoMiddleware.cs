@@ -1,5 +1,6 @@
 using System.Security.Claims;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -48,14 +49,22 @@ internal static class PedidoMiddleware
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
         var endpoint = ctx.GetEndpoint();
-        if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
-        {
-            await seguinte(ctx);
-            return;
-        }
-
         if (endpoint?.Metadata.GetMetadata<ExigenciaPedido>() is not null)
         {
+            // Configurações da distro que deixariam as exigências por conferir ou com a identidade de outro esquema.
+            if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+            {
+                throw new InvalidOperationException(
+                    $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e está marcado como anónimo.");
+            }
+
+            var omissao = await ctx.RequestServices.GetRequiredService<IAuthenticationSchemeProvider>().GetDefaultAuthenticateSchemeAsync();
+            if (omissao?.Name != IdentityConstants.BearerScheme)
+            {
+                throw new InvalidOperationException(
+                    $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e o esquema de autenticação por omissão não é o bearer do siGestão.");
+            }
+
             // Outro esquema de autenticação misturaria identidades com as exigências do siGestão.
             var politica = await AuthorizationPolicy.CombineAsync(
                 ctx.RequestServices.GetRequiredService<IAuthorizationPolicyProvider>(),
@@ -66,6 +75,11 @@ internal static class PedidoMiddleware
                 throw new InvalidOperationException(
                     $"O endpoint {endpoint.DisplayName} tem exigências do siGestão e uma política com outro esquema de autenticação; só o esquema bearer do siGestão é aceite.");
             }
+        }
+        else if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+        {
+            await seguinte(ctx);
+            return;
         }
 
         if (ctx.User.Identity?.IsAuthenticated != true)

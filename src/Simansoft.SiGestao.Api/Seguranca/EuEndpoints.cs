@@ -19,7 +19,7 @@ internal static class EuEndpoints
 {
     public static void MapEu(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/eu").WithMetadata(new ExigenciaPedido { PermitePalavraPasseTemporaria = true });
+        var grupo = v1.MapGroup("/seguranca/eu").Exigir(new ExigenciaPedido { PermitePalavraPasseTemporaria = true });
         grupo.MapGet(string.Empty, ObterAsync);
         grupo.MapPost("/palavra-passe", MudarPalavraPasseAsync);
     }

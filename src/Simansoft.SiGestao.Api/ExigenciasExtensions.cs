@@ -39,7 +39,7 @@ public static class ExigenciasExtensions
         where TBuilder : IEndpointConventionBuilder =>
         Exigir(construtor, new ExigenciaPedido { AdministradorInstalacao = true });
 
-    private static TBuilder Exigir<TBuilder>(TBuilder construtor, ExigenciaPedido exigencia)
+    internal static TBuilder Exigir<TBuilder>(this TBuilder construtor, ExigenciaPedido exigencia)
         where TBuilder : IEndpointConventionBuilder
     {
         ArgumentNullException.ThrowIfNull(construtor);

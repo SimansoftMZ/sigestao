@@ -100,8 +100,9 @@ internal static class PedidoMiddleware
         var contexto = servicos.GetRequiredService<SiGestaoDbContext>();
         var ct = ctx.RequestAborted;
 
-        var carimboToken = ctx.User.FindFirstValue(servicos.GetRequiredService<IOptions<IdentityOptions>>().Value.ClaimsIdentity.SecurityStampClaimType);
-        if (!Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var utilizadorId) || carimboToken is null)
+        var claims = servicos.GetRequiredService<IOptions<IdentityOptions>>().Value.ClaimsIdentity;
+        var carimboToken = ctx.User.FindFirstValue(claims.SecurityStampClaimType);
+        if (!Guid.TryParse(ctx.User.FindFirstValue(claims.UserIdClaimType), out var utilizadorId) || carimboToken is null)
         {
             await RecusarAsync(ctx, StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
             return;

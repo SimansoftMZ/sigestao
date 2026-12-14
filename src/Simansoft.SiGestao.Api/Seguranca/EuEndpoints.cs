@@ -24,9 +24,9 @@ internal static class EuEndpoints
         grupo.MapPost("/palavra-passe", MudarPalavraPasseAsync);
     }
 
-    private static async Task<IResult> ObterAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, CancellationToken ct)
+    private static async Task<IResult> ObterAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {
-        _ = Guid.TryParse(quem.FindFirstValue(ClaimTypes.NameIdentifier), out var id);
+        _ = Guid.TryParse(utilizadores.GetUserId(quem), out var id);
         var utilizador = await contexto.Set<Utilizador>().AsNoTracking()
             .Where(u => u.Id == id)
             .Select(u => new { u.Nome, u.Email, u.AdministradorInstalacao, u.MudarPalavraPasse })

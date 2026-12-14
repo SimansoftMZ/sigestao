@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -138,6 +141,25 @@ public class SiGestaoExtensionsTests
         var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapGroup(string.Empty).MapSiGestao());
 
         Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task Exigencias_SemUseSiGestao_Responde403()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddAuthentication(EsquemaTeste.Nome).AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.MapGet("/fora", () => "ok").ExigePermissao("Teste.Ler");
+        await aplicacao.StartAsync(ct);
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/fora");
+        pedido.Headers.Add(EsquemaTeste.Cabecalho, "1");
+
+        using var resposta = await aplicacao.GetTestClient().SendAsync(pedido, ct);
+
+        Assert.Equal(403, (int)resposta.StatusCode);
     }
 
     [Fact]

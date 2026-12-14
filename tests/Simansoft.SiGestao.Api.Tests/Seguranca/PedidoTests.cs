@@ -435,4 +435,22 @@ public class PedidoTests(ContentoresSgbd contentores)
 
         Assert.Contains("o esquema de autenticação por omissão não é o bearer do siGestão", excepcao.Message);
     }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemExigencias_OutroEsquemaPorOmissao_LancaInvalidOperationException(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            servicos => servicos.PostConfigure<AuthenticationOptions>(o =>
+            {
+                o.DefaultScheme = EsquemaTeste.Nome;
+                o.DefaultAuthenticateScheme = EsquemaTeste.Nome;
+            }));
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado"));
+
+        Assert.Contains("o esquema de autenticação por omissão não é o bearer do siGestão", excepcao.Message);
+    }
 }

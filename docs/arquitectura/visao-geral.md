@@ -49,7 +49,7 @@ Ver [ADR 0011](../adr/0011-interface-e-consumidores.md).
 
 A API HTTP está em dois projectos, e o cliente está previsto:
 
-- `Simansoft.SiGestao.Api`: biblioteca do servidor, com os endpoints, o store do Identity sobre o `SiGestaoDbContext` e os tokens bearer. Depende do `Core` e do `Api.Contracts`. A distro chama `AddSiGestao<TContexto>()`, `UseSiGestao()` (previsto na fase 6) e `MapSiGestao()`.
+- `Simansoft.SiGestao.Api`: biblioteca do servidor, com os endpoints, o store do Identity sobre o `SiGestaoDbContext` e os tokens bearer. Depende do `Core` e do `Api.Contracts`. A distro chama `AddSiGestao<TContexto>()`, `UseSiGestao()` e `MapSiGestao()`.
 - `Simansoft.SiGestao.Api.Contracts`: DTO e `SiGestaoJsonContext`, sem pacotes nem projectos de referência.
 - `Simansoft.SiGestao.Api.Client`: cliente HTTP tipado para as aplicações, previsto para a Fase 3 (ADR 0029). Ainda não existe.
 

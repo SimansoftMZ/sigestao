@@ -15,7 +15,7 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 internal static class AutenticacaoEndpoints
 {
     private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
-    private const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
+    internal const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
     // Hash fixo, calculado uma vez, para igualar o tempo de resposta quando não se confere a palavra-passe: email desconhecido, utilizador inactivo, sem palavra-passe ou conta bloqueada.
     private static readonly Utilizador Isco = new("Isco", "isco@exemplo.invalid");

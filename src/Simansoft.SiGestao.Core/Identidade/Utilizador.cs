@@ -116,7 +116,7 @@ public sealed class Utilizador : Entidade
     public DateTime? BloqueadoAte { get; internal set; }
 
     /// <summary>Indica se tem de mudar a palavra-passe na próxima entrada.</summary>
-    public bool MudarPalavraPasse { get; private set; }
+    public bool MudarPalavraPasse { get; internal set; }
 
     private static string NovoCarimbo() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 

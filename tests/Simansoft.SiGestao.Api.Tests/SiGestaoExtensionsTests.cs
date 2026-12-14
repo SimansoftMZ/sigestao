@@ -1,4 +1,11 @@
+using System.Net;
+
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -105,5 +112,124 @@ public class SiGestaoExtensionsTests
         Assert.Equal(original.Code, erro.Code);
         Assert.False(string.IsNullOrWhiteSpace(erro.Description));
         Assert.NotEqual(original.Description, erro.Description);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("semponto")]
+    [InlineData("a.B")]
+    public async Task ExigePermissao_CodigoInvalido_LancaArgumentException(string codigo)
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+        var endpoint = aplicacao.MapGet("/x", () => "ok");
+
+        Assert.Throws<ArgumentException>(() => endpoint.ExigePermissao(codigo));
+    }
+
+    [Fact]
+    public async Task MapSiGestao_SemUseSiGestao_LancaInvalidOperationException()
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapSiGestao());
+
+        Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoSemUseSiGestao_LancaInvalidOperationException()
+    {
+        await using var aplicacao = WebApplication.CreateSlimBuilder().Build();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapGroup(string.Empty).MapSiGestao());
+
+        Assert.Equal("Chame UseSiGestao() antes de MapSiGestao().", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task Exigencias_SemUseSiGestao_Responde403()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddAuthentication(EsquemaTeste.Nome).AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.MapGet("/fora", () => "ok").ExigePermissao("Teste.Ler");
+        await aplicacao.StartAsync(ct);
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/fora");
+        pedido.Headers.Add(EsquemaTeste.Cabecalho, "1");
+
+        using var resposta = await aplicacao.GetTestClient().SendAsync(pedido, ct);
+
+        Assert.Equal(403, (int)resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Exigencias_AnonimasSemUseSiGestao_LancaInvalidOperationException()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddAuthentication(EsquemaTeste.Nome).AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.MapGroup("/publico").AllowAnonymous().MapGet("/fora", () => "ok").ExigePermissao("Teste.Ler");
+
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await aplicacao.StartAsync(ct);
+            using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/publico/fora", UriKind.Relative), ct);
+        });
+
+        Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoAnonimo_LancaInvalidOperationException()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapGroup(string.Empty).AllowAnonymous().MapSiGestao();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() =>
+            ((IEndpointRouteBuilder)aplicacao).DataSources.SelectMany(d => d.Endpoints).ToList());
+
+        Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_PoliticaExplicitaSemToken_Responde401()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/aberto", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => true));
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/aberto", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_GrupoComUseSiGestao_NaoLanca()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.Services.AddAuthentication();
+        construtor.Services.AddAuthorization();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+
+        var v1 = aplicacao.MapGroup(string.Empty).MapSiGestao();
+
+        Assert.NotNull(v1);
     }
 }

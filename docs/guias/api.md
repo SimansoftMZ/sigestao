@@ -1,25 +1,24 @@
 # API HTTP
 
-A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity e tokens bearer), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
+A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe nesta fase (fase 5 da identidade).** Só `entrar` e `renovar`. Ainda não há autenticação por omissão no grupo `/v1` nem `UseSiGestao()`: chegam na fase 6. Até lá, um endpoint que a distro junte ao grupo `/v1` fica anónimo. Também não há cabeçalho `X-Empresa` lido, nem OpenAPI, nem endpoints para criar utilizadores ou empresas.
+> **O que existe nesta fase (fase 6 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), o `GET` e o `POST` do próprio utilizador (`eu`), o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa` e as exigências dos endpoints. Ainda não há OpenAPI, nem endpoints para criar utilizadores ou empresas.
 
 ## Rotas
 
-As rotas seguem `/v1/{modulo}/{recurso}`, com o módulo em minúsculas e sem acentos. A plataforma usa o módulo `seguranca`.
-
-Existem nesta fase:
+Existem estas rotas:
 
 | Método e rota | Acesso |
 |---|---|
 | `POST /v1/seguranca/autenticacao/entrar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
+| `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
+| `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
 
-Estão previstas as restantes, pelo [plano da identidade](../planos/2026-12-10-identidade.md). Nenhuma existe ainda:
+As rotas seguintes estão previstas pelo [plano da identidade](../planos/2026-12-10-identidade.md). Nenhuma existe ainda:
 
 | Fase | Rotas previstas |
 |---|---|
-| 6 | `GET /v1/seguranca/eu`; `POST /v1/seguranca/eu/palavra-passe` |
 | 8 | `GET` e `POST /v1/seguranca/empresas`; `GET` e `POST /v1/seguranca/utilizadores`; `PUT /v1/seguranca/utilizadores/{id}`; `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` |
 | 9 | `GET` e `PUT /v1/seguranca/empresas/actual`; `GET /v1/seguranca/permissoes`; `GET` e `POST /v1/seguranca/perfis`; `PUT` e `DELETE /v1/seguranca/perfis/{id}` |
 | 10 | `GET` e `POST /v1/seguranca/acessos`; `PUT` e `DELETE /v1/seguranca/acessos/{id}`; `PUT /v1/seguranca/acessos/{id}/palavra-passe` |
@@ -32,7 +31,7 @@ builder.Services.AddDbContext<MeuContexto>(...);      // a distro, com o provedo
 builder.Services.AddSiGestao<MeuContexto>();
 
 var app = builder.Build();
-// app.UseSiGestao();                                 // previsto na fase 6; ainda não existe
+app.UseSiGestao();                                    // o tratamento de cada pedido
 var v1 = app.MapSiGestao();                           // o grupo /v1, para a distro juntar os seus endpoints
 ```
 
@@ -42,15 +41,131 @@ var v1 = app.MapSiGestao();                           // o grupo /v1, para a dis
 - `TimeProvider.System`, só se a distro não tiver registado outro;
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
+- a autorização, o `AcessoActual` (âmbito de pedido) e as respostas 401 e 403 em `ProblemDetails`;
+- a recusa do corpo que não se consegue ler, por `ThrowOnBadRequest`;
 - o JSON por source generator e os `ProblemDetails`.
 
-**`MapSiGestao()`** mapeia o grupo `/v1` e devolve-o. Os endpoints da distro acrescentam-se a esse grupo. `entrar` e `renovar` são anónimos por marcação própria.
+**`UseSiGestao()`** põe no pipeline, por esta ordem:
+
+1. a recusa do corpo que não se consegue ler (ver [Erros](#erros));
+2. a autenticação: lê o token bearer, se o pedido o trouxer;
+3. o tratamento do pedido: utilizador, palavra-passe temporária, `X-Empresa`, `EmpresaActual`, `AcessoActual` e as exigências dos metadados (ver [Tratamento do pedido](#tratamento-do-pedido));
+4. a autorização: recusa com 401 um endpoint que exige autenticação sem utilizador autenticado.
+
+Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o routing implícito do `WebApplication` já corre antes do middleware da distro.
+
+**`MapSiGestao()`** mapeia o grupo `/v1` e devolve-o. Os endpoints da distro acrescentam-se a esse grupo. Quando é chamado (sobre o `WebApplication` ou sobre um grupo de rotas) sem `UseSiGestao()` chamado antes, lança `InvalidOperationException` («Chame UseSiGestao() antes de MapSiGestao().»). Sem essa guarda, o `WebApplication` põe sozinho a autenticação e a autorização, e as exigências de empresa, permissão e marca não se conferiam.
 
 **O que a distro regista ela própria:**
 
 - **o contexto**, derivado de `SiGestaoDbContext`, com `AddDbContext` e o provedor do SGBD (ADR 0028);
 - **a `EmpresaActual`**, com âmbito de pedido, que o contexto usa para o filtro «Empresa»;
-- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto na fase 7.
+- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto na fase 7;
+- **o tratador da autorização**, só se quiser outras respostas: se o registar depois do `AddSiGestao<TContexto>()`, substitui o do siGestão e as respostas 401 e 403 deixam de ser `ProblemDetails`.
+
+## Autenticação por omissão
+
+O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). `entrar` e `renovar` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
+
+Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
+
+## Tratamento do pedido
+
+Num pedido autenticado, o passo 3 do pipeline confere, por esta ordem:
+
+| Passo | Quando | Estado | `detail` |
+|---|---|---|---|
+| 1. Utilizador | O utilizador do token não existe, está inactivo, ou o carimbo de segurança do token já não é o dele | 401 | A sessão terminou. Entre de novo. |
+| 2. Palavra-passe temporária | A marca `MudarPalavraPasse` está ligada e o endpoint não tem `PermitePalavraPasseTemporaria` | 403 | Tem de mudar a palavra-passe antes de continuar. |
+| 3. `X-Empresa` | Repetido, vazio ou que não é um GUID | 400 | O cabeçalho X-Empresa tem de ter um só identificador de empresa (GUID). |
+| 3. `X-Empresa` | Sem acesso à empresa; igual para uma empresa que não existe e para o GUID vazio | 403 | Não tem acesso a esta empresa. |
+| 4. Administrador da instalação | O endpoint tem `ExigeAdministradorInstalacao()` e o utilizador não é administrador | 403 | Só um administrador da instalação pode fazer este pedido. |
+| 5. Empresa em falta | O endpoint tem `ExigeEmpresa()` ou `ExigePermissao(...)` e o pedido não tem `X-Empresa` | 400 | Indique a empresa no cabeçalho X-Empresa. |
+| 6. Permissão | O endpoint tem `ExigePermissao(...)` e o perfil nessa empresa não a tem | 403 | O seu perfil nesta empresa não tem a permissão «*código*». |
+
+Um pedido autenticado faz uma consulta à base sem `X-Empresa` (o utilizador) e duas com ele (o utilizador e o acesso, com o perfil e as permissões). Um pedido para um endpoint que não existe também passa pelos passos 1 a 3.
+
+## X-Empresa, EmpresaActual e AcessoActual
+
+O cliente indica a empresa do pedido no cabeçalho `X-Empresa`, com um GUID.
+
+- Um `X-Empresa` válido, com acesso, define a `EmpresaActual`. Isto vale também num endpoint sem exigências. Só o middleware a define, no máximo uma vez por pedido: um endpoint lê-a, não a define.
+- Com acesso, o middleware também define o `AcessoActual`, injectável e com âmbito de pedido:
+  - `Administrador`: o perfil do utilizador nessa empresa é o Administrador;
+  - `Permissoes`: os códigos do perfil nessa empresa, com comparação exacta; vazio sem empresa;
+  - `Tem(codigo)`: verdadeiro para o Administrador, que tem todas as permissões, e nos outros se o código está nas permissões.
+- Sem `X-Empresa`, a `EmpresaActual` fica nula e o `AcessoActual` fica por definir: `Administrador` é falso e `Permissoes` vazio.
+- Num endpoint anónimo, o `X-Empresa` é ignorado, mesmo que seja inválido. Por isso `entrar` com `X-Empresa: lixo` responde como sem o cabeçalho, e um `/v1` sem token com `X-Empresa: lixo` responde 401, não 400.
+
+## Exigências dos endpoints
+
+Um endpoint, ou um grupo, declara o que exige com um de três metadados. Cada um acrescenta também `RequireAuthorization()`, com a política por omissão da aplicação, e um requisito de autorização que só passa quando o middleware do `UseSiGestao()` conferiu as exigências. Por isso vale num endpoint fora do `/v1`, e um endpoint com exigências numa aplicação sem `UseSiGestao()` responde 403. Um endpoint com exigências não pode ser anónimo (nem por herança de um grupo com `AllowAnonymous()`): a montagem da rota lança `InvalidOperationException`.
+
+| Metadado | Exige | Recusa |
+|---|---|---|
+| `.ExigeEmpresa()` | `X-Empresa` com uma empresa a que o utilizador tem acesso | 400 se faltar o cabeçalho; 403 sem acesso |
+| `.ExigePermissao("Area.Accao")` | o mesmo, e o perfil nessa empresa tem a permissão | 400 e 403 como acima; 403 «O seu perfil nesta empresa não tem a permissão «…»» |
+| `.ExigeAdministradorInstalacao()` | que o utilizador seja administrador da instalação; não exige empresa | 403 |
+
+- O `.ExigePermissao` valida só a forma do código (`Area.Accao`) quando a rota é mapeada, e lança `ArgumentException` se não for. Não confere se a permissão existe no catálogo.
+- O Administrador de uma empresa passa em qualquer `.ExigePermissao` dessa empresa.
+- As exigências do grupo e as do endpoint somam-se.
+
+## Eu
+
+`GET /v1/seguranca/eu` devolve os dados do utilizador autenticado e as empresas a que tem acesso, por ordem do nome. Não precisa de `X-Empresa`.
+
+Resposta `200`:
+
+```json
+{
+  "id": "<guid>",
+  "nome": "<nome>",
+  "email": "<email>",
+  "administradorInstalacao": false,
+  "mudarPalavraPasse": false,
+  "empresas": [
+    { "id": "<guid>", "nome": "<nome da empresa>", "perfil": "<nome do perfil>", "administrador": true }
+  ]
+}
+```
+
+`POST /v1/seguranca/eu/palavra-passe` muda a palavra-passe do próprio utilizador.
+
+Pedido (`application/json`):
+
+```json
+{
+  "palavraPasseActual": "<palavra-passe actual>",
+  "palavraPasseNova": "<palavra-passe nova>"
+}
+```
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 400 | campo nulo ou vazio | Indique a palavra-passe actual e a nova. |
+| 400 | conta bloqueada, pelo bloqueio do `entrar` | A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde. |
+| 400 | palavra-passe actual errada | A palavra-passe actual está errada. |
+| 400 | palavra-passe nova igual à actual | A palavra-passe nova tem de ser diferente da actual. |
+| 400 | palavra-passe nova recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | a descrição do erro do Identity, em português, separadas por espaço se houver mais de uma |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+
+- Uma palavra-passe actual errada conta para o bloqueio, como no `entrar`. A quinta falha seguida bloqueia a conta por 15 minutos. Com a conta bloqueada, a resposta é a de bloqueio e a palavra-passe actual não se confere.
+- Uma recusa que não seja a da palavra-passe actual não grava nada: a palavra-passe actual confere-se sem gravar, mesmo quando o hash dela está num formato antigo.
+- Com sucesso, a contagem de tentativas falhadas volta a zero, na mesma gravação da mudança.
+- Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo formato do `entrar`. A marca `MudarPalavraPasse` fica desligada.
+- **As outras sessões terminam.** A mudança muda o carimbo de segurança, e todos os tokens anteriores deixam de valer, os de acesso e de renovação desta sessão incluídos. Um pedido com eles responde 401 (passo 1 do tratamento do pedido, ou o `renovar`).
+
+## Palavra-passe temporária
+
+A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pessoa. Enquanto estiver ligada, o utilizador só usa o que o deixa mudá-la:
+
+- passam só os endpoints com `PermitePalavraPasseTemporaria`, que são as duas rotas de `eu`;
+- os outros pedidos autenticados respondem 403 «Tem de mudar a palavra-passe antes de continuar.», também os de rotas que não existem e os que a distro acrescenta;
+- `entrar` e `renovar` não são afectados.
+
+Nenhum endpoint desta fase liga a marca. A criação e a redefinição de palavras-passe, que a ligam, chegam nas fases 8 e 10. `GET eu` mostra o valor em `mudarPalavraPasse`.
 
 ## Entrar
 
@@ -117,31 +232,33 @@ Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo f
 
 A validade é medida pelo `TimeProvider` do contentor. A renovação não pede palavra-passe.
 
-Limites desta fase:
-
-- A renovação **não anula** o token de renovação anterior: esse continua a valer até expirar ou até mudar o carimbo de segurança.
-- Nenhum endpoint aceita ainda o token de acesso. A recusa de um token de acesso de utilizador inactivo ou com carimbo mudado chega com o middleware da fase 6.
+A renovação **não anula** o token de renovação anterior: esse continua a valer até expirar ou até mudar o carimbo de segurança. Um token de acesso de utilizador inactivo ou com carimbo mudado é recusado no pedido seguinte, pelo passo 1 do [tratamento do pedido](#tratamento-do-pedido).
 
 ## Erros
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
 
-**JSON inválido, limite desta fase.** Um pedido cujo corpo o ASP.NET Core não consegue ler é recusado antes de chegar ao endpoint, e a resposta ainda não segue a regra acima:
+**Não autenticado.** Um pedido sem token, com token inválido ou expirado, a um endpoint que exige autenticação, responde 401 «É preciso entrar para usar este recurso.». Um token válido de uma sessão terminada (passo 1 do tratamento do pedido) responde 401 «A sessão terminou. Entre de novo.».
 
-| Corpo do pedido | Resposta |
-|---|---|
-| `null` ou vazio | 400 sem corpo |
-| JSON malformado, ou um campo com o tipo errado | 400 em `application/problem+json`, com `title` e `errors` em inglês e sem `detail` |
+**Sem permissão.** A autorização responde 403 «Não tem permissão para este pedido.» quando uma política recusa. As exigências de empresa, permissão e marca não passam por ela: têm as mensagens da tabela do [tratamento do pedido](#tratamento-do-pedido).
 
-O tratamento destas recusas, com `detail` em português, chega na fase 6, no `UseSiGestao()`, para todas as rotas.
+**Corpo que não se consegue ler.** Recusado antes de chegar ao endpoint, em todas as rotas, em `ProblemDetails`. A resposta nunca ecoa o pedido: não traz o corpo nem a mensagem da excepção, e o middleware não escreve logs.
 
-Os erros do Identity (`IdentityResult`) também saem em português, com o `Code` original (por exemplo, `PasswordTooShort` ou `DuplicateEmail`). Nesta fase só chegam ao código, porque nenhum endpoint cria ou altera utilizadores. As fases 8 e 10 traduzem-nos em 400 e 409.
+| Pedido | Estado | `detail` |
+|---|---|---|
+| corpo `null` ou vazio, JSON malformado, ou um campo com o tipo errado | 400 | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| `Content-Type` que não é `application/json` | 415 | O corpo do pedido tem de ser application/json. |
+| outro estado do leitor, como 413 ou 408 | o mesmo estado | O pedido não se consegue ler. |
+
+Os parâmetros de rota e de query mal formados, na distro, dão o mesmo 400.
+
+Os erros do Identity (`IdentityResult`) também saem em português, com o `Code` original (por exemplo, `PasswordTooShort` ou `DuplicateEmail`). Só chegam ao código de `eu/palavra-passe`, porque nenhum endpoint cria ou altera utilizadores. As fases 8 e 10 traduzem-nos em 400 e 409.
 
 ## Palavra-passe
 
 - Tem **pelo menos 12 caracteres**.
 - **Sem regras de composição**: não se exige maiúscula, minúscula, algarismo nem símbolo.
-- A regra vale quando o `UserManager` define a palavra-passe (criação ou mudança). Nesta fase nenhum endpoint o faz. Com 11 caracteres, o `CreateAsync` recusa com `PasswordTooShort` e não grava nada.
+- A regra vale quando o `UserManager` define a palavra-passe. Nesta fase isso acontece só na mudança pelo `eu/palavra-passe`. Com 11 caracteres, a mudança responde 400 e não grava nada. A criação de utilizadores chega na fase 8.
 
 ## Email
 
@@ -149,8 +266,9 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 
 ## DTO e JSON
 
-- Os pedidos são DTO em `Simansoft.SiGestao.Api.Contracts` com o prefixo `Pedido`: `PedidoEntrar` e `PedidoRenovar`. As respostas próprias terão o prefixo `Resposta` (a partir da fase 6).
-- As propriedades são em português e saem em camelCase: `palavraPasse`, `tokenRenovacao`.
+- Os pedidos são DTO em `Simansoft.SiGestao.Api.Contracts` com o prefixo `Pedido`: `PedidoEntrar`, `PedidoRenovar` e `PedidoMudarPalavraPasse`.
+- As respostas próprias têm o prefixo `Resposta`: `RespostaEu`, com as empresas em `RespostaEuEmpresa`.
+- As propriedades são em português e saem em camelCase: `palavraPasse`, `tokenRenovacao`, `palavraPasseActual`.
 - A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, com os nomes que ele escreve (`tokenType`, `accessToken`, `expiresIn`, `refreshToken`).
 - O JSON é só por source generator: `SiGestaoJsonContext` (camelCase), que tem de listar cada DTO com `[JsonSerializable]`. Sem essa linha, o DTO não se serializa em AOT.
 
@@ -162,12 +280,15 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no plano da identidade:
 
-- **Fase 6:** autenticação por omissão no grupo `/v1`; `UseSiGestao()`; as recusas de JSON inválido em `ProblemDetails` com `detail` em português; o middleware do pedido, que lê o utilizador do token a cada pedido; o cabeçalho `X-Empresa`, com `AcessoActual` e os metadados `.ExigeEmpresa()`, `.ExigePermissao(...)` e `.ExigeAdministradorInstalacao()`; `eu` e a palavra-passe temporária. A marca `MudarPalavraPasse` existe no modelo, mas nenhum endpoint a aplica antes da fase 6.
-- **Fase 7:** OpenAPI em `/openapi/v1.json`; a Data Protection da Comunidade; a exigência de HTTPS no guia de distros.
-- **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API.
+- **Fase 7:** OpenAPI em `/openapi/v1.json`, com o cabeçalho `X-Empresa` nas operações que o exigem; a Data Protection da Comunidade; a exigência de HTTPS no guia de distros; decidir se o 401 leva `WWW-Authenticate: Bearer` (ver [Limites conhecidos](#limites-conhecidos)).
+- **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API; a ligação da marca `MudarPalavraPasse` na criação de utilizadores e na redefinição.
 - **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 
 ## Limites conhecidos
 
-- **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **Só se validam sessões do esquema bearer do siGestão.** Um endpoint com exigências (`ExigeEmpresa`, `ExigePermissao`, `ExigeAdministradorInstalacao`) não pode ter uma política com outro esquema de autenticação. Senão, cada pedido a esse endpoint lança `InvalidOperationException` (erro 500), antes de ler a base: o pedido podia chegar ao endpoint com a identidade de um esquema e as permissões validadas de outro. Sem outro esquema, um pedido sem token responde 401. O esquema de autenticação por omissão da aplicação tem de ser o bearer do siGestão (o `AddSiGestao` regista-o assim): senão, cada pedido a um endpoint que não seja anónimo, com ou sem exigências, ou a uma rota que não existe, lança `InvalidOperationException`. Um pedido com token a uma rota que não existe passa pelas mesmas verificações de um endpoint sem exigências (utilizador, carimbo, palavra-passe temporária, `X-Empresa`) antes do 404. Um endpoint da distro sem exigências e com uma política de outro esquema não passa pelas verificações do siGestão (utilizador activo, carimbo, palavra-passe temporária): fica à responsabilidade da distro.
+- **O 401 não leva `WWW-Authenticate: Bearer`.** As respostas 401 saem só em `ProblemDetails`, sem o cabeçalho que o esquema bearer põe por omissão. Decisão para a fase 7.
+- **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
+- **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **O store grava o contexto do pedido.** `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` do contexto partilhado, que grava tudo o que o pedido tiver pendente. Duas criações com o mesmo email em simultâneo não se traduzem em `DuplicateEmail`: a excepção da base de dados sobe. A fase 8, a primeira que cria utilizadores pela API, trata disto.

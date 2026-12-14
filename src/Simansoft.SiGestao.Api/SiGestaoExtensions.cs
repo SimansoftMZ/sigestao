@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -14,6 +16,8 @@ namespace Simansoft.SiGestao.Api;
 /// <summary>Registo e mapeamento da API do siGestão.</summary>
 public static class SiGestaoExtensions
 {
+    private const string MarcaUseSiGestao = "SiGestao:UseSiGestao";
+
     /// <summary>Regista a autenticação (Identity e tokens bearer) e o JSON da API.
     /// A distro regista o seu contexto (<typeparamref name="TContexto"/>) e a <c>EmpresaActual</c>.</summary>
     /// <typeparam name="TContexto">Contexto de dados da distro.</typeparam>
@@ -54,7 +58,30 @@ public static class SiGestaoExtensions
         servicos.AddScoped<IdentityErrorDescriber, DescritorErrosIdentity>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));
         servicos.AddProblemDetails();
+        servicos.AddRouting();
+        servicos.AddAuthorization();
+        servicos.AddScoped<AcessoActual>();
+        servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
+
+        // PostConfigure para ganhar ao valor do ambiente: o código gerado dos endpoints lança em vez de responder 400 sozinho.
+        servicos.PostConfigure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         return servicos;
+    }
+
+    /// <summary>Põe no pipeline, por ordem, a recusa do corpo ilegível, a autenticação, o tratamento do pedido (utilizador, empresa e exigências) e a autorização.
+    /// Chama-se antes de <see cref="MapSiGestao"/>.</summary>
+    /// <param name="aplicacao">Construtor do pipeline.</param>
+    /// <returns>O mesmo construtor.</returns>
+    [CLSCompliant(false)]
+    public static IApplicationBuilder UseSiGestao(this IApplicationBuilder aplicacao)
+    {
+        ArgumentNullException.ThrowIfNull(aplicacao);
+        aplicacao.Properties[MarcaUseSiGestao] = true;
+        return aplicacao
+            .Use(PedidoMiddleware.RecusarCorpoIlegivelAsync)
+            .UseAuthentication()
+            .Use(PedidoMiddleware.TratarAsync)
+            .UseAuthorization();
     }
 
     /// <summary>Mapeia os endpoints do siGestão e devolve o grupo <c>/v1</c> para a distro lhe juntar os seus.</summary>
@@ -64,8 +91,23 @@ public static class SiGestaoExtensions
     public static RouteGroupBuilder MapSiGestao(this IEndpointRouteBuilder rotas)
     {
         ArgumentNullException.ThrowIfNull(rotas);
+        if (!rotas.CreateApplicationBuilder().Properties.ContainsKey(MarcaUseSiGestao))
+        {
+            throw new InvalidOperationException("Chame UseSiGestao() antes de MapSiGestao().");
+        }
+
         var v1 = rotas.MapGroup("/v1");
+        // A política por omissão não se junta a uma política explícita do endpoint: o requisito de utilizador autenticado vai à parte.
+        v1.RequireAuthorization().WithMetadata(ExigeAutenticacao.Instancia);
         v1.MapAutenticacao();
+        v1.MapEu();
         return v1;
+    }
+
+    private sealed class ExigeAutenticacao : IAuthorizationRequirementData
+    {
+        public static readonly ExigeAutenticacao Instancia = new();
+
+        public IEnumerable<IAuthorizationRequirement> GetRequirements() => [new DenyAnonymousAuthorizationRequirement()];
     }
 }

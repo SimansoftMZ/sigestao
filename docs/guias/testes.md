@@ -161,17 +161,21 @@ O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador
 
 ## API HTTP (`Api.Tests`)
 
-O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre o `TestServer` (`Microsoft.AspNetCore.TestHost`). Não sobe a Comunidade nem usa o `Mvc.Testing`: cada teste monta o seu host com `AddSiGestao<ContextoApiTeste>()` e `MapSiGestao()`.
+O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre o `TestServer` (`Microsoft.AspNetCore.TestHost`). Não sobe a Comunidade nem usa o `Mvc.Testing`: cada teste monta o seu host com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`.
 
 - **`Sgbds`:** as linhas de `Theory` por SGBD, como no `Core.Tests`. `Sgbds.Todos` dá PostgreSQL e SQL Server; `Sgbds.Com(...)` cruza-as com outros valores. As linhas levam o trait `Sgbd`. A fixture `ContentoresSgbd` declara-se no próprio `Sgbds.cs`.
 - **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções e a `EmpresaActual`.
-- **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd)` monta-o e arranca-o. Expõe:
-  - `Cliente`, o `HttpClient` do `TestServer`; `Servicos`, para resolver serviços; `Relogio` e `Logs`;
-  - `CriarUtilizadorAsync(palavraPasse?)`, pelo `UserManager`, com email único `<guid>@exemplo.test`; sem palavra-passe indicada, usa `PalavraPasseDeTeste`;
+- **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd)` monta-o com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`, e arranca-o. Regista a permissão de teste `Teste.Ler` (`AddPermissoes`) e o `ContadorComandos`. Expõe:
+  - `Cliente`, o `HttpClient` do `TestServer`; `Servicos`, para resolver serviços; `Relogio`, `Logs` e `Comandos`;
+  - `CriarUtilizadorAsync(palavraPasse?, administradorInstalacao = false)`, pelo `UserManager`, com email único `<guid>@exemplo.test`; sem palavra-passe indicada, usa `PalavraPasseDeTeste`;
   - `GravarUtilizadorAsync()`, pelo contexto e sem palavra-passe, para o utilizador que nunca a definiu;
-  - `EntrarAsync`, `RenovarAsync` e `LerUtilizadorAsync` (contexto novo, sem tracking);
-  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção;
+  - `EntrarAsync`, `RenovarAsync`, `ObterTokensAsync(utilizador, palavraPasse?)` (entra e devolve os tokens) e `LerUtilizadorAsync` (contexto novo, sem tracking);
+  - `PedidoAsync(metodo, rota, tokenAcesso?, empresa?, corpo?)`, que envia o pedido com o token e o `X-Empresa` (um ou mais valores) quando indicados;
+  - `CriarEmpresaAsync(administradorId)`, que grava uma empresa sem empresa activa e, numa transacção, o perfil Administrador e o acesso desse utilizador; `DarAcessoAsync(empresaId, autorId, utilizadorId, permissoes...)`, que dá um perfil novo com essas permissões, pelo `GestorAcessos`;
+  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção; `LigarMudarPalavraPasseAsync(id)`, por `ExecuteUpdate`, sem mexer no carimbo;
   - `ConferirProblemaAsync`, que confere o estado, o `application/problem+json` e o `detail` exacto.
+- **Endpoints de prova:** o `HostApi` mapeia-os depois do `MapSiGestao()`, porque a distro de teste não tem endpoints com exigências. No grupo `/v1`: `GET /v1/teste/autenticado` (sem metadados, só autenticação), `GET /v1/teste/empresa` (`.ExigeEmpresa()`, devolve o `Id` da `EmpresaActual`), `GET /v1/teste/permissao` (`.ExigePermissao("Teste.Ler")`) e `GET /v1/teste/instalacao` (`.ExigeAdministradorInstalacao()`). Fora do grupo: `GET /teste-fora` (`.ExigeEmpresa()`), que prova que um endpoint fora do `/v1` com exigência exige autenticação.
+- **`ContadorComandos`:** `DbCommandInterceptor` que conta os comandos enviados à base (leitor, escalar e sem resultado, síncronos e assíncronos). `Total` lê a contagem e `Zerar()` a põe a zero. Serve para provar quantas consultas um pedido faz antes do endpoint: uma sem `X-Empresa`, duas com ele (ver [Tratamento do pedido](api.md#tratamento-do-pedido)).
 - **Base partilhada:** cada SGBD tem uma base para todo o assembly, criada uma vez com `EnsureCreatedAsync`. O `HostApi` guarda-a num dicionário estático de `Lazy<Task>`. Cada teste tem o seu host e os seus utilizadores, com emails únicos, e nenhum teste conta linhas globais. As fases seguintes que precisem de uma base sem dados de outros testes acrescentam essa opção ao `HostApi`.
 - **`RelogioAjustavel`:** um `TimeProvider` cujo `Agora` o teste ajusta, e que começa na hora actual. É o relógio que a validade dos tokens usa (o handler bearer e o `renovar` lêem o `TimeProvider` do contentor). O `RelogioFixo` do kit não serve, porque não avança. Os testes do bloqueio comparam com o relógio real, que o `RelogioAjustavel` não altera.
 - **`LogsCapturados`:** um `ILoggerProvider` com nível `Trace`, que guarda a mensagem formatada e a excepção de cada registo. O teste do fluxo completo exige que haja registos, para não passar com a captura desligada, e confere que nenhuma palavra-passe, token ou hash aparece neles.

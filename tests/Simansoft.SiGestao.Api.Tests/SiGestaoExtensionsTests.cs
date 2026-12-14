@@ -1,3 +1,5 @@
+using System.Net;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -197,6 +199,24 @@ public class SiGestaoExtensionsTests
             ((IEndpointRouteBuilder)aplicacao).DataSources.SelectMany(d => d.Endpoints).ToList());
 
         Assert.Contains("está marcado como anónimo", excepcao.Message);
+    }
+
+    [Fact]
+    public async Task MapSiGestao_PoliticaExplicitaSemToken_Responde401()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/aberto", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => true));
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/aberto", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
     }
 
     [Fact]

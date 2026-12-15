@@ -117,11 +117,13 @@ internal static class UtilizadoresEndpoints
                 await transaccao.CommitAsync(ct);
                 return TypedResults.Ok(Resposta(utilizador));
             }
-            catch (ArgumentException e)
+            catch (ArgumentException e) when (e.ParamName == "utilizadorId")
             {
-                return e.ParamName == "utilizadorId"
-                    ? Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.")
-                    : Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
+                return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
+            }
+            catch (ArgumentException e) when (e.ParamName == "nome")
+            {
+                return Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
             }
             catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemUltimoAdministradorInstalacao)
             {
@@ -149,6 +151,13 @@ internal static class UtilizadoresEndpoints
         if (await utilizadores.FindByIdAsync(id.ToString()) is not { } utilizador)
         {
             return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
+        }
+
+        // Confere-se sem gravar nem tocar no bloqueio.
+        if (utilizador.HashPalavraPasse is not null
+            && utilizadores.PasswordHasher.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, pedido.PalavraPasse) != PasswordVerificationResult.Failed)
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe nova tem de ser diferente da actual.");
         }
 
         var erros = new List<IdentityError>();

@@ -277,6 +277,7 @@ DTO (camelCase):
 | `PUT utilizadores/{id}` | 409 | desactivar ou tirar a marca ao último administrador activo | A instalação tem de ficar com pelo menos um administrador activo. |
 | `PUT utilizadores/{id}` | 409 | `versao` diferente da actual | O utilizador foi alterado entretanto; leia-o de novo. |
 | `PUT utilizadores/{id}/palavra-passe` | 400 | palavra-passe nula ou vazia | Indique a palavra-passe. |
+| `PUT utilizadores/{id}/palavra-passe` | 400 | palavra-passe igual à actual | A palavra-passe nova tem de ser diferente da actual. |
 | `PUT utilizadores/{id}/palavra-passe` | 400 | palavra-passe recusada pelas regras | as descrições do Identity, em português |
 | `PUT utilizadores/{id}/palavra-passe` | 404 | o utilizador não existe | O utilizador não existe. |
 | `PUT utilizadores/{id}/palavra-passe` | 409 | a versão mudou entretanto | O utilizador foi alterado entretanto; leia-o de novo. |
@@ -290,7 +291,7 @@ Um corpo que não se consegue ler responde como em [Erros](#erros).
 
 **Utilizador.** `POST utilizadores` cria o utilizador com a marca `mudarPalavraPasse` ligada: entra com a palavra-passe indicada e tem de a mudar antes de usar o resto (ver [Palavra-passe temporária](#palavra-passe-temporária)). Não tem transacção explícita: a única gravação já corre na estratégia do EF. Dois pedidos com o mesmo email em simultâneo: o que perde relê o email e responde 409.
 
-`PUT utilizadores/{id}` usa a `versao` como controlo de concorrência, e a alteração corre numa transacção dentro da estratégia. Desactivar um utilizador termina as sessões no pedido seguinte (passo 1 do [tratamento do pedido](#tratamento-do-pedido)).
+`PUT utilizadores/{id}` exige `activo`, `administradorInstalacao` e `versao` no corpo: sem um deles, responde 400 como um corpo que não se consegue ler, em vez de assumir `false` ou 0. Usa a `versao` como controlo de concorrência, e a alteração corre numa transacção dentro da estratégia. Desactivar um utilizador termina as sessões no pedido seguinte (passo 1 do [tratamento do pedido](#tratamento-do-pedido)).
 
 A palavra-passe não volta em nenhuma resposta nem nos logs.
 
@@ -300,6 +301,7 @@ Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da
 
 - A redefinição serve para qualquer conta, com ou sem empresa, administrador de empresa ou não, bloqueada ou não. É de propósito: é o caminho de recuperação.
 - A palavra-passe tem de passar as regras de [Palavra-passe](#palavra-passe). Se não passar, responde 400 com as descrições do Identity, e nada muda.
+- Uma palavra-passe igual à actual responde 400 «A palavra-passe nova tem de ser diferente da actual.», e nada muda: quem conhecia a antiga não pode continuar a entrar. A verificação não conta como tentativa falhada.
 - Com sucesso, a palavra-passe nova fica com a marca `mudarPalavraPasse` ligada, a contagem de tentativas falhadas volta a zero e o bloqueio acaba. Ou seja, a conta fica desbloqueada.
 - A gravação muda o carimbo de segurança e faz-se num só `SaveChanges`: as sessões do utilizador terminam, e os tokens anteriores respondem 401 no pedido seguinte.
 - Se a versão do utilizador mudou entretanto, responde 409 «O utilizador foi alterado entretanto; leia-o de novo.», e nada muda.
@@ -318,7 +320,7 @@ Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Conten
 
 | Pedido | Estado | `detail` |
 |---|---|---|
-| corpo `null` ou vazio, JSON malformado, ou um campo com o tipo errado | 400 | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| corpo `null` ou vazio, JSON malformado, um campo com o tipo errado ou um campo obrigatório em falta | 400 | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | `Content-Type` que não é `application/json` | 415 | O corpo do pedido tem de ser application/json. |
 | outro estado do leitor, como 413 ou 408 | o mesmo estado | O pedido não se consegue ler. |
 

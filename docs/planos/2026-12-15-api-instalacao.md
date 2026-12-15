@@ -107,3 +107,14 @@ Desvios do código em relação ao desenho:
 - **Descrição do 201.** `DocumentacaoOpenApi.Descricoes` tem a entrada `"201"` («Recurso criado; o corpo traz o resultado.»), que o desenho não previa. Sem ela, o 201 do documento não tem texto em português.
 - **`Empresa` por tentativa.** A `Empresa` é construída dentro de cada tentativa da estratégia, e não fora dela: uma repetição nunca reutiliza uma instância que já passou por um contexto que falhou.
 - **Texto do 409 de versão.** «O utilizador foi alterado entretanto; leia-o de novo.» é também o texto do 409 de `ConcurrencyFailure` na redefinição de palavra-passe, que o desenho deixava sem texto.
+
+## Segundo regresso ao código (revisão do Copilot)
+
+Autorizado pelo responsável («Sim, corrige os quatro»).
+
+1. `PedidoAlterarUtilizador`: `Activo`, `AdministradorInstalacao` e `Versao` com `[property: JsonRequired]`. Sem um deles, o `PUT utilizadores/{id}` responde 400 (corpo ilegível) em vez de desactivar o utilizador ou tirar-lhe a marca.
+2. `UtilizadoresEndpoints.AlterarAsync`: o `catch (ArgumentException)` só trata `utilizadorId` (404) e `nome` (400); as outras sobem (500).
+3. `Instalacao_RepeticaoAutomatica_GravaDentroDaEstrategia` com `baseNova`: tirar a marca a um administrador muda a `Versao` de todos os administradores activos e interferia com testes em paralelo.
+4. A redefinição recusa uma palavra-passe igual à actual com 400 «A palavra-passe nova tem de ser diferente da actual.», verificada com o `PasswordHasher` sem gravar, para não contar como tentativa falhada.
+
+N3 registado: `PedidoCriarUtilizador.AdministradorInstalacao` e `PedidoCriarEmpresa.AdministradorId` continuam sem `JsonRequired`; a omissão nega o privilégio ou dá 404, por isso o efeito é benigno.

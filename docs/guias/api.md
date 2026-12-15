@@ -285,8 +285,8 @@ O documento traz:
 - as respostas `ProblemDetails`, conforme a rota:
   - uma rota só leva o requisito `Bearer` e as respostas 400, 401 e 403 que o transformador põe quando tem autorização: metadados `IAuthorizeData` ou `IAuthorizationRequirementData`, ou `FallbackPolicy` da aplicação, e não é anónima. Um endpoint fora do `/v1` sem esses metadados fica sem elas;
   - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
-  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão, e o corpo ilegível ou com campos em falta, se a operação tem corpo;
-  - e as que o endpoint declara, como 409 em `eu/palavra-passe`;
+  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas com autorização; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
+  - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).

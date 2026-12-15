@@ -38,8 +38,10 @@ public static class Comandos
     {
         ArgumentNullException.ThrowIfNull(construtor);
         RegistarServicos(construtor.Services, sgbd, cadeiaLigacao);
-        // Nome fixo: por omissão seria a pasta do conteúdo, e duas instâncias com a mesma pasta de chaves recusariam os tokens uma da outra.
-        var protecao = construtor.Services.AddDataProtection().SetApplicationName("Simansoft.SiGestao.Comunidade");
+        // Nome estável, igual entre as instâncias de uma instalação e distinto entre instalações (ProteccaoDados:Aplicacao):
+        // por omissão seria a pasta do conteúdo, e duas instâncias com a mesma pasta de chaves recusariam os tokens uma da outra.
+        var protecao = construtor.Services.AddDataProtection()
+            .SetApplicationName(construtor.Configuration["ProteccaoDados:Aplicacao"] is { Length: > 0 } nome ? nome : "Simansoft.SiGestao.Comunidade");
         if (construtor.Configuration["ProteccaoDados:Pasta"] is { Length: > 0 } pasta)
         {
             protecao.PersistKeysToFileSystem(new DirectoryInfo(pasta));

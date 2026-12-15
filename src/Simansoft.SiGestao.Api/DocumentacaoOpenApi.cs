@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
 using Simansoft.SiGestao.Api.Seguranca;
@@ -18,8 +20,14 @@ internal static class DocumentacaoOpenApi
     private static readonly Dictionary<string, string> Descricoes = new()
     {
         ["200"] = "Pedido concluído; o corpo traz o resultado.",
+        ["400"] = "O pedido está mal feito.",
         ["401"] = "Falta o token, a sessão terminou ou as credenciais estão erradas.",
-        ["409"] = "A conta foi alterada entretanto; tente de novo.",
+        ["403"] = "Sem permissão para esta operação.",
+        ["404"] = "O recurso pedido não existe.",
+        ["409"] = "O pedido entra em conflito com o estado actual do recurso.",
+        ["415"] = "O corpo do pedido tem de ser application/json.",
+        ["422"] = "O pedido está bem formado, mas os dados não são válidos.",
+        ["500"] = "Erro interno do servidor.",
     };
 
     public static void Configurar(OpenApiOptions opcoes)
@@ -44,11 +52,26 @@ internal static class DocumentacaoOpenApi
     private static async Task TransformarOperacaoAsync(OpenApiOperation operacao, OpenApiOperationTransformerContext contexto, CancellationToken ct)
     {
         var metadados = contexto.Description.ActionDescriptor.EndpointMetadata;
-        var anonimo = metadados.OfType<IAllowAnonymous>().Any();
+        var protegida = !metadados.OfType<IAllowAnonymous>().Any()
+            && (metadados.OfType<IAuthorizeData>().Any()
+                || metadados.OfType<IAuthorizationRequirementData>().Any()
+                || contexto.ApplicationServices.GetService<IOptions<AuthorizationOptions>>()?.Value.FallbackPolicy is not null);
         var exigencias = metadados.OfType<ExigenciaPedido>().ToList();
         var comEmpresa = exigencias.Any(e => e.Empresa || e.Permissao is not null);
         var comCorpo = operacao.RequestBody is not null;
         operacao.Responses ??= [];
+        var causas400 = new List<string>();
+        if (comEmpresa)
+        {
+            causas400.Add("o cabeçalho X-Empresa em falta ou inválido");
+        }
+
+        if (comCorpo)
+        {
+            causas400.Add("o corpo do pedido não se consegue ler ou falta algum campo");
+        }
+
+        var descricao400 = causas400.Count == 0 ? null : "O pedido está mal feito: " + string.Join("; ", causas400) + ".";
 
         // Os Produces/ProducesProblem dos endpoints trazem a frase inglesa do estado; troca-se por uma descrição própria.
         foreach (var (codigo, resposta) in operacao.Responses)
@@ -56,14 +79,14 @@ internal static class DocumentacaoOpenApi
             // A chave «default» (resposta sem estado) não é numérica e fica como está.
             if (resposta is OpenApiResponse r
                 && int.TryParse(codigo, System.Globalization.CultureInfo.InvariantCulture, out var estado)
-                && (r.Description is null || r.Description == ReasonPhrases.GetReasonPhrase(estado))
-                && Descricoes.TryGetValue(codigo, out var texto))
+                && (string.IsNullOrWhiteSpace(r.Description) || r.Description == ReasonPhrases.GetReasonPhrase(estado))
+                && (codigo == "400" && descricao400 is not null ? descricao400 : Descricoes.GetValueOrDefault(codigo)) is { } texto)
             {
                 r.Description = texto;
             }
         }
 
-        if (!anonimo)
+        if (protegida)
         {
             operacao.Security ??= [];
             operacao.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(Bearer, contexto.Document)] = [] });
@@ -72,27 +95,35 @@ internal static class DocumentacaoOpenApi
         if (comEmpresa)
         {
             operacao.Parameters ??= [];
-            operacao.Parameters.Add(new OpenApiParameter
+            var existente = operacao.Parameters.FirstOrDefault(p => string.Equals(p.Name, "X-Empresa", StringComparison.OrdinalIgnoreCase));
+            if (existente is OpenApiParameter declarado)
             {
-                Name = "X-Empresa",
-                In = ParameterLocation.Header,
-                Required = true,
-                Description = "Identificador da empresa em que o pedido se faz; o utilizador tem de ter acesso a ela.",
-                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
-            });
+                declarado.Required = true;
+            }
+            else
+            {
+                operacao.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "X-Empresa",
+                    In = ParameterLocation.Header,
+                    Required = true,
+                    Description = "Identificador da empresa em que o pedido se faz; o utilizador tem de ter acesso a ela.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
+                });
+            }
         }
 
-        if (!anonimo)
+        if (protegida || comEmpresa)
         {
-            await PorAsync(operacao, contexto, 400, "O pedido está mal feito, por exemplo o cabeçalho X-Empresa em falta ou inválido.", ct);
+            await PorAsync(operacao, contexto, 400, descricao400 ?? Descricoes["400"], ct);
             await PorAsync(operacao, contexto, 401, "Falta o token ou a sessão terminou.", ct);
             await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.", ct);
         }
 
         if (comCorpo)
         {
-            await PorAsync(operacao, contexto, 400, "O corpo do pedido não se consegue ler ou falta algum campo.", ct);
-            await PorAsync(operacao, contexto, 415, "O corpo do pedido tem de ser application/json.", ct);
+            await PorAsync(operacao, contexto, 400, descricao400!, ct);
+            await PorAsync(operacao, contexto, 415, Descricoes["415"], ct);
         }
     }
 

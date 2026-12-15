@@ -93,3 +93,12 @@ Autorizado pelo responsável («Sim, corrige os sete»). É o último regresso d
 7. **Teste do documento público.** Um bilhete protegido pelo host, com validade futura e sem os identificadores da sessão: o documento responde 200 (sem base). Falha sem o `AllowAnonymous()`.
 
 Documentação: `criar-uma-distro.md` e `api.md` (`ProteccaoDados:Aplicacao`).
+
+## Terceiro regresso ao código (N1 da revisão do segundo regresso)
+
+Autorizado pelo responsável («Sim, corrige já»), acima do limite de dois.
+
+1. **409 da palavra-passe.** O texto genérico do 409 apagou a causa real de `POST /v1/seguranca/eu/palavra-passe`. O endpoint declara a sua própria descrição do 409 («A conta foi alterada entretanto; tente de novo.»), que o transformador mantém por não ser a frase inglesa. Teste: a descrição do 409 dessa operação fala da conta; o 409 sem texto próprio continua genérico.
+2. **400 das rotas protegidas.** O pipeline responde 400 a um `X-Empresa` repetido, vazio ou sem GUID em qualquer pedido autenticado (`api.md`). Numa rota protegida que não exige empresa, o 400 menciona o `X-Empresa` inválido quando enviado, sem dizer «em falta»; nas que exigem empresa, mantém «em falta ou inválido». Teste: o 400 de `POST /v1/seguranca/eu/palavra-passe` e o de `GET /v1/seguranca/eu` mencionam o `X-Empresa` sem «em falta»; o teste que exigia a ausência do `X-Empresa` passa a exigir a ausência de «em falta». Uma rota pública continua sem 400 do pipeline.
+
+Documentação: `api.md` (o 400 das rotas protegidas).

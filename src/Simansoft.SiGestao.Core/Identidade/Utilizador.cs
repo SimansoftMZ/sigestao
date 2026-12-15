@@ -19,7 +19,7 @@ public sealed class Utilizador : Entidade
     public Utilizador(string nome, string email, bool administradorInstalacao = false)
     {
         ValidarNome(nome);
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 256 || char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 256 || email.Contains('\0') || char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
         {
             throw MensagemEmail();
         }
@@ -125,7 +125,7 @@ public sealed class Utilizador : Entidade
 
     private static void ValidarNome(string nome)
     {
-        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 200)
+        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 200 || nome.Contains('\0'))
         {
             throw new ArgumentException("O nome deve ter entre 1 e 200 caracteres.", nameof(nome));
         }

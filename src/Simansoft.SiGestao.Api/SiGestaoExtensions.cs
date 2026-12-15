@@ -103,6 +103,8 @@ public static class SiGestaoExtensions
         v1.RequireAuthorization().WithMetadata(ExigeAutenticacao.Instancia);
         v1.MapAutenticacao();
         v1.MapEu();
+        v1.MapEmpresas();
+        v1.MapUtilizadores();
         return v1;
     }
 

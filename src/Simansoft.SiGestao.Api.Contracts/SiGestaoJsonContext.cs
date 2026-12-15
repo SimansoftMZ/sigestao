@@ -8,6 +8,14 @@ namespace Simansoft.SiGestao.Api.Contracts;
 [JsonSerializable(typeof(PedidoRenovar))]
 [JsonSerializable(typeof(PedidoMudarPalavraPasse))]
 [JsonSerializable(typeof(RespostaEu))]
+[JsonSerializable(typeof(PedidoCriarEmpresa))]
+[JsonSerializable(typeof(RespostaEmpresa))]
+[JsonSerializable(typeof(PedidoCriarUtilizador))]
+[JsonSerializable(typeof(PedidoAlterarUtilizador))]
+[JsonSerializable(typeof(PedidoRedefinirPalavraPasse))]
+[JsonSerializable(typeof(RespostaUtilizador))]
+[JsonSerializable(typeof(IReadOnlyList<RespostaEmpresa>))]
+[JsonSerializable(typeof(IReadOnlyList<RespostaUtilizador>))]
 public sealed partial class SiGestaoJsonContext : JsonSerializerContext
 {
 }

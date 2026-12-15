@@ -55,14 +55,25 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
     public async Task<IdentityResult> CreateAsync(Utilizador user, CancellationToken cancellationToken)
     {
         Validar(user, cancellationToken);
+        ExigirSoOUtilizador(user);
         contexto.Add(user);
-        await contexto.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await contexto.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            contexto.Entry(user).State = EntityState.Detached;
+            throw;
+        }
+
         return IdentityResult.Success;
     }
 
     public async Task<IdentityResult> UpdateAsync(Utilizador user, CancellationToken cancellationToken)
     {
         Validar(user, cancellationToken);
+        ExigirSoOUtilizador(user);
         if (contexto.Entry(user).State == EntityState.Detached)
         {
             // O validador do Identity pode já ter carregado outra instância do mesmo utilizador: larga-se, vale a recebida.
@@ -148,6 +159,18 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
 
     public Task<string?> GetSecurityStampAsync(Utilizador user, CancellationToken cancellationToken) =>
         Ler(user, u => (string?)u.CarimboSeguranca, cancellationToken);
+
+    // O store grava o contexto do pedido: recusa-se gravar com outras alterações pendentes, que seriam gravadas às escondidas.
+    private void ExigirSoOUtilizador(Utilizador user)
+    {
+        contexto.ChangeTracker.DetectChanges();
+        if (contexto.ChangeTracker.Entries().Any(e =>
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+            && !(e.Entity is Utilizador u && u.Id == user.Id)))
+        {
+            throw new InvalidOperationException("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.");
+        }
+    }
 
     private static void Validar(Utilizador user, CancellationToken cancellationToken)
     {

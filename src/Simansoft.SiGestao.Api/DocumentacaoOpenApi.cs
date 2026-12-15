@@ -53,8 +53,10 @@ internal static class DocumentacaoOpenApi
         // Os Produces/ProducesProblem dos endpoints trazem a frase inglesa do estado; troca-se por uma descrição própria.
         foreach (var (codigo, resposta) in operacao.Responses)
         {
+            // A chave «default» (resposta sem estado) não é numérica e fica como está.
             if (resposta is OpenApiResponse r
-                && (r.Description is null || r.Description == ReasonPhrases.GetReasonPhrase(int.Parse(codigo, System.Globalization.CultureInfo.InvariantCulture)))
+                && int.TryParse(codigo, System.Globalization.CultureInfo.InvariantCulture, out var estado)
+                && (r.Description is null || r.Description == ReasonPhrases.GetReasonPhrase(estado))
                 && Descricoes.TryGetValue(codigo, out var texto))
             {
                 r.Description = texto;

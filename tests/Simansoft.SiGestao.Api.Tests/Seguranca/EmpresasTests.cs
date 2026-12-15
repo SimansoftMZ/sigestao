@@ -84,7 +84,7 @@ public class EmpresasTests(ContentoresSgbd contentores)
         Assert.Equal("PT", criada.Pais);
         Assert.Equal(numeroFiscal.ToUpperInvariant(), criada.NumeroFiscal);
         Assert.Equal("Africa/Maputo", criada.Fuso);
-        Assert.Equal(0, criada.Versao);
+        Assert.Equal(1, criada.Versao);
 
         var (acessoIndicado, _) = await host.ObterTokensAsync(indicado);
         using var eu = await host.PedidoAsync(HttpMethod.Get, "/v1/seguranca/eu", acessoIndicado);

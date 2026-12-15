@@ -157,7 +157,7 @@ public partial class OpenApiTests
 
     private static List<string?> RequisitosSecurity(JsonElement operacao) =>
         operacao.TryGetProperty("security", out var s)
-            ? [.. s.EnumerateArray().Select(r => r.EnumerateObject().FirstOrDefault().Name)]
+            ? [.. s.EnumerateArray().Select(r => r.EnumerateObject().Select(p => p.Name).FirstOrDefault())]
             : [];
 
     [Fact]

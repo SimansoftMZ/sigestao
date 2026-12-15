@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.WebUtilities;
@@ -52,10 +53,26 @@ internal static class DocumentacaoOpenApi
     private static async Task TransformarOperacaoAsync(OpenApiOperation operacao, OpenApiOperationTransformerContext contexto, CancellationToken ct)
     {
         var metadados = contexto.Description.ActionDescriptor.EndpointMetadata;
-        var protegida = !metadados.OfType<IAllowAnonymous>().Any()
-            && (metadados.OfType<IAuthorizeData>().Any()
+        var anonima = metadados.OfType<IAllowAnonymous>().Any();
+        var dadosAutorizacao = metadados.OfType<IAuthorizeData>().ToList();
+        var politicas = metadados.OfType<AuthorizationPolicy>().ToList();
+        var protegida = !anonima
+            && (dadosAutorizacao.Count > 0
+                || politicas.Count > 0
                 || metadados.OfType<IAuthorizationRequirementData>().Any()
                 || contexto.ApplicationServices.GetService<IOptions<AuthorizationOptions>>()?.Value.FallbackPolicy is not null);
+        // Sem política nem exigências, a autenticação é opcional: o middleware valida o token se vier.
+        var opcional = !anonima && !protegida;
+        // Uma política com esquemas e nenhum é o bearer não aceita o token do siGestão.
+        var comBearer = true;
+        if (protegida && (dadosAutorizacao.Count > 0 || politicas.Count > 0))
+        {
+            var efectiva = await AuthorizationPolicy.CombineAsync(
+                contexto.ApplicationServices.GetRequiredService<IAuthorizationPolicyProvider>(), dadosAutorizacao, politicas);
+            comBearer = efectiva is null || efectiva.AuthenticationSchemes.Count == 0
+                || efectiva.AuthenticationSchemes.Contains(IdentityConstants.BearerScheme);
+        }
+
         var exigencias = metadados.OfType<ExigenciaPedido>().ToList();
         var comEmpresa = exigencias.Any(e => e.Empresa || e.Permissao is not null);
         var comCorpo = operacao.RequestBody is not null;
@@ -65,7 +82,7 @@ internal static class DocumentacaoOpenApi
         {
             causas400.Add("o cabeçalho X-Empresa em falta ou inválido");
         }
-        else if (protegida)
+        else if (!anonima)
         {
             causas400.Add("o cabeçalho X-Empresa inválido, quando enviado");
         }
@@ -90,7 +107,13 @@ internal static class DocumentacaoOpenApi
             }
         }
 
-        if (protegida)
+        if (opcional)
+        {
+            operacao.Security ??= [];
+            operacao.Security.Add([]);
+        }
+
+        if (protegida && comBearer || opcional)
         {
             operacao.Security ??= [];
             operacao.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(Bearer, contexto.Document)] = [] });
@@ -99,7 +122,7 @@ internal static class DocumentacaoOpenApi
         if (comEmpresa)
         {
             operacao.Parameters ??= [];
-            var existente = operacao.Parameters.FirstOrDefault(p => string.Equals(p.Name, "X-Empresa", StringComparison.OrdinalIgnoreCase));
+            var existente = operacao.Parameters.FirstOrDefault(p => p.In == ParameterLocation.Header && string.Equals(p.Name, "X-Empresa", StringComparison.OrdinalIgnoreCase));
             if (existente is OpenApiParameter declarado)
             {
                 declarado.Required = true;
@@ -117,10 +140,10 @@ internal static class DocumentacaoOpenApi
             }
         }
 
-        if (protegida || comEmpresa)
+        if (!anonima || comEmpresa)
         {
             await PorAsync(operacao, contexto, 400, descricao400 ?? Descricoes["400"], ct);
-            await PorAsync(operacao, contexto, 401, "Falta o token ou a sessão terminou.", ct);
+            await PorAsync(operacao, contexto, 401, opcional ? "O token enviado é inválido ou a sessão terminou." : "Falta o token ou a sessão terminou.", ct);
             await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.", ct);
         }
 

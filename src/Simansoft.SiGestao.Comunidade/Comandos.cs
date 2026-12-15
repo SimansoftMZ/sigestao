@@ -114,13 +114,14 @@ public static class Comandos
         {
             var email = builder.Configuration["email"];
             var nomeAdmin = builder.Configuration["nome"];
-            if (string.IsNullOrWhiteSpace(email))
+            // Uma opção sem valor faz o fornecedor tomar o argumento seguinte (por exemplo outra opção) como valor.
+            if (string.IsNullOrWhiteSpace(email) || email.StartsWith("--", StringComparison.Ordinal))
             {
                 await erro.WriteLineAsync("Indique o email com --email.");
                 return 1;
             }
 
-            if (string.IsNullOrWhiteSpace(nomeAdmin))
+            if (string.IsNullOrWhiteSpace(nomeAdmin) || nomeAdmin.StartsWith("--", StringComparison.Ordinal))
             {
                 await erro.WriteLineAsync("Indique o nome com --nome.");
                 return 1;
@@ -259,7 +260,7 @@ public static class Comandos
                     texto.Length--;
                 }
             }
-            else if (!char.IsControl(tecla.KeyChar))
+            else if (tecla.KeyChar == '\t' || !char.IsControl(tecla.KeyChar))
             {
                 texto.Append(tecla.KeyChar);
             }

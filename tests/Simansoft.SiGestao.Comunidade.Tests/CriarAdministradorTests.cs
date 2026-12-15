@@ -188,6 +188,21 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
         NaoContem(saida + erro, "palavra-passe-do-admin");
     }
 
+    [Theory]
+    [InlineData("--email", "--palavra-passe=segredo-no-argumento", "--nome=Administrador", "--email")]
+    [InlineData("--email=admin@exemplo.test", "--nome", "--palavra-passe=segredo-no-argumento", "--nome")]
+    public async Task ExecutarAsync_CriarAdministradorOpcaoSemValor_RecusaSemExporArgumentos(
+        string primeiro, string segundo, string terceiro, string emFalta)
+    {
+        var (codigo, saida, erro) = await ExecutarAsync(
+            "palavra-passe-do-admin\n", "criar-administrador", primeiro, segundo, terceiro, SemBase, CadeiaSemBase);
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains(emFalta, erro);
+        NaoContem(saida + erro, "segredo-no-argumento");
+        NaoContem(saida + erro, "palavra-passe-do-admin");
+    }
+
     [Fact]
     public async Task ExecutarAsync_CriarAdministradorEmailInvalido_RecusaEmPortugues()
     {

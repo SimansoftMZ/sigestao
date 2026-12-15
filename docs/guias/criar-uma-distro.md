@@ -163,10 +163,17 @@ O comando cria o administrador da instalação, activo e sem obrigação de muda
 A palavra-passe não se passa como argumento. Lê-se só da entrada padrão:
 
 - **Terminal:** o comando pede a palavra-passe e a sua repetição, sem eco. Se as duas não coincidirem, recusa com «As palavras-passe não coincidem.».
-- **Entrada redireccionada** (ficheiro ou *pipe*): lê-se uma linha. Por exemplo, a partir de um ficheiro com permissões restritas, no PowerShell:
+- **Entrada redireccionada** (ficheiro ou *pipe*): lê-se uma linha, a partir de um ficheiro com permissões restritas e gravado em UTF-8. Em Linux ou macOS:
 
   ```
-  Get-Content C:\segredos\palavra-passe.txt | dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador"
+  dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador" < /caminho/seguro/palavra-passe.txt
+  ```
+
+  No PowerShell 7, alinhe primeiro as codificações do *pipe* e da consola em UTF-8. Sem isso, os caracteres fora do ASCII (acentos, por exemplo) podem chegar alterados e a palavra-passe gravada deixa de ser a do ficheiro. O Windows PowerShell 5.1 não serve para palavras-passe com esses caracteres.
+
+  ```
+  $OutputEncoding = [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+  Get-Content -Encoding utf8 C:\segredos\palavra-passe.txt | dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador"
   ```
 
 - **Não se usa `echo "<palavra-passe>" | dotnet run ...`:** a palavra-passe fica no histórico do terminal.
@@ -175,7 +182,7 @@ A palavra-passe não se passa como argumento. Lê-se só da entrada padrão:
 Recusa, com código 1, mensagem em português e nada gravado, nestes casos, por esta ordem:
 
 1. **Sgbd ou cadeia de ligação em falta:** como nos outros comandos (ver [configuração](#configuração-sgbd-e-cadeia-de-ligação)).
-2. **Email ou nome em falta, ou vazios:** «Indique o email com --email.» ou «Indique o nome com --nome.».
+2. **Email ou nome em falta, vazios, ou com um valor que começa por `--`** (uma opção sem valor toma a opção seguinte): «Indique o email com --email.» ou «Indique o nome com --nome.».
 3. **Email inválido:** a mensagem do `Utilizador`, sem a referência técnica ao parâmetro.
 4. **Palavra-passe vazia**, ou não repetida da mesma forma num terminal: «Indique a palavra-passe pela entrada padrão; não se aceita como argumento.», ou «As palavras-passe não coincidem.».
 5. **Palavra-passe que não cumpre as regras do host:** no mínimo 12 caracteres, sem exigência de maiúsculas, números ou símbolos. A mensagem vem do validador.

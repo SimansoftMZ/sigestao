@@ -136,7 +136,7 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
 
 O comando `migrar` aplica as migrações pendentes com `MigrateAsync`, que usa o bloqueio de migração do EF Core: dois `migrar` em simultâneo não se misturam. O EF Core recusa também um modelo com alterações ainda sem migração. Escreve «Migrações aplicadas.» e sai com código 0; em erro, sai com código diferente de zero.
 
-Sem argumentos, o executável arranca o host web, que serve a API de `/v1/seguranca` e o OpenAPI (ver [API HTTP e OpenAPI](#api-http-e-openapi)); ainda não tem endpoints de negócio. Um argumento que não seja `migrar`, `semear` nem comece por `--` sai com erro e lista os comandos válidos (`Comandos válidos: migrar, semear.`), sem arrancar o host.
+Sem argumentos, o executável arranca o host web, que serve a API de `/v1/seguranca` e o OpenAPI (ver [API HTTP e OpenAPI](#api-http-e-openapi)); ainda não tem endpoints de negócio. Um argumento que não seja `migrar`, `semear`, `criar-administrador` nem comece por `--` sai com erro e lista os comandos válidos (`Comandos válidos: migrar, semear, criar-administrador.`), sem arrancar o host.
 
 ## Semear um cenário: `semear`
 
@@ -151,6 +151,40 @@ O comando `semear` aplica um cenário (ver [testes](testes.md#dados-fictícios))
 - **Base com empresas:** o `semear` só corre numa base sem empresas, e não altera nada.
 
 Dois `semear` ao mesmo tempo na mesma base: a transacção serializável faz o SGBD recusar um deles (falha de serialização no PostgreSQL, *deadlock* no SQL Server). Esse sai com excepção não tratada e código diferente de zero, e não grava nada. A base fica só com os dados de um dos dois.
+
+## Criar o primeiro administrador: `criar-administrador`
+
+```
+dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador"
+```
+
+O comando cria o administrador da instalação, activo e sem obrigação de mudar a palavra-passe no primeiro acesso. Só corre uma vez, por quem tem acesso à base: os administradores seguintes criam-se pela API.
+
+A palavra-passe não se passa como argumento. Lê-se só da entrada padrão:
+
+- **Terminal:** o comando pede a palavra-passe e a sua repetição, sem eco. Se as duas não coincidirem, recusa com «As palavras-passe não coincidem.».
+- **Entrada redireccionada** (ficheiro ou *pipe*): lê-se uma linha. Por exemplo, a partir de um ficheiro com permissões restritas, no PowerShell:
+
+  ```
+  Get-Content C:\segredos\palavra-passe.txt | dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador"
+  ```
+
+- **Não se usa `echo "<palavra-passe>" | dotnet run ...`:** a palavra-passe fica no histórico do terminal.
+- **Nunca como argumento:** um argumento com a palavra-passe (por exemplo `--palavra-passe=...`) é ignorado, e fica visível na lista de processos. O comando não o usa.
+
+Recusa, com código 1, mensagem em português e nada gravado, nestes casos, por esta ordem:
+
+1. **Sgbd ou cadeia de ligação em falta:** como nos outros comandos (ver [configuração](#configuração-sgbd-e-cadeia-de-ligação)).
+2. **Email ou nome em falta, ou vazios:** «Indique o email com --email.» ou «Indique o nome com --nome.».
+3. **Email inválido:** a mensagem do `Utilizador`, sem a referência técnica ao parâmetro.
+4. **Palavra-passe vazia**, ou não repetida da mesma forma num terminal: «Indique a palavra-passe pela entrada padrão; não se aceita como argumento.», ou «As palavras-passe não coincidem.».
+5. **Palavra-passe que não cumpre as regras do host:** no mínimo 12 caracteres, sem exigência de maiúsculas, números ou símbolos. A mensagem vem do validador.
+6. **Migrações pendentes:** «Há migrações pendentes; corra primeiro o comando migrar.». Ver [`migrar`](#aplicar-as-migrações-migrar).
+7. **Administrador da instalação activo já existente:** «Já existe um administrador da instalação activo; os seguintes criam-se pela API.».
+
+Em sucesso escreve «Administrador da instalação criado: <email>.» e sai com 0. A palavra-passe não aparece em nenhuma mensagem.
+
+O primeiro acesso faz-se pelo endpoint `entrar` (`POST /v1/seguranca/autenticacao/entrar`, com `email` e `palavraPasse` no corpo JSON). A resposta traz os tokens. Com o token de acesso, `GET /v1/seguranca/eu` devolve `administradorInstalacao` verdadeiro e `mudarPalavraPasse` falso.
 
 ## Cenários próprios
 

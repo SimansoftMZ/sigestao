@@ -173,6 +173,9 @@ public partial class OpenApiTests
         var descricao = Descricao400(operacao);
         Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
         Assert.DoesNotContain("em falta", descricao, StringComparison.Ordinal);
+        var descricao401 = operacao.GetProperty("responses").GetProperty("401").GetProperty("description").GetString()!;
+        Assert.Contains("sessão", descricao401, StringComparison.Ordinal);
+        Assert.DoesNotContain("inválido", descricao401, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -237,6 +240,25 @@ public partial class OpenApiTests
         using var documento = await host.LerDocumentoAsync();
 
         var operacao = Operacao(documento, "/v1/teste/outro-esquema", "get");
+        Assert.DoesNotContain("Bearer", RequisitosSecurity(operacao));
+        Assert.Contains(401, Estados(operacao));
+        Assert.Contains(403, Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaSemMetadadosComFallbackPolicyDeOutroEsquema_SecuritySemBearerCom401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/fallback-outro", () => "ok")),
+            configurarServicos: s =>
+            {
+                s.AddAuthentication().AddCookie("Outro");
+                s.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder("Outro").RequireAuthenticatedUser().Build());
+            });
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/fallback-outro", "get");
         Assert.DoesNotContain("Bearer", RequisitosSecurity(operacao));
         Assert.Contains(401, Estados(operacao));
         Assert.Contains(403, Estados(operacao));

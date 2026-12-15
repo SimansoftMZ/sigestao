@@ -62,7 +62,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 - **o contexto**, derivado de `SiGestaoDbContext`, com `AddDbContext` e o provedor do SGBD (ADR 0028);
 - **a `EmpresaActual`**, com âmbito de pedido, que o contexto usa para o filtro «Empresa»;
-- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto com `ProteccaoDados:Pasta` (ver [criar uma distro](criar-uma-distro.md#api-http-e-openapi));
+- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto com `ProteccaoDados:Pasta` e o nome da aplicação com `ProteccaoDados:Aplicacao` (ver [criar uma distro](criar-uma-distro.md#api-http-e-openapi));
 - **o tratador da autorização**, só se quiser outras respostas: se o registar depois do `AddSiGestao<TContexto>()`, substitui o do siGestão e as respostas 401 e 403 deixam de ser `ProblemDetails`.
 
 ## Autenticação por omissão
@@ -281,11 +281,15 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 O documento traz:
 
 - o título «siGestão», a versão `v1` e o esquema `Bearer` (`http`, `bearer`), com os tokens opacos de `entrar`;
-- o cabeçalho `X-Empresa` (obrigatório, GUID) nas operações que exigem empresa ou permissão (`.ExigeEmpresa()`, `.ExigePermissao(...)`); nas outras não aparece;
-- as respostas `ProblemDetails`: em qualquer pedido autenticado, 400, 401 e 403; nas operações com corpo, 400 e 415; e as que o endpoint declara, como 409 em `eu/palavra-passe`;
+- o cabeçalho `X-Empresa` (obrigatório, GUID) nas operações que exigem empresa ou permissão (`.ExigeEmpresa()`, `.ExigePermissao(...)`); nas outras não aparece. Se o endpoint já declara o cabeçalho (por exemplo, com `[FromHeader(Name = "X-Empresa")]`), o documento usa essa declaração e marca-a obrigatória, sem a duplicar;
+- as respostas `ProblemDetails`, conforme a rota:
+  - uma rota só leva o requisito `Bearer` e as respostas 400, 401 e 403 que o transformador põe quando tem autorização: metadados `IAuthorizeData` ou `IAuthorizationRequirementData`, ou `FallbackPolicy` da aplicação, e não é anónima. Um endpoint fora do `/v1` sem esses metadados fica sem elas;
+  - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
+  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão, e o corpo ilegível ou com campos em falta, se a operação tem corpo;
+  - e as que o endpoint declara, como 409 em `eu/palavra-passe`;
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
-As descrições das respostas são em português, e não a frase inglesa do estado. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
+As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
 
 ## Versionamento
 

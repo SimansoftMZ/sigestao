@@ -75,7 +75,7 @@ As empresas que já existiam ficam com `Fuso` vazio. O `Hoje` delas lança excep
 
 ## Configuração: SGBD e cadeia de ligação
 
-O host lê duas chaves (a pasta das chaves da Data Protection é uma terceira, opcional, em [API HTTP e OpenAPI](#api-http-e-openapi)):
+O host lê duas chaves obrigatórias (as da Data Protection, opcionais, estão em [API HTTP e OpenAPI](#api-http-e-openapi)):
 
 | Chave | Valores | Em falta ou inválida |
 |---|---|---|
@@ -119,7 +119,7 @@ app.MapOpenApi().AllowAnonymous();                    // /openapi/v1.json; públ
 Uma distro própria faz o mesmo com o seu contexto. O host sem argumentos arranca e serve a API em HTTP. O HTTPS é da distro:
 
 - **HTTPS obrigatório.** A API só se serve por HTTPS: o token de acesso vai no cabeçalho `Authorization`, e o de renovação no corpo do `renovar`. O host não impõe HTTPS nem redirecciona; a terminação TLS fica no proxy ou no Kestrel, por conta da distro.
-- **Nome da aplicação.** A Data Protection leva um nome fixo, com `SetApplicationName`. A Comunidade usa `Simansoft.SiGestao.Comunidade`. Uma distro própria usa o seu nome, o mesmo em todas as instâncias: sem isso, duas instâncias recusam os tokens uma da outra, mesmo com a mesma pasta de chaves.
+- **Nome da aplicação.** A Data Protection leva um nome, com `SetApplicationName`, configurável em `ProteccaoDados:Aplicacao` (ou `ProteccaoDados__Aplicacao` por variável de ambiente). Por omissão é `Simansoft.SiGestao.Comunidade`, igual em todas as Comunidades; um valor vazio conta como ausente. O nome tem de ser o mesmo em todas as instâncias de uma instalação, e distinto entre instalações e entre ambientes (por exemplo, produção e testes com bases copiadas). Senão, um token de uma instalação vale na outra quando partilham o local das chaves. Uma distro própria define o seu nome com a mesma regra.
 - **Pasta das chaves.** Os tokens são protegidos por chaves guardadas em `ProteccaoDados:Pasta` (ou `ProteccaoDados__Pasta` por variável de ambiente). Sem a chave, as chaves ficam no local por omissão, que não é partilhado entre instâncias; em produção, todas as instâncias apontam para a mesma pasta, persistente.
 - **Caminho absoluto.** Usa-se um caminho absoluto. Um caminho relativo resolve-se contra o directório de trabalho do processo, que num serviço pode ser outro.
 - **Proteger a pasta.** Quem lê as chaves forja tokens. Em produção:

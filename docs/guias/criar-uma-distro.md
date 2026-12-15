@@ -182,7 +182,7 @@ A palavra-passe não se passa como argumento. Lê-se só da entrada padrão:
 Recusa, com código 1, mensagem em português e nada gravado, nestes casos, por esta ordem:
 
 1. **Sgbd ou cadeia de ligação em falta:** como nos outros comandos (ver [configuração](#configuração-sgbd-e-cadeia-de-ligação)).
-2. **Email ou nome em falta, vazios, ou com um valor que começa por `--`** (uma opção sem valor toma a opção seguinte): «Indique o email com --email.» ou «Indique o nome com --nome.».
+2. **Email ou nome em falta, vazios, ou com um valor que começa por `-` ou `/`** (uma opção sem valor toma a opção seguinte): «Indique o email com --email.» ou «Indique o nome com --nome.».
 3. **Email inválido:** a mensagem do `Utilizador`, sem a referência técnica ao parâmetro.
 4. **Palavra-passe vazia**, ou não repetida da mesma forma num terminal: «Indique a palavra-passe pela entrada padrão; não se aceita como argumento.», ou «As palavras-passe não coincidem.».
 5. **Palavra-passe que não cumpre as regras do host:** no mínimo 12 caracteres, sem exigência de maiúsculas, números ou símbolos. A mensagem vem do validador.

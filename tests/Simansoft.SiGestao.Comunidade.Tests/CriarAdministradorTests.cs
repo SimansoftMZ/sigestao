@@ -190,7 +190,10 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
 
     [Theory]
     [InlineData("--email", "--palavra-passe=segredo-no-argumento", "--nome=Administrador", "--email")]
+    [InlineData("--email", "-palavra-passe=segredo-no-argumento", "--nome=Administrador", "--email")]
+    [InlineData("--email", "/palavra-passe=segredo-no-argumento", "--nome=Administrador", "--email")]
     [InlineData("--email=admin@exemplo.test", "--nome", "--palavra-passe=segredo-no-argumento", "--nome")]
+    [InlineData("--email=admin@exemplo.test", "--nome", "-palavra-passe=segredo-no-argumento", "--nome")]
     public async Task ExecutarAsync_CriarAdministradorOpcaoSemValor_RecusaSemExporArgumentos(
         string primeiro, string segundo, string terceiro, string emFalta)
     {

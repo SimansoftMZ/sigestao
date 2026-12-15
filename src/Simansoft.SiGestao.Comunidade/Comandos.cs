@@ -114,14 +114,14 @@ public static class Comandos
         {
             var email = builder.Configuration["email"];
             var nomeAdmin = builder.Configuration["nome"];
-            // Uma opção sem valor faz o fornecedor tomar o argumento seguinte (por exemplo outra opção) como valor.
-            if (string.IsNullOrWhiteSpace(email) || email.StartsWith("--", StringComparison.Ordinal))
+            // Uma opção sem valor faz o fornecedor tomar o argumento seguinte (por exemplo outra opção, com «--», «-» ou «/») como valor.
+            if (PareceOpcao(email))
             {
                 await erro.WriteLineAsync("Indique o email com --email.");
                 return 1;
             }
 
-            if (string.IsNullOrWhiteSpace(nomeAdmin) || nomeAdmin.StartsWith("--", StringComparison.Ordinal))
+            if (PareceOpcao(nomeAdmin))
             {
                 await erro.WriteLineAsync("Indique o nome com --nome.");
                 return 1;
@@ -218,6 +218,9 @@ public static class Comandos
         await saida.WriteLineAsync("Migrações aplicadas.");
         return 0;
     }
+
+    private static bool PareceOpcao([System.Diagnostics.CodeAnalysis.NotNullWhen(false)] string? valor) =>
+        string.IsNullOrWhiteSpace(valor) || valor[0] is '-' or '/';
 
     /// <summary>Lê a palavra-passe: num terminal, sem eco e duas vezes; redireccionada, uma linha. Devolve nulo (e explica em <paramref name="erro"/>) se falhar.</summary>
     private static async Task<string?> LerPalavraPasseAsync(TextReader entrada, TextWriter erro)

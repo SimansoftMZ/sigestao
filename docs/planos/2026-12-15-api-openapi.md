@@ -73,3 +73,9 @@ Os dois de `WWW-Authenticate` só entram se o responsável aprovar a dúvida 1. 
 4. **`MapOpenApi().AllowAnonymous()`.** **Recomendação: sim**, para um token velho ou a palavra-passe temporária não darem 401/403 no documento, que a decisão 3 do índice já faz público.
 5. **Reflexão JSON desligada no `Comunidade.Tests`**, como no `Api.Tests`. **Recomendação: sim**, para o documento provar que todos os esquemas vêm de source generators.
 6. **Tamanho.** O plano passa das 60 linhas, sobretudo pela tabela e pelos acertos, que são só documentação; são 7 ficheiros de produção e 11 testes. **Recomendação:** não dividir. Se o responsável preferir, 7a = Comunidade ligada (`ConstruirHost`, Data Protection, `WWW-Authenticate`, testes do `ComandosTests` e do `Api.Tests`, acertos) e 7b = OpenAPI (pacote, transformador, documentação dos endpoints, `OpenApiTests`); a 7b reutiliza o `ConstruirHost` da 7a.
+
+## Primeiro regresso ao código (achados N1 da revisão)
+
+1. **Resposta `default`.** O transformador faz `int.Parse` a cada chave de `operacao.Responses`; um endpoint com resposta sem estado (chave `default`) lança `FormatException` e o `/openapi/v1.json` dá 500. Teste: um endpoint extra com `.ProducesDefault()` (ou equivalente) num host de teste; o documento gera-se e responde 200. Código: ignorar as chaves não numéricas.
+2. **`MapOpenApi().AllowAnonymous()` sem teste.** Testes: o documento responde 200 com `Authorization: Bearer lixo` (sem base).
+3. **`WWW-Authenticate` já posto.** Teste: um 401 cujo endpoint põe o seu próprio `WWW-Authenticate` mantém-no (o `OnStarting` não o sobrescreve).

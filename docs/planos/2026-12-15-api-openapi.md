@@ -102,3 +102,14 @@ Autorizado pelo responsável («Sim, corrige já»), acima do limite de dois.
 2. **400 das rotas protegidas.** O pipeline responde 400 a um `X-Empresa` repetido, vazio ou sem GUID em qualquer pedido autenticado (`api.md`). Numa rota protegida que não exige empresa, o 400 menciona o `X-Empresa` inválido quando enviado, sem dizer «em falta»; nas que exigem empresa, mantém «em falta ou inválido». Teste: o 400 de `POST /v1/seguranca/eu/palavra-passe` e o de `GET /v1/seguranca/eu` mencionam o `X-Empresa` sem «em falta»; o teste que exigia a ausência do `X-Empresa` passa a exigir a ausência de «em falta». Uma rota pública continua sem 400 do pipeline.
 
 Documentação: `api.md` (o 400 das rotas protegidas).
+
+## Quarto regresso ao código (segunda revisão do Copilot ao pull request 85)
+
+Autorizado pelo responsável («Sim, corrige os quatro»). Tudo em `DocumentacaoOpenApi.cs`, com a lógica do `PedidoMiddleware`.
+
+1. **Políticas concretas.** Uma rota conta como protegida também com metadados `AuthorizationPolicy` (por exemplo, `RequireAuthorization(p => p.RequireAuthenticatedUser())`). Teste: rota fora do grupo com essa sobrecarga, sem `FallbackPolicy`; o documento tem `security` e 400/401/403.
+2. **Esquema da política efectiva.** A política combina-se como no middleware (`AuthorizationPolicy.CombineAsync` com `IAuthorizeData` e `AuthorizationPolicy`; sem metadados, a `FallbackPolicy`). Se a política nomeia esquemas e nenhum é o bearer do siGestão, a operação não leva o requisito `Bearer` (a distro documenta o seu esquema); mantém 401 e 403. Teste: rota com uma política só de outro esquema; sem `Bearer` no `security`.
+3. **Query não é cabeçalho.** Só se reutiliza um parâmetro `X-Empresa` com `In == Header`; uma query com o mesmo nome fica como está e o cabeçalho obrigatório acrescenta-se. O mesmo no `VerificarDocumentacao` do `HostComunidade`. Teste: `ExigeEmpresa()` com `[FromQuery(Name = "X-Empresa")]`; a query não fica obrigatória e há um cabeçalho `X-Empresa` obrigatório.
+4. **Recusas condicionais.** Uma rota que não é anónima nem tem autorização passa pelo middleware quando traz um bearer válido. Documenta-se a autenticação como opcional (`security` com um requisito vazio e o `Bearer`) e as respostas 400 (com o `X-Empresa` inválido quando enviado), 401 e 403. Teste: a rota pública fora do grupo passa a ter isto; uma rota com `AllowAnonymous()` continua sem `security` nem respostas do pipeline.
+
+Documentação: `api.md` (secção OpenAPI).

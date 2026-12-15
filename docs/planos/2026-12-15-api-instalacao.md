@@ -41,7 +41,7 @@ Testador. **Infra-estrutura** do `Api.Tests`: o `HostApi.CriarAsync` passa as op
 | idem | `Instalacao_RepeticaoAutomatica_GravaDentroDaEstrategia` | `repeticao`; `Com(CriarEmpresa, RetirarMarca)` → 201 / 200, gravado |
 | idem | `Instalacao_FalhaDaBaseSemRepetido_SobeAExcepcao` | `FalhaGravacao`; `Com(CriarEmpresa, CriarUtilizador)` → `DbUpdateException` propagada pelo `TestServer` (500 num host real), não 409; nada gravado |
 | `Api.Tests/Seguranca/EmpresasTests.cs` | `ListarEmpresas_Administrador_DevolveTodasPorNome` | duas empresas, uma sem acesso do administrador → 200, ambas com os seis campos, pela ordem do nome |
-| idem | `CriarEmpresa_Valida_GravaEmpresaPerfilAdministradorEAcesso` | `Com(SemXEmpresa, ComXEmpresa)` → 201, NF em maiúsculas, `versao` 0; `GET eu` do indicado mostra a empresa como Administrador |
+| idem | `CriarEmpresa_Valida_GravaEmpresaPerfilAdministradorEAcesso` | `Com(SemXEmpresa, ComXEmpresa)` → 201, NF em maiúsculas, `versao` 1; `GET eu` do indicado mostra a empresa como Administrador |
 | idem | `CriarEmpresa_UtilizadorInexistente_Responde404ENaoGrava` | → 404 «O utilizador não existe.»; nenhuma empresa com esse NF (o segundo passo falhou) |
 | idem | `CriarEmpresa_NumeroFiscalRepetido_Responde409` | mesmo país, NF noutra capitalização → 409 |
 | idem | `CriarEmpresa_EmSimultaneo_UmCriaEOutroResponde409` | dois pedidos com o mesmo NF → {201, 409}; uma empresa |

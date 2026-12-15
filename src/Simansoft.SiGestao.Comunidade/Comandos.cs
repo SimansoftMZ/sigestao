@@ -80,7 +80,18 @@ public static class Comandos
             return 1;
         }
 
-        var builder = WebApplication.CreateBuilder(args);
+        WebApplicationBuilder builder;
+        try
+        {
+            builder = WebApplication.CreateBuilder(args);
+        }
+        catch (FormatException)
+        {
+            // A mensagem do leitor de argumentos repete o argumento, que pode trazer um segredo.
+            await erro.WriteLineAsync("Argumento inválido; use --chave=valor.");
+            return 1;
+        }
+
         var sgbd = builder.Configuration["Sgbd"];
         var cadeia = builder.Configuration["ConnectionStrings:SiGestao"];
         if (sgbd is not (Sgbd.PostgreSql or Sgbd.SqlServer))

@@ -207,6 +207,28 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
     }
 
     [Fact]
+    public async Task ExecutarAsync_CriarAdministradorOpcaoCurtaComValor_RecusaSemExporArgumento()
+    {
+        var (codigo, saida, erro) = await ExecutarAsync(
+            "palavra-passe-do-admin\n", "criar-administrador", "-palavra-passe=segredo-no-argumento", "--email=admin@exemplo.test", "--nome=Administrador", SemBase, CadeiaSemBase);
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("--chave=valor", erro);
+        NaoContem(saida + erro, "segredo-no-argumento", "palavra-passe-do-admin");
+    }
+
+    [Fact]
+    public async Task ExecutarAsync_CriarAdministradorNomeNoFimSemValor_Recusa()
+    {
+        var (codigo, saida, erro) = await ExecutarAsync(
+            "palavra-passe-do-admin\n", "criar-administrador", "--email=admin@exemplo.test", SemBase, CadeiaSemBase, "--nome");
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("--nome", erro);
+        NaoContem(saida + erro, "palavra-passe-do-admin");
+    }
+
+    [Fact]
     public async Task ExecutarAsync_CriarAdministradorEntradaComBom_IgnoraOBom()
     {
         // Com o BOM, seriam 12 caracteres e a validação passaria; sem ele, são 11 e é recusada antes da base.

@@ -78,4 +78,136 @@ public class SiGestaoJsonContextTests
         Assert.Equal(resposta.Empresas.Count, lida.Empresas.Count);
         Assert.Equal(empresa, lida.Empresas[0]);
     }
+
+    [Fact]
+    public void IdaEVolta_PedidoCriarEmpresa_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoCriarEmpresa("Empresa de teste", "MZ", "400000001", "Africa/Maputo", Guid.NewGuid());
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoCriarEmpresa);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoCriarEmpresa);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Empresa de teste", raiz.GetProperty("nome").GetString());
+        Assert.Equal("MZ", raiz.GetProperty("pais").GetString());
+        Assert.Equal("400000001", raiz.GetProperty("numeroFiscal").GetString());
+        Assert.Equal("Africa/Maputo", raiz.GetProperty("fuso").GetString());
+        Assert.Equal(pedido.AdministradorId, raiz.GetProperty("administradorId").GetGuid());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaEmpresa_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaEmpresa(Guid.NewGuid(), "Empresa de teste", "MZ", "400000001", "Africa/Maputo", 3);
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaEmpresa);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaEmpresa);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(resposta.Id, raiz.GetProperty("id").GetGuid());
+        Assert.Equal("Empresa de teste", raiz.GetProperty("nome").GetString());
+        Assert.Equal("MZ", raiz.GetProperty("pais").GetString());
+        Assert.Equal("400000001", raiz.GetProperty("numeroFiscal").GetString());
+        Assert.Equal("Africa/Maputo", raiz.GetProperty("fuso").GetString());
+        Assert.Equal(3, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(resposta, lida);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoCriarUtilizador_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoCriarUtilizador("Ana", "ana@exemplo.test", "palavra-passe-temporaria", true);
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoCriarUtilizador);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoCriarUtilizador);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Ana", raiz.GetProperty("nome").GetString());
+        Assert.Equal("ana@exemplo.test", raiz.GetProperty("email").GetString());
+        Assert.Equal("palavra-passe-temporaria", raiz.GetProperty("palavraPasse").GetString());
+        Assert.True(raiz.GetProperty("administradorInstalacao").GetBoolean());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoAlterarUtilizador_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAlterarUtilizador("Ana Maria", false, true, 4);
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAlterarUtilizador);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAlterarUtilizador);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Ana Maria", raiz.GetProperty("nome").GetString());
+        Assert.False(raiz.GetProperty("activo").GetBoolean());
+        Assert.True(raiz.GetProperty("administradorInstalacao").GetBoolean());
+        Assert.Equal(4, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoRedefinirPalavraPasse_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoRedefinirPalavraPasse("palavra-passe-temporaria");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoRedefinirPalavraPasse);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoRedefinirPalavraPasse);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal("palavra-passe-temporaria", documento.RootElement.GetProperty("palavraPasse").GetString());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaUtilizador_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaUtilizador(Guid.NewGuid(), "Ana", "ana@exemplo.test", true, false, true, 2);
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaUtilizador);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaUtilizador);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(resposta.Id, raiz.GetProperty("id").GetGuid());
+        Assert.Equal("Ana", raiz.GetProperty("nome").GetString());
+        Assert.Equal("ana@exemplo.test", raiz.GetProperty("email").GetString());
+        Assert.True(raiz.GetProperty("activo").GetBoolean());
+        Assert.False(raiz.GetProperty("administradorInstalacao").GetBoolean());
+        Assert.True(raiz.GetProperty("mudarPalavraPasse").GetBoolean());
+        Assert.Equal(2, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(resposta, lida);
+    }
+
+    [Fact]
+    public void IdaEVolta_ListaDeRespostaEmpresa_MantemElementosEmCamelCase()
+    {
+        IReadOnlyList<RespostaEmpresa> lista = [new(Guid.NewGuid(), "Alfa", "MZ", "400000001", "Africa/Maputo", 0), new(Guid.NewGuid(), "Beta", "PT", "AB12", "Europe/Lisbon", 1)];
+
+        var json = JsonSerializer.Serialize(lista, SiGestaoJsonContext.Default.IReadOnlyListRespostaEmpresa);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaEmpresa)!;
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(2, documento.RootElement.GetArrayLength());
+        Assert.Equal("Beta", documento.RootElement[1].GetProperty("nome").GetString());
+        Assert.Equal(lista, lida);
+    }
+
+    [Fact]
+    public void IdaEVolta_ListaDeRespostaUtilizador_MantemElementosEmCamelCase()
+    {
+        IReadOnlyList<RespostaUtilizador> lista = [new(Guid.NewGuid(), "Ana", "ana@exemplo.test", true, false, false, 0), new(Guid.NewGuid(), "Rui", "rui@exemplo.test", false, true, true, 5)];
+
+        var json = JsonSerializer.Serialize(lista, SiGestaoJsonContext.Default.IReadOnlyListRespostaUtilizador);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaUtilizador)!;
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(2, documento.RootElement.GetArrayLength());
+        Assert.Equal("rui@exemplo.test", documento.RootElement[1].GetProperty("email").GetString());
+        Assert.Equal(lista, lida);
+    }
 }

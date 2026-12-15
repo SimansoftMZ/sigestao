@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
 
@@ -16,6 +18,14 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
         OutroNome,
         ConfirmarEmail,
     }
+
+    public enum Gravacao
+    {
+        Create,
+        Update,
+    }
+
+    public static IEnumerable<TheoryDataRow<string, Gravacao>> CasosGravacao => Sgbds.Com(Gravacao.Create, Gravacao.Update);
 
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacao => Sgbds.Com(Operacao.Delete, Operacao.OutroEmail, Operacao.OutroNome, Operacao.ConfirmarEmail);
 
@@ -257,5 +267,51 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
         Assert.Equal(antes.EmailNormalizado, depois.EmailNormalizado);
         Assert.Equal(antes.Versao, depois.Versao);
         Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosGravacao))]
+    public async Task Store_OutraAlteracaoPendente_LancaENaoGrava(string sgbd, Gravacao gravacao)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var existente = await host.CriarUtilizadorAsync();
+        var novo = new Utilizador("Ana", $"{Guid.NewGuid():N}@exemplo.test");
+        var numeroFiscal = HostApi.NovoNumeroFiscal().ToUpperInvariant();
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(existente.Id.ToString(), ct))!;
+            carregado.Nome = "Nome alterado";
+            contexto.Add(new Empresa("Empresa pendente", "PT", numeroFiscal, "Africa/Maputo"));
+
+            var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => gravacao == Gravacao.Create
+                ? store.CreateAsync(novo, ct)
+                : store.UpdateAsync(carregado, ct));
+
+            Assert.Equal("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.", excepcao.Message);
+        }
+
+        Assert.Empty(await host.LerEmpresasAsync("PT", numeroFiscal));
+        Assert.Null(await host.LerUtilizadorAsync(novo.Id));
+        Assert.Equal(existente.Nome, (await host.LerUtilizadorAsync(existente.Id))!.Nome);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task CreateAsync_FalhaNaBase_LargaOUtilizador(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var existente = await host.CriarUtilizadorAsync();
+        var repetido = new Utilizador("Outra Ana", existente.Email);
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var store = ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => store.CreateAsync(repetido, ct));
+
+        Assert.Equal(EntityState.Detached, contexto.Entry(repetido).State);
     }
 }

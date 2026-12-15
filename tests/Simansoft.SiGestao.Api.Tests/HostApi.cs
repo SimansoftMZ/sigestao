@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -56,11 +57,19 @@ public sealed class HostApi : IAsyncDisposable
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
-    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null)
+    /// <summary>Cria o host.</summary>
+    /// <param name="contentores">Contentores de SGBD do assembly.</param>
+    /// <param name="sgbd">SGBD do teste.</param>
+    /// <param name="configurar">Regista serviços a mais; os <see cref="IInterceptor"/> registados juntam-se às opções do contexto.</param>
+    /// <param name="repeticao">Liga a repetição automática (<c>EnableRetryOnFailure</c>) no provedor, como numa distro de produção.</param>
+    /// <param name="baseNova">Usa uma base só deste host, em vez da partilhada.</param>
+    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null, bool repeticao = false, bool baseNova = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
-        var cadeia = await Bases.GetOrAdd(sgbd, _ => new Lazy<Task<string>>(() => CriarBaseAsync(contentor))).Value;
+        var cadeia = baseNova
+            ? await CriarBaseAsync(contentor)
+            : await Bases.GetOrAdd(sgbd, _ => new Lazy<Task<string>>(() => CriarBaseAsync(contentor))).Value;
         var relogio = new RelogioAjustavel();
         var logs = new LogsCapturados();
         var comandos = new ContadorComandos();
@@ -71,7 +80,27 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Logging.SetMinimumLevel(LogLevel.Trace);
         construtor.Services.AddSingleton<ILoggerProvider>(logs);
         construtor.Services.AddScoped<EmpresaActual>();
-        construtor.Services.AddDbContext<ContextoApiTeste>(o => contentor.Configurar(o, cadeia).AddInterceptors(comandos));
+        construtor.Services.AddDbContext<ContextoApiTeste>((sp, o) =>
+        {
+            if (repeticao)
+            {
+                // A repetição automática liga-se no provedor; o kit de testes não a configura.
+                if (sgbd == ContentoresSgbd.PostgreSql)
+                {
+                    o.UseNpgsql(cadeia, p => p.EnableRetryOnFailure());
+                }
+                else
+                {
+                    o.UseSqlServer(cadeia, p => p.EnableRetryOnFailure());
+                }
+            }
+            else
+            {
+                contentor.Configurar(o, cadeia);
+            }
+
+            o.AddInterceptors(comandos).AddInterceptors(sp.GetServices<IInterceptor>());
+        });
         construtor.Services.AddPermissoes(new Permissao("Teste.Ler", "Ler os dados de teste"));
         construtor.Services.AddSingleton<TimeProvider>(relogio);
         construtor.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
@@ -276,6 +305,62 @@ public sealed class HostApi : IAsyncDisposable
         await GestorAcessos.AlterarUtilizadorAsync(contexto, id, actual.Versao, actual.Nome, false, actual.AdministradorInstalacao, ct);
         await transaccao.CommitAsync(ct);
     }
+
+    /// <summary>Cria um administrador da instalação e entra com ele.</summary>
+    public async Task<(Utilizador Utilizador, string Acesso)> EntrarComoAdministradorAsync()
+    {
+        var utilizador = await CriarUtilizadorAsync(administradorInstalacao: true);
+        var (acesso, _) = await ObterTokensAsync(utilizador);
+        return (utilizador, acesso);
+    }
+
+    /// <summary>Número fiscal único para uma empresa <c>PT</c>, em minúsculas (a API grava-o em maiúsculas).</summary>
+    public static string NovoNumeroFiscal() => Guid.NewGuid().ToString("N")[..20];
+
+    /// <summary>Lê as empresas com o país e o número fiscal (já em maiúsculas), num contexto sem empresa activa.</summary>
+    public async Task<List<Empresa>> LerEmpresasAsync(string pais, string numeroFiscal)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<Empresa>().AsNoTracking()
+            .Where(e => e.Pais == pais && e.NumeroFiscal == numeroFiscal)
+            .ToListAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Conta os utilizadores com o email (qualquer capitalização).</summary>
+    public async Task<int> ContarUtilizadoresAsync(string email)
+    {
+        var normalizado = email.ToUpperInvariant();
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<Utilizador>().CountAsync(u => u.EmailNormalizado == normalizado, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Bloqueia o utilizador por 15 minutos (pelo <see cref="Relogio"/>), com cinco tentativas falhadas, directo na base.</summary>
+    public async Task BloquearAsync(Guid id)
+    {
+        var fim = Relogio.GetUtcNow().UtcDateTime.AddMinutes(15);
+        await using var ambito = Servicos.CreateAsyncScope();
+        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.BloqueadoAte, fim).SetProperty(u => u.TentativasFalhadas, 5), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/empresas</c>; os textos podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoCriarEmpresa(string? nome, string? pais, string? numeroFiscal, string? fuso, Guid administradorId) =>
+        JsonContent.Create(new PedidoCriarEmpresa(nome!, pais!, numeroFiscal!, fuso!, administradorId), SiGestaoJsonContext.Default.PedidoCriarEmpresa);
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/utilizadores</c>; os textos podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoCriarUtilizador(string? nome, string? email, string? palavraPasse, bool administradorInstalacao = false) =>
+        JsonContent.Create(new PedidoCriarUtilizador(nome!, email!, palavraPasse!, administradorInstalacao), SiGestaoJsonContext.Default.PedidoCriarUtilizador);
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/utilizadores/{id}</c>; o nome pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoAlterarUtilizador(string? nome, bool activo, bool administradorInstalacao, int versao) =>
+        JsonContent.Create(new PedidoAlterarUtilizador(nome!, activo, administradorInstalacao, versao), SiGestaoJsonContext.Default.PedidoAlterarUtilizador);
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/utilizadores/{id}/palavra-passe</c>; o texto pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoRedefinirPalavraPasse(string? palavraPasse) =>
+        JsonContent.Create(new PedidoRedefinirPalavraPasse(palavraPasse!), SiGestaoJsonContext.Default.PedidoRedefinirPalavraPasse);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

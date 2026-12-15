@@ -213,15 +213,40 @@ public partial class OpenApiTests
     }
 
     [Fact]
-    public async Task Documento_EndpointSemEmpresaComCorpo_Descricao400FalaDoCorpoENaoDoXEmpresa()
+    public async Task Documento_MudarPalavraPasse_Descricao409FalaDaConta()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Operacao(documento, MudarPalavraPasse, "post").GetProperty("responses").GetProperty("409").GetProperty("description").GetString();
+        Assert.Contains("conta", descricao, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Documento_EndpointSemEmpresaComCorpo_Descricao400FalaDoXEmpresaSemEmFaltaEDoCorpo()
     {
         await using var host = await HostComunidade.CriarAsync();
 
         using var documento = await host.LerDocumentoAsync();
 
         var descricao = Descricao400(Operacao(documento, MudarPalavraPasse, "post"));
-        Assert.DoesNotContain("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.DoesNotContain("em falta", descricao, StringComparison.Ordinal);
         Assert.Contains("corpo", descricao, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_EndpointSemEmpresaESemCorpo_Descricao400FalaDoXEmpresaSemEmFaltaNemCorpo()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Descricao400(Operacao(documento, Eu, "get"));
+        Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.DoesNotContain("em falta", descricao, StringComparison.Ordinal);
+        Assert.DoesNotContain("corpo", descricao, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -233,6 +258,7 @@ public partial class OpenApiTests
 
         var descricao = Descricao400(Operacao(documento, "/v1/teste/empresa", "get"));
         Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.Contains("em falta", descricao, StringComparison.Ordinal);
         Assert.DoesNotContain("corpo", descricao, StringComparison.Ordinal);
     }
 

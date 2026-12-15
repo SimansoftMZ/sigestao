@@ -220,6 +220,27 @@ public class SiGestaoExtensionsTests
     }
 
     [Fact]
+    public async Task Resposta401_SemToken_LevaWwwAuthenticateBearer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/aberto", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => true));
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/aberto", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+        var desafio = Assert.Single(resposta.Headers.WwwAuthenticate);
+        Assert.Equal("Bearer", desafio.Scheme);
+        Assert.Null(desafio.Parameter);
+    }
+
+    [Fact]
     public async Task MapSiGestao_GrupoComUseSiGestao_NaoLanca()
     {
         var construtor = WebApplication.CreateSlimBuilder();

@@ -70,6 +70,13 @@ public class PedidoTests(ContentoresSgbd contentores)
         ComMarca,
     }
 
+    public enum Recusa401
+    {
+        SessaoTerminada,
+        EntrarErrado,
+        RenovarInvalido,
+    }
+
     public enum Caso
     {
         Anonimo,
@@ -99,6 +106,26 @@ public class PedidoTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Marca>> CasosMarca => Sgbds.Com(Marca.SemMarca, Marca.ComMarca);
 
     public static IEnumerable<TheoryDataRow<string, Caso>> CasosQueries => Sgbds.Com(Caso.Anonimo, Caso.SemEmpresa, Caso.ComEmpresa);
+
+    public static IEnumerable<TheoryDataRow<string, Recusa401>> CasosRecusa401 => Sgbds.Com(Recusa401.SessaoTerminada, Recusa401.EntrarErrado, Recusa401.RenovarInvalido);
+
+    [Theory]
+    [MemberData(nameof(CasosRecusa401))]
+    public async Task Resposta401_PorCaso_LevaWwwAuthenticateBearer(string sgbd, Recusa401 caso)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        using var resposta = caso switch
+        {
+            Recusa401.SessaoTerminada => await host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado", "token-que-nao-e-de-ninguem"),
+            Recusa401.EntrarErrado => await host.EntrarAsync("ninguem@exemplo.test", HostApi.PalavraPasseErrada),
+            _ => await host.RenovarAsync("token-de-renovacao-invalido"),
+        };
+
+        Assert.Equal(401, (int)resposta.StatusCode);
+        Assert.Equal("application/problem+json", resposta.Content.Headers.ContentType?.MediaType);
+        var desafio = Assert.Single(resposta.Headers.WwwAuthenticate);
+        Assert.Equal("Bearer", desafio.Scheme);
+    }
 
     [Theory]
     [MemberData(nameof(CasosInvalidacao))]

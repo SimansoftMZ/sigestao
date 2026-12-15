@@ -3,16 +3,20 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- O documento OpenAPI e o servidor de teste falham já em JIT se serializarem algo sem source generator. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Simansoft.SiGestao.Comunidade\Simansoft.SiGestao.Comunidade.csproj" />
+    <ProjectReference Include="..\..\src\Simansoft.SiGestao.Api\Simansoft.SiGestao.Api.csproj" />
     <ProjectReference Include="..\..\src\Simansoft.SiGestao.Testing\Simansoft.SiGestao.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 </Project>

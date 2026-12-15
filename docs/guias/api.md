@@ -281,11 +281,13 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 O documento traz:
 
 - o título «siGestão», a versão `v1` e o esquema `Bearer` (`http`, `bearer`), com os tokens opacos de `entrar`;
-- o cabeçalho `X-Empresa` (obrigatório, GUID) nas operações que exigem empresa ou permissão (`.ExigeEmpresa()`, `.ExigePermissao(...)`); nas outras não aparece. Se o endpoint já declara o cabeçalho (por exemplo, com `[FromHeader(Name = "X-Empresa")]`), o documento usa essa declaração e marca-a obrigatória, sem a duplicar;
-- as respostas `ProblemDetails`, conforme a rota:
-  - uma rota só leva o requisito `Bearer` e as respostas 400, 401 e 403 que o transformador põe quando tem autorização: metadados `IAuthorizeData` ou `IAuthorizationRequirementData`, ou `FallbackPolicy` da aplicação, e não é anónima. Um endpoint fora do `/v1` sem esses metadados fica sem elas;
+- o cabeçalho `X-Empresa` (obrigatório, GUID) nas operações que exigem empresa ou permissão (`.ExigeEmpresa()`, `.ExigePermissao(...)`); nas outras não aparece. Se o endpoint já declara o cabeçalho (por exemplo, com `[FromHeader(Name = "X-Empresa")]`), o documento usa essa declaração e marca-a obrigatória, sem a duplicar. Só um cabeçalho conta: uma query com o mesmo nome fica como está e o cabeçalho acrescenta-se;
+- a autenticação e as respostas `ProblemDetails`, conforme a rota:
+  - uma rota com autorização (metadados `IAuthorizeData`, `AuthorizationPolicy` ou `IAuthorizationRequirementData`, ou a `FallbackPolicy` da aplicação) leva o requisito `Bearer` e as respostas 400, 401 e 403. Se a política efectiva nomeia esquemas e nenhum é o bearer do siGestão, fica sem o requisito `Bearer` (a distro documenta o seu esquema), mas mantém o 401 e o 403;
+  - uma rota sem autorização e sem `AllowAnonymous()` passa pelo tratamento do pedido quando traz um token: leva a autenticação como opcional (um requisito vazio e o `Bearer`) e as respostas 400, 401 (só sessão terminada; um token inválido não autentica e o pedido segue) e 403;
+  - uma rota com `AllowAnonymous()` fica sem autenticação nem estas respostas;
   - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
-  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas com autorização; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
+  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 

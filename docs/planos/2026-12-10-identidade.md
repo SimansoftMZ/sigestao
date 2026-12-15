@@ -194,6 +194,11 @@ Os endpoints com `.ExigePermissao` e `.ExigeAdministradorInstalacao` só chegam 
 - a redefinição serve para qualquer utilizador, incluindo o Administrador de uma empresa: a palavra-passe fica temporária e as sessões dele terminam no pedido seguinte;
 - com a repetição automática do EF ligada no contexto de teste, a criação da empresa grava (dúvida 9).
 
+**Herdado das fases 5 e 6** (registado na fase 7; sem código nesta fase):
+
+- (a) O construtor do `Utilizador` aceita um email com `U+0000`, e a gravação falha no PostgreSQL (no SQL Server grava). A fase 8 recusa-o, no construtor ou no endpoint, com 400 e teste. O `entrar` já trata esse email como inexistente.
+- (b) O `UtilizadorStore` grava o contexto do pedido: `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` partilhado, que grava tudo o que o pedido tiver pendente, como o [guia da API](../guias/api.md#limites-conhecidos) diz. A fase 8 trata disto (dúvidas 8 e 9).
+
 **Etapas condicionais:** revisão de dados, não. Documentação: `api.md` (administrador da instalação e recuperação de uma empresa).
 
 ### Fase 9 — `api-perfis`

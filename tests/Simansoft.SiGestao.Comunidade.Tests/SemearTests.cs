@@ -18,7 +18,7 @@ public class SemearTests(ContentoresSgbd contentores)
     private static async Task<int> ExecutarAsync(
         string sgbd, string cadeia, StringWriter saida, StringWriter erro, params string[] comando) =>
         await Comandos.ExecutarAsync(
-            [.. comando, $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], saida, erro);
+            [.. comando, $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], TextReader.Null, saida, erro);
 
     private static async Task MigrarAsync(string sgbd, string cadeia)
     {
@@ -269,7 +269,7 @@ public class SemearTests(ContentoresSgbd contentores)
         using var erro = new StringWriter();
 
         var codigo = await Comandos.ExecutarAsync(
-            ["semear", opcao, "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao=Host=ficticio;Database=x"], saida, erro);
+            ["semear", opcao, "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao=Host=ficticio;Database=x"], TextReader.Null, saida, erro);
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("Demonstracao", erro.ToString());

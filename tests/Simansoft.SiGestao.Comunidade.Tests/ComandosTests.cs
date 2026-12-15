@@ -34,7 +34,7 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var erro = new StringWriter();
 
         var codigo = await Comandos.ExecutarAsync(
-            ["migrar", $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], saida, erro);
+            ["migrar", $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], TextReader.Null, saida, erro);
 
         Assert.True(codigo == 0, erro.ToString());
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
@@ -183,7 +183,7 @@ public class ComandosTests(ContentoresSgbd contentores)
         var cadeia = contentor.NovaBase();
         using var saida = new StringWriter();
         using var erro = new StringWriter();
-        var codigo = await Comandos.ExecutarAsync(["migrar", $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], saida, erro);
+        var codigo = await Comandos.ExecutarAsync(["migrar", $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], TextReader.Null, saida, erro);
         Assert.True(codigo == 0, erro.ToString());
         await using var host = await HostComunidade.CriarAsync(sgbd: sgbd, cadeiaLigacao: cadeia);
         const string palavraPasse = "palavra-passe-de-teste";
@@ -221,7 +221,7 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var erro = new StringWriter();
 
         var codigo = await Comandos.ExecutarAsync(
-            ["migrar", "--Sgbd=Oracle", "--ConnectionStrings:SiGestao=Server=x"], saida, erro);
+            ["migrar", "--Sgbd=Oracle", "--ConnectionStrings:SiGestao=Server=x"], TextReader.Null, saida, erro);
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("PostgreSql", erro.ToString());
@@ -234,11 +234,12 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var saida = new StringWriter();
         using var erro = new StringWriter();
 
-        var codigo = await Comandos.ExecutarAsync(["migarr"], saida, erro);
+        var codigo = await Comandos.ExecutarAsync(["migarr"], TextReader.Null, saida, erro);
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("migrar", erro.ToString());
         Assert.Contains("semear", erro.ToString());
+        Assert.Contains("criar-administrador", erro.ToString());
     }
 
     [Fact]
@@ -248,7 +249,7 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var erro = new StringWriter();
 
         var codigo = await Comandos.ExecutarAsync(
-            ["migrar", "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao="], saida, erro);
+            ["migrar", "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao="], TextReader.Null, saida, erro);
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("ConnectionStrings:SiGestao", erro.ToString());

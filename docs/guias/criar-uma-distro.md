@@ -75,7 +75,7 @@ As empresas que já existiam ficam com `Fuso` vazio. O `Hoje` delas lança excep
 
 ## Configuração: SGBD e cadeia de ligação
 
-O host lê duas chaves:
+O host lê duas chaves obrigatórias (as da Data Protection, opcionais, estão em [API HTTP e OpenAPI](#api-http-e-openapi)):
 
 | Chave | Valores | Em falta ou inválida |
 |---|---|---|
@@ -103,6 +103,31 @@ dotnet user-secrets set "ConnectionStrings:SiGestao" "<cadeia>" --project src/Si
 
 > **Atenção:** passar a cadeia como argumento (`--ConnectionStrings:SiGestao=<cadeia>`) deixa-a visível na lista de processos do sistema operativo, para qualquer utilizador que a consulte. Serve para testes; em produção usa-se variável de ambiente ou *user secrets*.
 
+## API HTTP e OpenAPI
+
+A Comunidade serve a API de `/v1/seguranca` ([API HTTP](api.md)) com estas chamadas no host. As três primeiras são as da API; a última serve o documento OpenAPI:
+
+```csharp
+builder.Services.AddSiGestao<ComunidadeDbContext>();  // regista o contexto também como SiGestaoDbContext
+
+var app = builder.Build();
+app.UseSiGestao();                                    // autenticação, tratamento do pedido e autorização
+app.MapSiGestao();                                    // o grupo /v1; lança se UseSiGestao() não foi chamado antes
+app.MapOpenApi().AllowAnonymous();                    // /openapi/v1.json; público na Comunidade
+```
+
+Uma distro própria faz o mesmo com o seu contexto. O host sem argumentos arranca e serve a API em HTTP. O HTTPS é da distro:
+
+- **HTTPS obrigatório.** A API só se serve por HTTPS: o token de acesso vai no cabeçalho `Authorization`, e o de renovação no corpo do `renovar`. O host não impõe HTTPS nem redirecciona; a terminação TLS fica no proxy ou no Kestrel, por conta da distro.
+- **Nome da aplicação.** A Data Protection leva um nome, com `SetApplicationName`, configurável em `ProteccaoDados:Aplicacao` (ou `ProteccaoDados__Aplicacao` por variável de ambiente). Por omissão é `Simansoft.SiGestao.Comunidade`, igual em todas as Comunidades; um valor vazio conta como ausente. O nome tem de ser o mesmo em todas as instâncias de uma instalação, e distinto entre instalações e entre ambientes (por exemplo, produção e testes com bases copiadas). Senão, um token de uma instalação vale na outra quando partilham o local das chaves. Uma distro própria define o seu nome com a mesma regra.
+- **Pasta das chaves.** Os tokens são protegidos por chaves guardadas em `ProteccaoDados:Pasta` (ou `ProteccaoDados__Pasta` por variável de ambiente). Sem a chave, as chaves ficam no local por omissão, que não é partilhado entre instâncias; em produção, todas as instâncias apontam para a mesma pasta, persistente.
+- **Caminho absoluto.** Usa-se um caminho absoluto. Um caminho relativo resolve-se contra o directório de trabalho do processo, que num serviço pode ser outro.
+- **Proteger a pasta.** Quem lê as chaves forja tokens. Em produção:
+  - permissões só para a conta que corre o serviço e para os administradores do servidor; nenhuma para os outros utilizadores;
+  - fora do directório publicado da aplicação e de qualquer pasta que o servidor web sirva;
+  - com cópia de segurança: perder as chaves termina todas as sessões.
+- **Sem cifra em repouso.** As chaves ficam sem cifra; a protecção é a das permissões e a cópia de segurança.
+
 ## Aplicar as migrações: `migrar`
 
 ```
@@ -111,7 +136,7 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- migrar
 
 O comando `migrar` aplica as migrações pendentes com `MigrateAsync`, que usa o bloqueio de migração do EF Core: dois `migrar` em simultâneo não se misturam. O EF Core recusa também um modelo com alterações ainda sem migração. Escreve «Migrações aplicadas.» e sai com código 0; em erro, sai com código diferente de zero.
 
-Sem argumentos, o executável arranca o host web, que ainda não tem endpoints de negócio. Um argumento que não seja `migrar`, `semear` nem comece por `--` sai com erro e lista os comandos válidos (`Comandos válidos: migrar, semear.`), sem arrancar o host.
+Sem argumentos, o executável arranca o host web, que serve a API de `/v1/seguranca` e o OpenAPI (ver [API HTTP e OpenAPI](#api-http-e-openapi)); ainda não tem endpoints de negócio. Um argumento que não seja `migrar`, `semear` nem comece por `--` sai com erro e lista os comandos válidos (`Comandos válidos: migrar, semear.`), sem arrancar o host.
 
 ## Semear um cenário: `semear`
 

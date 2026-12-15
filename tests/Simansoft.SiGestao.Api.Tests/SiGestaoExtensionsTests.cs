@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
@@ -78,6 +80,8 @@ public class SiGestaoExtensionsTests
     {
         var servicos = new ServiceCollection();
         servicos.AddLogging();
+        // O AddOpenApi do AddSiGestao precisa do ambiente, que num host real já está registado.
+        servicos.AddSingleton<IHostEnvironment>(new HostingEnvironment { ApplicationName = "Testes", ContentRootPath = AppContext.BaseDirectory });
         servicos.AddScoped<EmpresaActual>();
         servicos.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
         servicos.AddSiGestao<ContextoApiTeste>();
@@ -217,6 +221,52 @@ public class SiGestaoExtensionsTests
         using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/aberto", UriKind.Relative), ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Resposta401_SemToken_LevaWwwAuthenticateBearer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/aberto", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => true));
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/aberto", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+        var desafio = Assert.Single(resposta.Headers.WwwAuthenticate);
+        Assert.Equal("Bearer", desafio.Scheme);
+        Assert.Null(desafio.Parameter);
+    }
+
+    [Fact]
+    public async Task Resposta401_EndpointComOSeuDesafio_MantemODesafio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/proprio", (Microsoft.AspNetCore.Http.HttpContext ctx) =>
+        {
+            ctx.Response.Headers.WWWAuthenticate = "Basic realm=\"x\"";
+            return Microsoft.AspNetCore.Http.Results.StatusCode(401);
+        }).AllowAnonymous();
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/proprio", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+        var desafio = Assert.Single(resposta.Headers.WwwAuthenticate);
+        Assert.Equal("Basic", desafio.Scheme);
+        Assert.Equal("realm=\"x\"", desafio.Parameter);
     }
 
     [Fact]

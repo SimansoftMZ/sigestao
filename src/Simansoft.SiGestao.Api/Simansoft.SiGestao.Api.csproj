@@ -4,9 +4,16 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Simansoft.SiGestao.Core\Simansoft.SiGestao.Core.csproj" />
     <ProjectReference Include="..\Simansoft.SiGestao.Api.Contracts\Simansoft.SiGestao.Api.Contracts.csproj" />
   </ItemGroup>
+  <!-- O gerador de comentários XML do OpenAPI lê o XML dos assemblies referidos como AdditionalFiles. -->
+  <Target Name="XmlDosProjectosReferidos" AfterTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <AdditionalFiles Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).xml')" Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference'" />
+    </ItemGroup>
+  </Target>
 </Project>

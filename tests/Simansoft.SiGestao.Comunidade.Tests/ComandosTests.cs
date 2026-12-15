@@ -1,7 +1,19 @@
+using System.Net.Http.Json;
+using System.Security.Claims;
+
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.BearerToken;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
+using Simansoft.SiGestao.Api;
+using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
@@ -73,6 +85,133 @@ public class ComandosTests(ContentoresSgbd contentores)
         var numerador = ambito1.ServiceProvider.GetRequiredService<Numerador>();
         Assert.Same(numerador, ambito1.ServiceProvider.GetRequiredService<Numerador>());
         Assert.NotSame(numerador, ambito2.ServiceProvider.GetRequiredService<Numerador>());
+    }
+
+    [Fact]
+    public async Task ConstruirHost_ValidacaoDeAmbitos_ResolveServicosDoApi()
+    {
+        var construtor = WebApplication.CreateBuilder();
+        construtor.Host.UseDefaultServiceProvider(o =>
+        {
+            o.ValidateScopes = true;
+            o.ValidateOnBuild = true;
+        });
+
+        await using var aplicacao = Comandos.ConstruirHost(construtor, Sgbd.PostgreSql, "Host=ficticio;Database=x");
+
+        using var ambito = aplicacao.Services.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
+        Assert.Same(ambito.ServiceProvider.GetRequiredService<ComunidadeDbContext>(), contexto);
+        Assert.NotNull(ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>());
+        Assert.NotNull(ambito.ServiceProvider.GetRequiredService<AcessoActual>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProteccaoDados_PorPasta_TokenValeNoOutroHostSoComAMesmaPasta(bool mesmaPasta)
+    {
+        var raiz = Path.Combine(Path.GetTempPath(), "sigestao-dp-" + Guid.NewGuid().ToString("N"));
+        var pastaA = Path.Combine(raiz, "chavesA");
+        var pastaB = mesmaPasta ? pastaA : Path.Combine(raiz, "chavesB");
+        try
+        {
+            await using var a = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pastaA }, contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "a")).FullName);
+            await using var b = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pastaB }, contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "b")).FullName);
+            var bilhete = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim("a", "b")], "x")), IdentityConstants.BearerScheme);
+
+            var protegido = a.ProtectorBearer.Protect(bilhete);
+            var desprotegido = b.ProtectorBearer.Unprotect(protegido);
+
+            Assert.NotEmpty(Directory.GetFiles(pastaA, "key-*.xml"));
+            if (mesmaPasta)
+            {
+                Assert.NotNull(desprotegido);
+            }
+            else
+            {
+                Assert.Null(desprotegido);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(raiz))
+            {
+                Directory.Delete(raiz, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProteccaoDados_PorNomeDaAplicacao_TokenValeNoOutroHostSoComOMesmoNome(bool mesmoNome)
+    {
+        var raiz = Path.Combine(Path.GetTempPath(), "sigestao-dp-" + Guid.NewGuid().ToString("N"));
+        var pasta = Path.Combine(raiz, "chaves");
+        try
+        {
+            await using var a = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pasta, ["ProteccaoDados:Aplicacao"] = "AplicacaoA" },
+                contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "a")).FullName);
+            await using var b = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pasta, ["ProteccaoDados:Aplicacao"] = mesmoNome ? "AplicacaoA" : "AplicacaoB" },
+                contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "b")).FullName);
+            var bilhete = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim("a", "b")], "x")), IdentityConstants.BearerScheme);
+
+            var desprotegido = b.ProtectorBearer.Unprotect(a.ProtectorBearer.Protect(bilhete));
+
+            Assert.Equal(mesmoNome, desprotegido is not null);
+        }
+        finally
+        {
+            if (Directory.Exists(raiz))
+            {
+                Directory.Delete(raiz, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task HostComunidade_UtilizadorGravadoDepoisDeMigrar_EntraEObtemEu(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+        var codigo = await Comandos.ExecutarAsync(["migrar", $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], saida, erro);
+        Assert.True(codigo == 0, erro.ToString());
+        await using var host = await HostComunidade.CriarAsync(sgbd: sgbd, cadeiaLigacao: cadeia);
+        const string palavraPasse = "palavra-passe-de-teste";
+        var email = $"{Guid.NewGuid():N}@exemplo.test";
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var criado = await gestor.CreateAsync(new Utilizador("Utilizador de teste", email), palavraPasse);
+            Assert.True(criado.Succeeded, string.Join(';', criado.Errors.Select(e => e.Code)));
+        }
+
+        using var entrada = await host.Cliente.PostAsync(
+            new Uri("/v1/seguranca/autenticacao/entrar", UriKind.Relative),
+            JsonContent.Create(new PedidoEntrar(email, palavraPasse), SiGestaoJsonContext.Default.PedidoEntrar),
+            ct);
+        Assert.Equal(200, (int)entrada.StatusCode);
+        using var tokens = System.Text.Json.JsonDocument.Parse(await entrada.Content.ReadAsStringAsync(ct));
+        var acesso = tokens.RootElement.GetProperty("accessToken").GetString();
+        Assert.False(string.IsNullOrEmpty(acesso));
+        Assert.False(string.IsNullOrEmpty(tokens.RootElement.GetProperty("refreshToken").GetString()));
+
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/v1/seguranca/eu");
+        pedido.Headers.Authorization = new("Bearer", acesso);
+        using var eu = await host.Cliente.SendAsync(pedido, ct);
+
+        Assert.Equal(200, (int)eu.StatusCode);
+        using var corpo = System.Text.Json.JsonDocument.Parse(await eu.Content.ReadAsStringAsync(ct));
+        Assert.Equal(email, corpo.RootElement.GetProperty("email").GetString());
     }
 
     [Fact]

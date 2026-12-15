@@ -186,6 +186,15 @@ O `tests/Simansoft.SiGestao.Api.Contracts.Tests` tem o mesmo interruptor do JSON
 
 Os testes de integração têm o trait `Sgbd` e correm nas linhas de SGBD da [matriz do CI](#matriz-do-ci).
 
+## Documentação OpenAPI
+
+O `tests/Simansoft.SiGestao.Comunidade.Tests` confere a documentação da API no documento que a Comunidade serve. Os testes sem base correm em todas as linhas do CI; os que precisam de base têm o trait `Sgbd`.
+
+- **`HostComunidade`:** o host da Comunidade de um teste. `CriarAsync(configuracao?, mapearExtra?, contentRootPath?, sgbd?, cadeiaLigacao?)` monta-o com `WebApplication.CreateBuilder`, `UseTestServer()` e `Comandos.ConstruirHost`, e arranca-o. Por omissão, o SGBD é o PostgreSQL com uma cadeia fictícia (`Host=ficticio;Database=x`), que não liga à base. `mapearExtra` acrescenta endpoints de prova depois do `MapSiGestao()`; `contentRootPath` põe a pasta do conteúdo, para testar a `ProteccaoDados:Pasta`. `LerDocumentoAsync()` devolve o `/openapi/v1.json` como `JsonDocument`.
+- **`VerificarDocumentacao(JsonDocument)`:** devolve a lista de falhas, vazia se o documento está completo. Em cada operação confere o resumo, a descrição, uma etiqueta «Módulo — Recurso», uma resposta 2xx e as respostas que o endpoint e o pipeline podem dar. Cada 4xx tem `application/problem+json`, e cada descrição de resposta é diferente da frase inglesa do estado (`ReasonPhrases`).
+- **Endpoint sem documentação:** `Documento_EndpointSemDocumentacao_VerificacaoFalha` acrescenta um `MapGet` sem metadados e exige que a verificação falhe; é a prova de que o teste apanha o que deve.
+- **Interruptor do JSON:** o `.csproj` tem `JsonSerializerIsReflectionEnabledByDefault=false`, como o `Api.Tests`. Um esquema sem source generator falha já em JIT, por isso o documento prova que todos os esquemas vêm dos source generators.
+
 ## Nomes
 
 Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só comportamento.

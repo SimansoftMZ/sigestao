@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe nesta fase (fase 6 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), o `GET` e o `POST` do próprio utilizador (`eu`), o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa` e as exigências dos endpoints. Ainda não há OpenAPI, nem endpoints para criar utilizadores ou empresas.
+> **O que existe nesta fase (fase 7 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), o `GET` e o `POST` do próprio utilizador (`eu`), o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)). Ainda não há endpoints para criar utilizadores ou empresas.
 
 ## Rotas
 
@@ -33,6 +33,7 @@ builder.Services.AddSiGestao<MeuContexto>();
 var app = builder.Build();
 app.UseSiGestao();                                    // o tratamento de cada pedido
 var v1 = app.MapSiGestao();                           // o grupo /v1, para a distro juntar os seus endpoints
+app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se a distro o servir (ver OpenAPI)
 ```
 
 **`AddSiGestao<TContexto>()`** regista:
@@ -43,7 +44,8 @@ var v1 = app.MapSiGestao();                           // o grupo /v1, para a dis
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
 - a autorização, o `AcessoActual` (âmbito de pedido) e as respostas 401 e 403 em `ProblemDetails`;
 - a recusa do corpo que não se consegue ler, por `ThrowOnBadRequest`;
-- o JSON por source generator e os `ProblemDetails`.
+- o JSON por source generator e os `ProblemDetails`;
+- o OpenAPI `v1` (`AddOpenApi`), com o esquema bearer, o `X-Empresa` e as respostas (ver [OpenAPI](#openapi)).
 
 **`UseSiGestao()`** põe no pipeline, por esta ordem:
 
@@ -60,7 +62,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 - **o contexto**, derivado de `SiGestaoDbContext`, com `AddDbContext` e o provedor do SGBD (ADR 0028);
 - **a `EmpresaActual`**, com âmbito de pedido, que o contexto usa para o filtro «Empresa»;
-- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto na fase 7;
+- **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto com `ProteccaoDados:Pasta` e o nome da aplicação com `ProteccaoDados:Aplicacao` (ver [criar uma distro](criar-uma-distro.md#api-http-e-openapi));
 - **o tratador da autorização**, só se quiser outras respostas: se o registar depois do `AddSiGestao<TContexto>()`, substitui o do siGestão e as respostas 401 e 403 deixam de ser `ProblemDetails`.
 
 ## Autenticação por omissão
@@ -238,7 +240,7 @@ A renovação **não anula** o token de renovação anterior: esse continua a va
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
 
-**Não autenticado.** Um pedido sem token, com token inválido ou expirado, a um endpoint que exige autenticação, responde 401 «É preciso entrar para usar este recurso.». Um token válido de uma sessão terminada (passo 1 do tratamento do pedido) responde 401 «A sessão terminou. Entre de novo.».
+**Não autenticado.** Um pedido sem token, com token inválido ou expirado, a um endpoint que exige autenticação, responde 401 «É preciso entrar para usar este recurso.». Um token válido de uma sessão terminada (passo 1 do tratamento do pedido) responde 401 «A sessão terminou. Entre de novo.». Todo o 401 leva `WWW-Authenticate: Bearer`, sem `error=`, para não dizer se o token expirou, foi revogado ou nunca existiu. Um endpoint que ponha o seu próprio desafio mantém-no.
 
 **Sem permissão.** A autorização responde 403 «Não tem permissão para este pedido.» quando uma política recusa. As exigências de empresa, permissão e marca não passam por ela: têm as mensagens da tabela do [tratamento do pedido](#tratamento-do-pedido).
 
@@ -272,6 +274,25 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 - A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, com os nomes que ele escreve (`tokenType`, `accessToken`, `expiresIn`, `refreshToken`).
 - O JSON é só por source generator: `SiGestaoJsonContext` (camelCase), que tem de listar cada DTO com `[JsonSerializable]`. Sem essa linha, o DTO não se serializa em AOT.
 
+## OpenAPI
+
+`GET /openapi/v1.json` devolve o documento OpenAPI da versão `v1`. Fica fora do grupo `/v1` e não exige token: na Comunidade é público. Cada distro decide se o serve e com que autenticação ([criar uma distro](criar-uma-distro.md#api-http-e-openapi)).
+
+O documento traz:
+
+- o título «siGestão», a versão `v1` e o esquema `Bearer` (`http`, `bearer`), com os tokens opacos de `entrar`;
+- o cabeçalho `X-Empresa` (obrigatório, GUID) nas operações que exigem empresa ou permissão (`.ExigeEmpresa()`, `.ExigePermissao(...)`); nas outras não aparece. Se o endpoint já declara o cabeçalho (por exemplo, com `[FromHeader(Name = "X-Empresa")]`), o documento usa essa declaração e marca-a obrigatória, sem a duplicar. Só um cabeçalho conta: uma query com o mesmo nome fica como está e o cabeçalho acrescenta-se;
+- a autenticação e as respostas `ProblemDetails`, conforme a rota:
+  - uma rota com autorização (metadados `IAuthorizeData`, `AuthorizationPolicy` ou `IAuthorizationRequirementData`, ou a `FallbackPolicy` da aplicação) leva o requisito `Bearer` e as respostas 400, 401 e 403. Se a política efectiva nomeia esquemas e nenhum é o bearer do siGestão, fica sem o requisito `Bearer` (a distro documenta o seu esquema), mas mantém o 401 e o 403;
+  - uma rota sem autorização e sem `AllowAnonymous()` passa pelo tratamento do pedido quando traz um token: leva a autenticação como opcional (um requisito vazio e o `Bearer`) e as respostas 400, 401 (só sessão terminada; um token inválido não autentica e o pedido segue) e 403;
+  - uma rota com `AllowAnonymous()` fica sem autenticação nem estas respostas;
+  - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
+  - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
+  - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
+- a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
+
+As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
+
 ## Versionamento
 
 Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não muda a versão. Uma mudança incompatível cria a `/v2`, e a `/v1` mantém-se pelo menos 12 meses, marcada como obsoleta (ADR 0029).
@@ -280,14 +301,13 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no plano da identidade:
 
-- **Fase 7:** OpenAPI em `/openapi/v1.json`, com o cabeçalho `X-Empresa` nas operações que o exigem; a Data Protection da Comunidade; a exigência de HTTPS no guia de distros; decidir se o 401 leva `WWW-Authenticate: Bearer` (ver [Limites conhecidos](#limites-conhecidos)).
 - **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API; a ligação da marca `MudarPalavraPasse` na criação de utilizadores e na redefinição.
 - **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 
 ## Limites conhecidos
 
 - **Só se validam sessões do esquema bearer do siGestão.** Um endpoint com exigências (`ExigeEmpresa`, `ExigePermissao`, `ExigeAdministradorInstalacao`) não pode ter uma política com outro esquema de autenticação. Senão, cada pedido a esse endpoint lança `InvalidOperationException` (erro 500), antes de ler a base: o pedido podia chegar ao endpoint com a identidade de um esquema e as permissões validadas de outro. Sem outro esquema, um pedido sem token responde 401. O esquema de autenticação por omissão da aplicação tem de ser o bearer do siGestão (o `AddSiGestao` regista-o assim): senão, cada pedido a um endpoint que não seja anónimo, com ou sem exigências, ou a uma rota que não existe, lança `InvalidOperationException`. Um pedido com token a uma rota que não existe passa pelas mesmas verificações de um endpoint sem exigências (utilizador, carimbo, palavra-passe temporária, `X-Empresa`) antes do 404. Um endpoint da distro sem exigências e com uma política de outro esquema não passa pelas verificações do siGestão (utilizador activo, carimbo, palavra-passe temporária): fica à responsabilidade da distro.
-- **O 401 não leva `WWW-Authenticate: Bearer`.** As respostas 401 saem só em `ProblemDetails`, sem o cabeçalho que o esquema bearer põe por omissão. Decisão para a fase 7.
+- **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).

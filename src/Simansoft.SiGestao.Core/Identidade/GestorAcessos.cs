@@ -15,6 +15,9 @@ namespace Simansoft.SiGestao.Core.Identidade;
 /// </remarks>
 public static class GestorAcessos
 {
+    /// <summary>Mensagem da recusa de deixar a instalação sem administrador activo.</summary>
+    public const string MensagemUltimoAdministradorInstalacao = "A instalação tem de ficar com pelo menos um administrador activo.";
+
     /// <summary>Cria o perfil Administrador da empresa activa e o acesso do utilizador a ele.</summary>
     /// <param name="contexto">Contexto com transacção activa, sem alterações pendentes e com empresa activa.</param>
     /// <param name="utilizadorId">Utilizador que fica com o perfil Administrador.</param>
@@ -225,7 +228,7 @@ public static class GestorAcessos
                     .AnyAsync(u => u.Id != utilizadorId && u.AdministradorInstalacao && u.Activo, ct)
                     .ConfigureAwait(false))
             {
-                throw new InvalidOperationException("A instalação tem de ficar com pelo menos um administrador activo.");
+                throw new InvalidOperationException(MensagemUltimoAdministradorInstalacao);
             }
 
             if (utilizador.Versao != (perde ? versao + 1 : versao))

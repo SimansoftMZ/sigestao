@@ -96,7 +96,7 @@ internal static class EmpresasEndpoints
             {
                 await GestorAcessos.CriarPerfilAdministradorAsync(contextoB, pedido.AdministradorId, ct);
             }
-            catch (ArgumentException)
+            catch (ArgumentException e) when (e.ParamName == "utilizadorId")
             {
                 return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
             }

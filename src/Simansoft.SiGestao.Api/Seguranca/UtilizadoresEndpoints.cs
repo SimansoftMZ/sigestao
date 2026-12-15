@@ -123,7 +123,7 @@ internal static class UtilizadoresEndpoints
                     ? Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.")
                     : Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
             }
-            catch (InvalidOperationException e)
+            catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemUltimoAdministradorInstalacao)
             {
                 return Recusar(StatusCodes.Status409Conflict, e.Message);
             }

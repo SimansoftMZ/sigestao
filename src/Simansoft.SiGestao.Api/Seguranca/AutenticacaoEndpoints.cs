@@ -23,9 +23,17 @@ internal static class AutenticacaoEndpoints
 
     public static void MapAutenticacao(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous();
-        grupo.MapPost("/entrar", EntrarAsync);
-        grupo.MapPost("/renovar", RenovarAsync);
+        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().WithTags("Segurança — Autenticação");
+        grupo.MapPost("/entrar", EntrarAsync)
+            .WithSummary("Entrar")
+            .WithDescription("Autentica com o email e a palavra-passe e devolve o token de acesso e o de renovação.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        grupo.MapPost("/renovar", RenovarAsync)
+            .WithSummary("Renovar a sessão")
+            .WithDescription("Troca o token de renovação por um novo par de tokens, se a sessão ainda for válida.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
     }
 
     private static async Task<IResult> EntrarAsync(

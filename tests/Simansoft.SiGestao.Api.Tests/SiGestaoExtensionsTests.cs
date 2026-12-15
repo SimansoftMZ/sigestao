@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
@@ -78,6 +80,8 @@ public class SiGestaoExtensionsTests
     {
         var servicos = new ServiceCollection();
         servicos.AddLogging();
+        // O AddOpenApi do AddSiGestao precisa do ambiente, que num host real já está registado.
+        servicos.AddSingleton<IHostEnvironment>(new HostingEnvironment { ApplicationName = "Testes", ContentRootPath = AppContext.BaseDirectory });
         servicos.AddScoped<EmpresaActual>();
         servicos.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
         servicos.AddSiGestao<ContextoApiTeste>();

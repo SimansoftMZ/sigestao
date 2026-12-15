@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Numeracao;
@@ -24,6 +26,30 @@ public static class Comandos
         servicos.AddDbContext<ComunidadeDbContext>(o => Sgbd.Configurar(o, sgbd, cadeiaLigacao));
         servicos.AddSingleton(TimeProvider.System);
         servicos.AddScoped<Numerador>();
+        servicos.AddSiGestao<ComunidadeDbContext>();
+    }
+
+    /// <summary>Regista os serviços, as chaves da Data Protection (em <c>ProteccaoDados:Pasta</c>, se indicada) e monta o pipeline e os endpoints da API.</summary>
+    /// <param name="construtor">Construtor do host.</param>
+    /// <param name="sgbd">Valor de <c>Sgbd</c>.</param>
+    /// <param name="cadeiaLigacao">Cadeia de ligação à base.</param>
+    /// <returns>A aplicação, ainda por arrancar.</returns>
+    public static WebApplication ConstruirHost(WebApplicationBuilder construtor, string sgbd, string cadeiaLigacao)
+    {
+        ArgumentNullException.ThrowIfNull(construtor);
+        RegistarServicos(construtor.Services, sgbd, cadeiaLigacao);
+        // Nome fixo: por omissão seria a pasta do conteúdo, e duas instâncias com a mesma pasta de chaves recusariam os tokens uma da outra.
+        var protecao = construtor.Services.AddDataProtection().SetApplicationName("Simansoft.SiGestao.Comunidade");
+        if (construtor.Configuration["ProteccaoDados:Pasta"] is { Length: > 0 } pasta)
+        {
+            protecao.PersistKeysToFileSystem(new DirectoryInfo(pasta));
+        }
+
+        var app = construtor.Build();
+        app.UseSiGestao();
+        app.MapSiGestao();
+        app.MapOpenApi().AllowAnonymous();
+        return app;
     }
 
     /// <summary>Executa o comando indicado em <paramref name="args"/>.</summary>
@@ -73,8 +99,7 @@ public static class Comandos
             }
         }
 
-        RegistarServicos(builder.Services, sgbd, cadeia);
-        await using var app = builder.Build();
+        await using var app = ConstruirHost(builder, sgbd, cadeia);
 
         if (!migrar && !semear)
         {

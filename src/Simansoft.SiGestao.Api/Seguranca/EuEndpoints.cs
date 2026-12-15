@@ -1,5 +1,6 @@
 using System.Security.Claims;
 
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -19,9 +20,16 @@ internal static class EuEndpoints
 {
     public static void MapEu(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/eu").Exigir(new ExigenciaPedido { PermitePalavraPasseTemporaria = true });
-        grupo.MapGet(string.Empty, ObterAsync);
-        grupo.MapPost("/palavra-passe", MudarPalavraPasseAsync);
+        var grupo = v1.MapGroup("/seguranca/eu").Exigir(new ExigenciaPedido { PermitePalavraPasseTemporaria = true }).WithTags("Segurança — Eu");
+        grupo.MapGet(string.Empty, ObterAsync)
+            .WithSummary("Ver o próprio utilizador")
+            .WithDescription("Devolve os dados do utilizador autenticado e as empresas a que tem acesso.")
+            .Produces<RespostaEu>(StatusCodes.Status200OK);
+        grupo.MapPost("/palavra-passe", MudarPalavraPasseAsync)
+            .WithSummary("Mudar a palavra-passe")
+            .WithDescription("Muda a palavra-passe do utilizador autenticado e devolve um novo par de tokens.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
     private static async Task<IResult> ObterAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)

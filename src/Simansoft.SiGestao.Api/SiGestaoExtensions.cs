@@ -57,6 +57,8 @@ public static class SiGestaoExtensions
         servicos.AddScoped<IUserConfirmation<Utilizador>, ConfirmacaoUtilizador>();
         servicos.AddScoped<IdentityErrorDescriber, DescritorErrosIdentity>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));
+        servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(1, ApiJsonContext.Default));
+        servicos.AddOpenApi("v1", DocumentacaoOpenApi.Configurar);
         servicos.AddProblemDetails();
         servicos.AddRouting();
         servicos.AddAuthorization();

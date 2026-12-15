@@ -26,6 +26,17 @@ internal static class PedidoMiddleware
 
     public static async Task RecusarCorpoIlegivelAsync(HttpContext ctx, RequestDelegate seguinte)
     {
+        // Todo o 401 da API (pipeline, endpoints e distro) leva o desafio do RFC 9110, sem «error=» para não dizer se o token expirou.
+        ctx.Response.OnStarting(static estado =>
+        {
+            var resposta = (HttpResponse)estado;
+            if (resposta.StatusCode == StatusCodes.Status401Unauthorized && !resposta.Headers.ContainsKey("WWW-Authenticate"))
+            {
+                resposta.Headers.WWWAuthenticate = "Bearer";
+            }
+
+            return Task.CompletedTask;
+        }, ctx.Response);
         try
         {
             await seguinte(ctx);

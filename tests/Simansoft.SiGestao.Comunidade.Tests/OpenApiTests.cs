@@ -119,6 +119,34 @@ public partial class OpenApiTests
     }
 
     [Fact]
+    public async Task Documento_EndpointComRespostaSemEstado_GeraComChaveDefault()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app =>
+            {
+                var endpoint = app.MapGet("/v1/teste/default", () => "ok");
+                Documentar(endpoint);
+                endpoint.WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesDefaultResponseTypeAttribute(typeof(string)));
+            });
+
+        using var documento = await host.LerDocumentoAsync();
+
+        Assert.True(Operacao(documento, "/v1/teste/default", "get").GetProperty("responses").TryGetProperty("default", out _));
+    }
+
+    [Fact]
+    public async Task Documento_ComTokenInvalido_Responde200()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, new Uri("/openapi/v1.json", UriKind.Relative));
+        pedido.Headers.TryAddWithoutValidation("Authorization", "Bearer lixo");
+
+        using var resposta = await host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    [Fact]
     public async Task Rotas_DaApi_DebaixoDeV1PorModulo()
     {
         await using var host = await HostComunidade.CriarAsync();

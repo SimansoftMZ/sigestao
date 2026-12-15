@@ -245,6 +245,31 @@ public class SiGestaoExtensionsTests
     }
 
     [Fact]
+    public async Task Resposta401_EndpointComOSeuDesafio_MantemODesafio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+        aplicacao.MapSiGestao().MapGet("/proprio", (Microsoft.AspNetCore.Http.HttpContext ctx) =>
+        {
+            ctx.Response.Headers.WWWAuthenticate = "Basic realm=\"x\"";
+            return Microsoft.AspNetCore.Http.Results.StatusCode(401);
+        }).AllowAnonymous();
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/v1/proprio", UriKind.Relative), ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
+        var desafio = Assert.Single(resposta.Headers.WwwAuthenticate);
+        Assert.Equal("Basic", desafio.Scheme);
+        Assert.Equal("realm=\"x\"", desafio.Parameter);
+    }
+
+    [Fact]
     public async Task MapSiGestao_GrupoComUseSiGestao_NaoLanca()
     {
         var construtor = WebApplication.CreateSlimBuilder();

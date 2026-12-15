@@ -82,7 +82,8 @@ public class InstalacaoTests(ContentoresSgbd contentores)
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task Instalacao_RepeticaoAutomatica_GravaDentroDaEstrategia(string sgbd)
     {
-        await using var host = await HostApi.CriarAsync(contentores, sgbd, repeticao: true);
+        // Base própria: retirar a marca a um administrador activo muda a versão de todos os administradores, o que partia testes paralelos na partilhada.
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, repeticao: true, baseNova: true);
         var (administrador, acesso) = await host.EntrarComoAdministradorAsync();
         var outroAdministrador = await host.CriarUtilizadorAsync(administradorInstalacao: true);
         var numeroFiscal = HostApi.NovoNumeroFiscal();

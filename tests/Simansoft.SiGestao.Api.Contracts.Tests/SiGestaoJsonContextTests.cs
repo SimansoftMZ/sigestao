@@ -210,4 +210,11 @@ public class SiGestaoJsonContextTests
         Assert.Equal("rui@exemplo.test", documento.RootElement[1].GetProperty("email").GetString());
         Assert.Equal(lista, lida);
     }
+
+    [Theory]
+    [InlineData("{\"nome\":\"Ana\",\"administradorInstalacao\":false,\"versao\":1}")]
+    [InlineData("{\"nome\":\"Ana\",\"activo\":true,\"versao\":1}")]
+    [InlineData("{\"nome\":\"Ana\",\"activo\":true,\"administradorInstalacao\":false}")]
+    public void Desserializar_PedidoAlterarUtilizadorSemCampoObrigatorio_LancaJsonException(string json) =>
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAlterarUtilizador));
 }

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 using Simansoft.SiGestao.Api.Contracts;
@@ -35,6 +36,13 @@ public class UtilizadoresTests(ContentoresSgbd contentores)
         NomeComNulo,
     }
 
+    public enum CampoOmitido
+    {
+        Activo,
+        AdministradorInstalacao,
+        Versao,
+    }
+
     public enum Alvo
     {
         SemEmpresa,
@@ -63,6 +71,9 @@ public class UtilizadoresTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Retirada>> CasosRetirada => Sgbds.Com(Retirada.Desactivar, Retirada.RetirarMarca);
 
     public static IEnumerable<TheoryDataRow<string, Caso>> CasosAlterar => Sgbds.Com(Caso.Inexistente, Caso.NomeVazio, Caso.NomeComNulo);
+
+    public static IEnumerable<TheoryDataRow<string, CampoOmitido>> CasosCampoOmitido =>
+        Sgbds.Com(CampoOmitido.Activo, CampoOmitido.AdministradorInstalacao, CampoOmitido.Versao);
 
     public static IEnumerable<TheoryDataRow<string, Alvo>> CasosAlvo => Sgbds.Com(Alvo.SemEmpresa, Alvo.AdministradorDeEmpresa, Alvo.Bloqueado);
 
@@ -298,6 +309,55 @@ public class UtilizadoresTests(ContentoresSgbd contentores)
 
         await HostApi.ConferirProblemaAsync(resposta, estado, mensagem);
         Assert.Equal(alvo.Nome, (await host.LerUtilizadorAsync(alvo.Id))!.Nome);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosCampoOmitido))]
+    public async Task AlterarUtilizador_CampoObrigatorioOmitido_Responde400ENaoAltera(string sgbd, CampoOmitido omitido)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var (_, acesso) = await host.EntrarComoAdministradorAsync();
+        var alvo = await host.CriarUtilizadorAsync();
+        var antes = (await host.LerUtilizadorAsync(alvo.Id))!;
+        var campos = new Dictionary<CampoOmitido, string>
+        {
+            [CampoOmitido.Activo] = "\"activo\":true",
+            [CampoOmitido.AdministradorInstalacao] = "\"administradorInstalacao\":false",
+            [CampoOmitido.Versao] = $"\"versao\":{antes.Versao}",
+        };
+        var json = $"{{\"nome\":\"Nome novo\",{string.Join(',', campos.Where(c => c.Key != omitido).Select(c => c.Value))}}}";
+        using var corpo = new StringContent(json, Encoding.UTF8, "application/json");
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{alvo.Id}", acesso, corpo: corpo);
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, "O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros.");
+        var depois = (await host.LerUtilizadorAsync(alvo.Id))!;
+        Assert.Equal(antes.Nome, depois.Nome);
+        Assert.True(depois.Activo);
+        Assert.False(depois.AdministradorInstalacao);
+        Assert.Equal(antes.Versao, depois.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RedefinirPalavraPasse_IgualAActual_Responde400ENaoMuda(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var (_, acesso) = await host.EntrarComoAdministradorAsync();
+        var alvo = await host.CriarUtilizadorAsync(PalavraPasseTemporaria);
+        await host.BloquearAsync(alvo.Id);
+        var antes = (await host.LerUtilizadorAsync(alvo.Id))!;
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{alvo.Id}/palavra-passe", acesso, corpo: HostApi.CorpoRedefinirPalavraPasse(PalavraPasseTemporaria));
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, "A palavra-passe nova tem de ser diferente da actual.");
+        var depois = (await host.LerUtilizadorAsync(alvo.Id))!;
+        Assert.Equal(antes.HashPalavraPasse, depois.HashPalavraPasse);
+        Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+        Assert.Equal(antes.MudarPalavraPasse, depois.MudarPalavraPasse);
+        Assert.Equal(antes.BloqueadoAte, depois.BloqueadoAte);
+        Assert.Equal(antes.TentativasFalhadas, depois.TentativasFalhadas);
+        Assert.Equal(antes.Versao, depois.Versao);
     }
 
     [Theory]

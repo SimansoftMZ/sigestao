@@ -114,4 +114,20 @@ public class CorridasTests(ContentoresSgbd contentores)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             host.PedidoAsync(HttpMethod.Put, $"/v1/seguranca/utilizadores/{alvo.Id}", acesso, corpo: HostApi.CorpoAlterarUtilizador("Novo nome", true, false, versao)));
     }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AlterarUtilizador_ArgumentExceptionDeOutroParametro_Sobe(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await CriarAsync(contentores, sgbd, interceptor);
+        var (_, acesso) = await host.EntrarComoAdministradorAsync();
+        var alvo = await host.CriarUtilizadorAsync();
+        var versao = (await host.LerUtilizadorAsync(alvo.Id))!.Versao;
+        interceptor.Armar<Utilizador>(EntityState.Modified, _ => throw new ArgumentException("Falha simulada pelo teste.", nameof(sgbd)));
+
+        // Só o «utilizadorId» é um 404 e o «nome» um 400; outra ArgumentException é um defeito e sobe (num host real seria um 500).
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            host.PedidoAsync(HttpMethod.Put, $"/v1/seguranca/utilizadores/{alvo.Id}", acesso, corpo: HostApi.CorpoAlterarUtilizador("Novo nome", true, false, versao)));
+    }
 }

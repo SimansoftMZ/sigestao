@@ -65,10 +65,13 @@ internal static class DocumentacaoOpenApi
         var opcional = !anonima && !protegida;
         // Uma política com esquemas e nenhum é o bearer não aceita o token do siGestão.
         var comBearer = true;
-        if (protegida && (dadosAutorizacao.Count > 0 || politicas.Count > 0))
+        if (protegida)
         {
-            var efectiva = await AuthorizationPolicy.CombineAsync(
-                contexto.ApplicationServices.GetRequiredService<IAuthorizationPolicyProvider>(), dadosAutorizacao, politicas);
+            var provider = contexto.ApplicationServices.GetRequiredService<IAuthorizationPolicyProvider>();
+            var efectiva = (dadosAutorizacao.Count > 0 || politicas.Count > 0)
+                ? await AuthorizationPolicy.CombineAsync(provider, dadosAutorizacao, politicas)
+                : null;
+            efectiva ??= await provider.GetFallbackPolicyAsync();
             comBearer = efectiva is null || efectiva.AuthenticationSchemes.Count == 0
                 || efectiva.AuthenticationSchemes.Contains(IdentityConstants.BearerScheme);
         }
@@ -143,7 +146,7 @@ internal static class DocumentacaoOpenApi
         if (!anonima || comEmpresa)
         {
             await PorAsync(operacao, contexto, 400, descricao400 ?? Descricoes["400"], ct);
-            await PorAsync(operacao, contexto, 401, opcional ? "O token enviado é inválido ou a sessão terminou." : "Falta o token ou a sessão terminou.", ct);
+            await PorAsync(operacao, contexto, 401, opcional ? AutenticacaoEndpoints.MensagemRenovacao : "Falta o token ou a sessão terminou.", ct);
             await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.", ct);
         }
 

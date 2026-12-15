@@ -163,7 +163,7 @@ O comando cria o administrador da instalação, activo e sem obrigação de muda
 A palavra-passe não se passa como argumento. Lê-se só da entrada padrão:
 
 - **Terminal:** o comando pede a palavra-passe e a sua repetição, sem eco. Se as duas não coincidirem, recusa com «As palavras-passe não coincidem.».
-- **Entrada redireccionada** (ficheiro ou *pipe*): lê-se uma linha, a partir de um ficheiro com permissões restritas e gravado em UTF-8. Em Linux ou macOS:
+- **Entrada redireccionada** (ficheiro ou *pipe*): lê-se uma linha, a partir de um ficheiro com permissões restritas e gravado em UTF-8. Um BOM no início do ficheiro é ignorado. Em Linux ou macOS:
 
   ```
   dotnet run --project src/Simansoft.SiGestao.Comunidade -- criar-administrador --email admin@exemplo.test --nome "Administrador" < /caminho/seguro/palavra-passe.txt

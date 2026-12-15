@@ -207,6 +207,18 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
     }
 
     [Fact]
+    public async Task ExecutarAsync_CriarAdministradorEntradaComBom_IgnoraOBom()
+    {
+        // Com o BOM, seriam 12 caracteres e a validação passaria; sem ele, são 11 e é recusada antes da base.
+        var (codigo, saida, erro) = await ExecutarAsync(
+            "\uFEFFpalavrapass\n", "criar-administrador", "--email=admin@exemplo.test", "--nome=Administrador", SemBase, CadeiaSemBase);
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("12 caracteres", erro);
+        NaoContem(saida + erro, "palavrapass");
+    }
+
+    [Fact]
     public async Task ExecutarAsync_CriarAdministradorEmailInvalido_RecusaEmPortugues()
     {
         var (codigo, saida, erro) = await ExecutarAsync(

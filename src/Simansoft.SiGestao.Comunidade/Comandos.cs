@@ -237,7 +237,8 @@ public static class Comandos
         }
         else
         {
-            palavraPasse = await entrada.ReadLineAsync();
+            // Um ficheiro UTF-8 com BOM redireccionado com «<» traz o U+FEFF no início.
+            palavraPasse = (await entrada.ReadLineAsync())?.TrimStart('\uFEFF');
         }
 
         if (string.IsNullOrEmpty(palavraPasse))
@@ -260,7 +261,9 @@ public static class Comandos
             {
                 if (texto.Length > 0)
                 {
-                    texto.Length--;
+                    // Um carácter fora do plano básico (um emoji, por exemplo) ocupa duas unidades UTF-16.
+                    var apagar = texto.Length > 1 && char.IsSurrogatePair(texto[texto.Length - 2], texto[texto.Length - 1]) ? 2 : 1;
+                    texto.Length -= apagar;
                 }
             }
             else if (tecla.KeyChar == '\t' || !char.IsControl(tecla.KeyChar))

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,6 +57,7 @@ internal static class EuEndpoints
         return TypedResults.Ok(new RespostaEu(id, utilizador.Nome, utilizador.Email, utilizador.AdministradorInstalacao, utilizador.MudarPalavraPasse, empresas));
     }
 
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, Description = "A conta foi alterada entretanto; tente de novo.")]
     private static async Task<IResult> MudarPalavraPasseAsync(
         PedidoMudarPalavraPasse pedido,
         ClaimsPrincipal quem,

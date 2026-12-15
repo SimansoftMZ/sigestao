@@ -65,6 +65,10 @@ internal static class DocumentacaoOpenApi
         {
             causas400.Add("o cabeçalho X-Empresa em falta ou inválido");
         }
+        else if (protegida)
+        {
+            causas400.Add("o cabeçalho X-Empresa inválido, quando enviado");
+        }
 
         if (comCorpo)
         {

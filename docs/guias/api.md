@@ -236,6 +236,76 @@ A validade é medida pelo `TimeProvider` do contentor. A renovação não pede p
 
 A renovação **não anula** o token de renovação anterior: esse continua a valer até expirar ou até mudar o carimbo de segurança. Um token de acesso de utilizador inactivo ou com carimbo mudado é recusado no pedido seguinte, pelo passo 1 do [tratamento do pedido](#tratamento-do-pedido).
 
+## Administrador da instalação
+
+Seis rotas, só para o administrador da instalação (`.ExigeAdministradorInstalacao()`). Um utilizador sem a marca recebe 403 «Só um administrador da instalação pode fazer este pedido.», com ou sem `X-Empresa`. Nenhuma exige empresa.
+
+| Método e rota | Faz | Sucesso |
+|---|---|---|
+| `GET /v1/seguranca/empresas` | Lista todas as empresas, por nome e id | 200, lista de `RespostaEmpresa` |
+| `POST /v1/seguranca/empresas` | Cria a empresa, o perfil Administrador e o acesso do utilizador indicado | 201, `RespostaEmpresa` |
+| `GET /v1/seguranca/utilizadores` | Lista todos os utilizadores, por nome e id, sem segredos | 200, lista de `RespostaUtilizador` |
+| `POST /v1/seguranca/utilizadores` | Cria o utilizador com palavra-passe temporária | 201, `RespostaUtilizador` |
+| `PUT /v1/seguranca/utilizadores/{id}` | Altera o nome, o estado activo e a marca de administrador | 200, `RespostaUtilizador` |
+| `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` | Redefine a palavra-passe (ver [Recuperação de uma empresa](#recuperação-de-uma-empresa)) | 200, `RespostaUtilizador` |
+
+As listas não têm paginação. O 201 não traz `Location`, porque ainda não há leitura por id.
+
+DTO (camelCase):
+
+- `PedidoCriarEmpresa`: `nome`, `pais`, `numeroFiscal`, `fuso` (IANA, por exemplo `Africa/Maputo`) e `administradorId`, o utilizador que fica Administrador da empresa.
+- `RespostaEmpresa`: `id`, `nome`, `pais`, `numeroFiscal`, `fuso` e `versao`.
+- `PedidoCriarUtilizador`: `nome`, `email`, `palavraPasse` e `administradorInstalacao`.
+- `PedidoAlterarUtilizador`: `nome`, `activo`, `administradorInstalacao` e `versao`, a versão lida no `GET`.
+- `PedidoRedefinirPalavraPasse`: `palavraPasse`.
+- `RespostaUtilizador`: `id`, `nome`, `email`, `activo`, `administradorInstalacao`, `mudarPalavraPasse` e `versao`. Não traz hash, carimbo de segurança nem tentativas falhadas.
+
+| Rota | Estado | Quando | `detail` |
+|---|---|---|---|
+| `POST empresas` | 400 | campo nulo | Indique o nome, o país, o número fiscal e o fuso. |
+| `POST empresas` | 400 | a `Empresa` recusa os dados | a mensagem do construtor, sem o nome do parâmetro |
+| `POST empresas` | 404 | `administradorId` não existe | O utilizador não existe. |
+| `POST empresas` | 409 | já há empresa com o mesmo país e número fiscal (sem distinguir maiúsculas) | Já existe uma empresa com este número fiscal neste país. |
+| `POST utilizadores` | 400 | campo nulo | Indique o nome, o email e a palavra-passe. |
+| `POST utilizadores` | 400 | o `Utilizador` recusa o nome ou o email (por exemplo, U+0000) | a mensagem do construtor, sem o nome do parâmetro |
+| `POST utilizadores` | 400 | email que o Identity não aceita | O email é inválido. (sem ecoar o email) |
+| `POST utilizadores` | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
+| `POST utilizadores` | 409 | email já existe (sem distinguir maiúsculas) | Já existe um utilizador com este email. |
+| `PUT utilizadores/{id}` | 400 | nome nulo | Indique o nome. |
+| `PUT utilizadores/{id}` | 400 | nome recusado pelo `Utilizador` | a mensagem do construtor, sem o nome do parâmetro |
+| `PUT utilizadores/{id}` | 404 | o utilizador não existe | O utilizador não existe. |
+| `PUT utilizadores/{id}` | 409 | desactivar ou tirar a marca ao último administrador activo | A instalação tem de ficar com pelo menos um administrador activo. |
+| `PUT utilizadores/{id}` | 409 | `versao` diferente da actual | O utilizador foi alterado entretanto; leia-o de novo. |
+| `PUT utilizadores/{id}/palavra-passe` | 400 | palavra-passe nula ou vazia | Indique a palavra-passe. |
+| `PUT utilizadores/{id}/palavra-passe` | 400 | palavra-passe recusada pelas regras | as descrições do Identity, em português |
+| `PUT utilizadores/{id}/palavra-passe` | 404 | o utilizador não existe | O utilizador não existe. |
+| `PUT utilizadores/{id}/palavra-passe` | 409 | a versão mudou entretanto | O utilizador foi alterado entretanto; leia-o de novo. |
+
+Um corpo que não se consegue ler responde como em [Erros](#erros).
+
+**Empresa, perfil e acesso num só pedido.** `POST empresas` faz as três gravações numa transacção, dentro de `CreateExecutionStrategy().ExecuteAsync`: a estratégia repete a transacção inteira numa falha transitória. Em cada tentativa, a `Empresa` é construída e gravada com um contexto sem empresa activa, mesmo que o pedido traga `X-Empresa`. Depois, o perfil Administrador e o acesso de `administradorId` são gravados com um contexto dessa empresa, na mesma ligação e transacção, como o `Semeador`. Se o utilizador indicado não existir, a transacção desfaz-se e nada fica gravado.
+
+- Se a base falhar com um erro que não é de concorrência, a transacção desfaz-se e o pedido relê a empresa fora da transacção. Se já existir uma com o mesmo número fiscal (outro pedido ganhou a corrida), responde 409; senão a excepção sobe e o pedido responde 500.
+- **Tecto aceite:** se um commit falhar de forma transitória depois de a base ter gravado, a repetição encontra a empresa já criada e responde 409 a uma empresa que existe. Evita-se com uma verificação depois do commit, que esta fase não faz.
+
+**Utilizador.** `POST utilizadores` cria o utilizador com a marca `mudarPalavraPasse` ligada: entra com a palavra-passe indicada e tem de a mudar antes de usar o resto (ver [Palavra-passe temporária](#palavra-passe-temporária)). Não tem transacção explícita: a única gravação já corre na estratégia do EF. Dois pedidos com o mesmo email em simultâneo: o que perde relê o email e responde 409.
+
+`PUT utilizadores/{id}` usa a `versao` como controlo de concorrência, e a alteração corre numa transacção dentro da estratégia. Desactivar um utilizador termina as sessões no pedido seguinte (passo 1 do [tratamento do pedido](#tratamento-do-pedido)).
+
+A palavra-passe não volta em nenhuma resposta nem nos logs.
+
+## Recuperação de uma empresa
+
+Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da instalação redefine-a com `PUT /v1/seguranca/utilizadores/{id}/palavra-passe`, com a palavra-passe nova no campo `palavraPasse`.
+
+- A redefinição serve para qualquer conta, com ou sem empresa, administrador de empresa ou não, bloqueada ou não. É de propósito: é o caminho de recuperação.
+- A palavra-passe tem de passar as regras de [Palavra-passe](#palavra-passe). Se não passar, responde 400 com as descrições do Identity, e nada muda.
+- Com sucesso, a palavra-passe nova fica com a marca `mudarPalavraPasse` ligada, a contagem de tentativas falhadas volta a zero e o bloqueio acaba. Ou seja, a conta fica desbloqueada.
+- A gravação muda o carimbo de segurança e faz-se num só `SaveChanges`: as sessões do utilizador terminam, e os tokens anteriores respondem 401 no pedido seguinte.
+- Se a versão do utilizador mudou entretanto, responde 409 «O utilizador foi alterado entretanto; leia-o de novo.», e nada muda.
+- O utilizador entra com a palavra-passe temporária (`entrar` responde 200) e só usa as rotas de `eu` até a mudar. A palavra-passe antiga deixa de entrar.
+- A API não envia a palavra-passe temporária a ninguém. Quem a define comunica-a ao utilizador por outro canal.
+
 ## Erros
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
@@ -311,4 +381,4 @@ Estes pontos chegam em fases seguintes, como está no plano da identidade:
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
-- **O store grava o contexto do pedido.** `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` do contexto partilhado, que grava tudo o que o pedido tiver pendente. Duas criações com o mesmo email em simultâneo não se traduzem em `DuplicateEmail`: a excepção da base de dados sobe. A fase 8, a primeira que cria utilizadores pela API, trata disto.
+- **O store grava pelo contexto do pedido.** `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` do contexto partilhado. Por isso recusam com `InvalidOperationException`, sem gravar nada, se o contexto tiver outras alterações pendentes (outra entidade `Added`, `Modified` ou `Deleted`). Se o `CreateAsync` falhar na gravação, larga o utilizador do contexto e a excepção da base sobe. Duas criações com o mesmo email em simultâneo não se traduzem em `DuplicateEmail` no store: o `POST utilizadores` traduz a corrida em 409 pela releitura do email.

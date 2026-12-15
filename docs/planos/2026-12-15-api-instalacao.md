@@ -93,3 +93,17 @@ Testador. **Infra-estrutura** do `Api.Tests`: o `HostApi.CriarAsync` passa as op
 4. **Primeiro administrador inexistente ao criar a empresa.** **Recomendação:** 404 «O utilizador não existe.», como o email desconhecido do `POST acessos` (fase 10). Alternativa: 400, por vir no corpo.
 5. **Secções dos guias fora das três.** Ficam desactualizadas no `api.md` a introdução, «Rotas», «Erros» (erros do Identity), «Palavra-passe», «DTO e JSON» e «Ainda não existe», e no `convencoes.md` a frase «nenhum endpoint chama ainda o `GestorAcessos`». **Recomendação:** um pull request curto de documentação depois de fundidas a 8 e a 11. Alternativa: o pull request que fundir em segundo lugar acerta-as no rebase.
 6. **Tamanho.** São 13 ficheiros de produção (6 deles DTO) e 98 casos de integração, perto da fase 6; o plano passa das 60 linhas pela tabela. **Recomendação:** não dividir. Se o responsável preferir: 8a = U+0000, store e utilizadores (`UtilizadoresTests`, testes do store, `Instalacao_SemMarca` só com as quatro rotas) e 8b = empresas, repetição, falha da base e OpenAPI.
+
+## Primeiro regresso ao código
+
+Depois do primeiro regresso (commits `a37047a` e os anteriores da branch), o código ficou com estes pontos que o desenho não fixava:
+
+- **Corridas deterministas.** `tests/Simansoft.SiGestao.Api.Tests/Seguranca/CorridasTests.cs` provoca as corridas no ponto exacto antes da gravação, com o interceptor `AntesDeGravar`: um rival gravado por outra ligação dá o 409 da empresa e do utilizador, e uma versão mudada entretanto dá o 409 da redefinição. Dois testes provam que uma `ArgumentException` ou uma `InvalidOperationException` de outra origem sobe, em vez de virar 404 ou 409.
+- **Filtro do 404 em `EmpresasEndpoints`.** O `catch` da `ArgumentException` de `GestorAcessos.CriarPerfilAdministradorAsync` só responde 404 quando `when (e.ParamName == "utilizadorId")`; outra `ArgumentException` sobe (500).
+- **Filtro do 409 em `UtilizadoresEndpoints`.** A `InvalidOperationException` de `GestorAcessos.AlterarUtilizadorAsync` só responde 409 quando a mensagem é a constante `GestorAcessos.MensagemUltimoAdministradorInstalacao`; outra sobe (500).
+
+Desvios do código em relação ao desenho:
+
+- **Descrição do 201.** `DocumentacaoOpenApi.Descricoes` tem a entrada `"201"` («Recurso criado; o corpo traz o resultado.»), que o desenho não previa. Sem ela, o 201 do documento não tem texto em português.
+- **`Empresa` por tentativa.** A `Empresa` é construída dentro de cada tentativa da estratégia, e não fora dela: uma repetição nunca reutiliza uma instância que já passou por um contexto que falhou.
+- **Texto do 409 de versão.** «O utilizador foi alterado entretanto; leia-o de novo.» é também o texto do 409 de `ConcurrencyFailure` na redefinição de palavra-passe, que o desenho deixava sem texto.

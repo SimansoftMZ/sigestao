@@ -249,7 +249,11 @@ public partial class OpenApiTests
     public async Task Documento_RotaSemMetadadosComFallbackPolicyDeOutroEsquema_SecuritySemBearerCom401E403()
     {
         await using var host = await HostComunidade.CriarAsync(
-            mapearExtra: app => Documentar(app.MapGet("/v1/teste/fallback-outro", () => "ok")),
+            mapearExtra: app =>
+            {
+                Documentar(app.MapGet("/v1/teste/fallback-outro", () => "ok"));
+                Documentar(app.MapGet("/v1/teste/fallback-exigencia", () => "ok").ExigeEmpresa());
+            },
             configurarServicos: s =>
             {
                 s.AddAuthentication().AddCookie("Outro");
@@ -262,6 +266,9 @@ public partial class OpenApiTests
         Assert.DoesNotContain("Bearer", RequisitosSecurity(operacao));
         Assert.Contains(401, Estados(operacao));
         Assert.Contains(403, Estados(operacao));
+        // Com exigências nos metadados, o AuthorizationMiddleware não aplica a FallbackPolicy.
+        Assert.Contains("Bearer", RequisitosSecurity(Operacao(documento, "/v1/teste/fallback-exigencia", "get")));
+        Assert.Contains("Bearer", RequisitosSecurity(Operacao(documento, "/v1/seguranca/eu", "get")));
     }
 
     [Fact]

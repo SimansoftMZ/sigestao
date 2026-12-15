@@ -147,7 +147,7 @@ public sealed partial class HostComunidade : IAsyncDisposable
 
         var autenticada = operacao.TryGetProperty("security", out _);
         var temEmpresa = operacao.TryGetProperty("parameters", out var parametros)
-            && parametros.EnumerateArray().Any(p => Texto(p, "name") == "X-Empresa");
+            && parametros.EnumerateArray().Any(p => Texto(p, "name") == "X-Empresa" && Texto(p, "in") == "header");
         var temCorpo = operacao.TryGetProperty("requestBody", out _);
         int[] esperados =
         [

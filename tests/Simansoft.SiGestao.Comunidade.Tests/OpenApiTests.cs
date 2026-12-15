@@ -155,16 +155,108 @@ public partial class OpenApiTests
     private static string Descricao400(JsonElement operacao) =>
         operacao.GetProperty("responses").GetProperty("400").GetProperty("description").GetString()!;
 
+    private static List<string?> RequisitosSecurity(JsonElement operacao) =>
+        operacao.TryGetProperty("security", out var s)
+            ? [.. s.EnumerateArray().Select(r => r.EnumerateObject().FirstOrDefault().Name)]
+            : [];
+
     [Fact]
-    public async Task Documento_RotaPublicaForaDoGrupo_SemSecurityNemRespostasDoPipeline()
+    public async Task Documento_RotaPublicaForaDoGrupo_SecurityOpcionalE400E401E403()
     {
         await using var host = await HostComunidade.CriarAsync(mapearExtra: app => Documentar(app.MapGet("/v1/teste/publica", () => "ok")));
 
         using var documento = await host.LerDocumentoAsync();
 
         var operacao = Operacao(documento, "/v1/teste/publica", "get");
+        Assert.Equal([null, "Bearer"], RequisitosSecurity(operacao).Order().ToList());
+        Assert.Equal([200, 400, 401, 403], Estados(operacao));
+        var descricao = Descricao400(operacao);
+        Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.DoesNotContain("em falta", descricao, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_RotaComAllowAnonymous_SemSecuritySoComRespostaDeSucesso()
+    {
+        await using var host = await HostComunidade.CriarAsync(mapearExtra: app => Documentar(app.MapGet("/v1/teste/anonima", () => "ok").AllowAnonymous()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/anonima", "get");
         Assert.False(operacao.TryGetProperty("security", out _));
         Assert.Equal([200], Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaComPoliticaLambdaSemFallbackPolicy_LevaSecurityE400E401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/politica-lambda", () => "ok").RequireAuthorization(p => p.RequireAuthenticatedUser())));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/politica-lambda", "get");
+        Assert.True(operacao.TryGetProperty("security", out _));
+        Assert.Equal([200, 400, 401, 403], Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaComPoliticaConcretaSemFallbackPolicy_LevaSecurityE400E401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/politica", () => "ok").RequireAuthorization(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/politica", "get");
+        Assert.True(operacao.TryGetProperty("security", out _));
+        Assert.Equal([200, 400, 401, 403], Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaComPoliticaSoNosMetadados_LevaSecurityComBearerE400E401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/politica-metadados", () => "ok")
+                .WithMetadata(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/politica-metadados", "get");
+        Assert.Contains("Bearer", RequisitosSecurity(operacao));
+        Assert.Equal([200, 400, 401, 403], Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaComPoliticaSoDeOutroEsquema_SecuritySemBearerCom401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/outro-esquema", () => "ok")
+                .RequireAuthorization(new AuthorizationPolicyBuilder("Outro").RequireAuthenticatedUser().Build())));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/outro-esquema", "get");
+        Assert.DoesNotContain("Bearer", RequisitosSecurity(operacao));
+        Assert.Contains(401, Estados(operacao));
+        Assert.Contains(403, Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_ExigeEmpresaComQueryXEmpresa_QueryNaoObrigatoriaECabecalhoObrigatorio()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/empresa-query", ([FromQuery(Name = "X-Empresa")] string? empresa) => empresa).ExigeEmpresa()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var parametros = Operacao(documento, "/v1/teste/empresa-query", "get").GetProperty("parameters").EnumerateArray()
+            .Where(p => p.GetProperty("name").GetString() == "X-Empresa")
+            .ToList();
+        var query = Assert.Single(parametros, p => p.GetProperty("in").GetString() == "query");
+        Assert.False(query.TryGetProperty("required", out var obrigatoria) && obrigatoria.GetBoolean());
+        var cabecalho = Assert.Single(parametros, p => p.GetProperty("in").GetString() == "header");
+        Assert.True(cabecalho.GetProperty("required").GetBoolean());
     }
 
     [Fact]

@@ -79,3 +79,17 @@ Os dois de `WWW-Authenticate` só entram se o responsável aprovar a dúvida 1. 
 1. **Resposta `default`.** O transformador faz `int.Parse` a cada chave de `operacao.Responses`; um endpoint com resposta sem estado (chave `default`) lança `FormatException` e o `/openapi/v1.json` dá 500. Teste: um endpoint extra com `.ProducesDefault()` (ou equivalente) num host de teste; o documento gera-se e responde 200. Código: ignorar as chaves não numéricas.
 2. **`MapOpenApi().AllowAnonymous()` sem teste.** Testes: o documento responde 200 com `Authorization: Bearer lixo` (sem base).
 3. **`WWW-Authenticate` já posto.** Teste: um 401 cujo endpoint põe o seu próprio `WWW-Authenticate` mantém-no (o `OnStarting` não o sobrescreve).
+
+## Segundo regresso ao código (revisão do Copilot ao pull request 85)
+
+Autorizado pelo responsável («Sim, corrige os sete»). É o último regresso dentro do limite.
+
+1. **Rota pública fora do grupo.** Um `app.MapGet` sem metadados de autorização não leva o requisito Bearer nem as respostas 400/401/403. Uma rota conta como protegida quando não é anónima e tem `IAuthorizeData` ou `IAuthorizationRequirementData` nos metadados, ou quando há `FallbackPolicy`. Teste: endpoint extra sem autorização, no documento sem `security` nem 401/403; com `FallbackPolicy`, com eles.
+2. **`X-Empresa` duplicado.** Se a operação já tem o cabeçalho (nome comparado sem distinguir maiúsculas), reutiliza-se e fica obrigatório. Teste: endpoint com `ExigeEmpresa()` e `[FromHeader(Name = "X-Empresa")]`; um só parâmetro, obrigatório.
+3. **Descrição do 400.** Uma descrição única, composta: o `X-Empresa` em falta ou inválido só se o endpoint o exige; o corpo ilegível ou com campos em falta só se há corpo. Teste: `POST /v1/seguranca/eu/palavra-passe` não menciona `X-Empresa` e menciona o corpo.
+4. **Descrições genéricas.** Estados sem texto próprio (400, 403, 404, 409, 415, 422, 500, entre outros) ganham um texto genérico em português, só quando a descrição é a frase inglesa ou está vazia; o texto do 409 deixa de falar só da conta. Teste: endpoint da distro com `ProducesProblem(404)`; o documento passa no `VerificarDocumentacao`.
+5. **Nome da aplicação configurável.** `ProteccaoDados:Aplicacao`, com `Simansoft.SiGestao.Comunidade` por omissão. Teste: dois hosts com a mesma pasta e nomes diferentes não aceitam os tokens um do outro.
+6. **Teste da sessão terminada.** O caso `SessaoTerminada` passa a emitir um token válido, mudar o carimbo com `UpdateSecurityStampAsync` e reutilizar o token antigo (SGBD).
+7. **Teste do documento público.** Um bilhete protegido pelo host, com validade futura e sem os identificadores da sessão: o documento responde 200 (sem base). Falha sem o `AllowAnonymous()`.
+
+Documentação: `criar-uma-distro.md` e `api.md` (`ProteccaoDados:Aplicacao`).

@@ -1,13 +1,17 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Comunidade;
 
@@ -30,12 +34,17 @@ public sealed partial class HostComunidade : IAsyncDisposable
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
+    /// <summary>Protector dos bilhetes bearer do host: o que o esquema bearer aceita ou recusa.</summary>
+    public ISecureDataFormat<AuthenticationTicket> ProtectorBearer =>
+        Servicos.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(IdentityConstants.BearerScheme).BearerTokenProtector;
+
     public static async Task<HostComunidade> CriarAsync(
         IReadOnlyDictionary<string, string?>? configuracao = null,
         Action<WebApplication>? mapearExtra = null,
         string? contentRootPath = null,
         string sgbd = Sgbd.PostgreSql,
-        string cadeiaLigacao = "Host=ficticio;Database=x")
+        string cadeiaLigacao = "Host=ficticio;Database=x",
+        Action<IServiceCollection>? configurarServicos = null)
     {
         var construtor = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRootPath });
         construtor.WebHost.UseTestServer();
@@ -45,6 +54,7 @@ public sealed partial class HostComunidade : IAsyncDisposable
             construtor.Configuration.AddInMemoryCollection(configuracao);
         }
 
+        configurarServicos?.Invoke(construtor.Services);
         var aplicacao = Comandos.ConstruirHost(construtor, sgbd, cadeiaLigacao);
         mapearExtra?.Invoke(aplicacao);
         await aplicacao.StartAsync(TestContext.Current.CancellationToken);

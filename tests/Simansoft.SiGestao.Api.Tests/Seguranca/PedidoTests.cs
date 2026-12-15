@@ -114,9 +114,21 @@ public class PedidoTests(ContentoresSgbd contentores)
     public async Task Resposta401_PorCaso_LevaWwwAuthenticateBearer(string sgbd, Recusa401 caso)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        string? tokenAntigo = null;
+        if (caso == Recusa401.SessaoTerminada)
+        {
+            // Token válido de um utilizador cujo carimbo muda: a sessão terminou, não é um token qualquer.
+            var utilizador = await host.CriarUtilizadorAsync();
+            (tokenAntigo, _) = await host.ObterTokensAsync(utilizador);
+            await using var ambito = host.Servicos.CreateAsyncScope();
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = await gestor.FindByIdAsync(utilizador.Id.ToString());
+            Assert.True((await gestor.UpdateSecurityStampAsync(carregado!)).Succeeded);
+        }
+
         using var resposta = caso switch
         {
-            Recusa401.SessaoTerminada => await host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado", "token-que-nao-e-de-ninguem"),
+            Recusa401.SessaoTerminada => await host.PedidoAsync(HttpMethod.Get, "/v1/teste/autenticado", tokenAntigo),
             Recusa401.EntrarErrado => await host.EntrarAsync("ninguem@exemplo.test", HostApi.PalavraPasseErrada),
             _ => await host.RenovarAsync("token-de-renovacao-invalido"),
         };

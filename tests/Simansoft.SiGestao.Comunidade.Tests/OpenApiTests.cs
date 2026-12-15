@@ -1,12 +1,18 @@
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api;
+using Simansoft.SiGestao.Api.Contracts;
 
 namespace Simansoft.SiGestao.Comunidade.Tests;
 
@@ -140,6 +146,149 @@ public partial class OpenApiTests
         await using var host = await HostComunidade.CriarAsync();
         using var pedido = new HttpRequestMessage(HttpMethod.Get, new Uri("/openapi/v1.json", UriKind.Relative));
         pedido.Headers.TryAddWithoutValidation("Authorization", "Bearer lixo");
+
+        using var resposta = await host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    private static string Descricao400(JsonElement operacao) =>
+        operacao.GetProperty("responses").GetProperty("400").GetProperty("description").GetString()!;
+
+    [Fact]
+    public async Task Documento_RotaPublicaForaDoGrupo_SemSecurityNemRespostasDoPipeline()
+    {
+        await using var host = await HostComunidade.CriarAsync(mapearExtra: app => Documentar(app.MapGet("/v1/teste/publica", () => "ok")));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/publica", "get");
+        Assert.False(operacao.TryGetProperty("security", out _));
+        Assert.Equal([200], Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_RotaSemAutorizacaoComFallbackPolicy_LevaSecurityE401E403()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/fallback", () => "ok")),
+            configurarServicos: s => s.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var operacao = Operacao(documento, "/v1/teste/fallback", "get");
+        Assert.True(operacao.TryGetProperty("security", out _));
+        Assert.Contains(401, Estados(operacao));
+        Assert.Contains(403, Estados(operacao));
+    }
+
+    [Fact]
+    public async Task Documento_ExigeEmpresaComCabecalhoJaDeclarado_UmSoParametroObrigatorio()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/empresa-declarada", ([FromHeader(Name = "X-Empresa")] string? empresa) => empresa).ExigeEmpresa()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        AssertUnicoXEmpresaObrigatorio(documento, "/v1/teste/empresa-declarada");
+    }
+
+    [Fact]
+    public async Task Documento_ExigeEmpresaComCabecalhoEmOutraCaixa_UmSoParametroObrigatorio()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/empresa-minuscula", ([FromHeader(Name = "x-empresa")] string? empresa) => empresa).ExigeEmpresa()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        AssertUnicoXEmpresaObrigatorio(documento, "/v1/teste/empresa-minuscula");
+    }
+
+    private static void AssertUnicoXEmpresaObrigatorio(JsonDocument documento, string caminho)
+    {
+        var parametros = Operacao(documento, caminho, "get").GetProperty("parameters").EnumerateArray()
+            .Where(p => string.Equals(p.GetProperty("name").GetString(), "X-Empresa", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.True(Assert.Single(parametros).GetProperty("required").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Documento_EndpointSemEmpresaComCorpo_Descricao400FalaDoCorpoENaoDoXEmpresa()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Descricao400(Operacao(documento, MudarPalavraPasse, "post"));
+        Assert.DoesNotContain("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.Contains("corpo", descricao, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_EndpointComEmpresaESemCorpo_Descricao400FalaDoXEmpresaENaoDoCorpo()
+    {
+        await using var host = await HostComunidade.CriarAsync(mapearExtra: MapearExtras);
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Descricao400(Operacao(documento, "/v1/teste/empresa", "get"));
+        Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.DoesNotContain("corpo", descricao, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_EndpointComEmpresaECorpo_Descricao400FalaDosDois()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapPost("/v1/teste/empresa-corpo", (PedidoEntrar pedido) => pedido.Email).ExigeEmpresa()));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Descricao400(Operacao(documento, "/v1/teste/empresa-corpo", "post"));
+        Assert.Contains("X-Empresa", descricao, StringComparison.Ordinal);
+        Assert.Contains("corpo", descricao, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(404)]
+    [InlineData(409)]
+    [InlineData(415)]
+    [InlineData(422)]
+    [InlineData(500)]
+    public async Task Documento_EstadoSemTextoProprio_GanhaDescricaoGenerica(int estado)
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/problema", () => "ok").ProducesProblem(estado)));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
+    }
+
+    [Fact]
+    public async Task Documento_Estado409SemTextoProprio_DescricaoNaoFalaDaConta()
+    {
+        await using var host = await HostComunidade.CriarAsync(
+            mapearExtra: app => Documentar(app.MapGet("/v1/teste/conflito", () => "ok").ProducesProblem(StatusCodes.Status409Conflict)));
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var descricao = Operacao(documento, "/v1/teste/conflito", "get").GetProperty("responses").GetProperty("409").GetProperty("description").GetString();
+        Assert.DoesNotContain("conta", descricao, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Documento_ComBilheteBearerValidoSemIdentificadoresDaSessao_Responde200()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+        var bilhete = new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("a", "b")], "x")),
+            new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) },
+            IdentityConstants.BearerScheme);
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, new Uri("/openapi/v1.json", UriKind.Relative));
+        pedido.Headers.Authorization = new("Bearer", host.ProtectorBearer.Protect(bilhete));
 
         using var resposta = await host.Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
 

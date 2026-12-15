@@ -122,8 +122,8 @@ public class ComandosTests(ContentoresSgbd contentores)
                 new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pastaB }, contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "b")).FullName);
             var bilhete = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim("a", "b")], "x")), IdentityConstants.BearerScheme);
 
-            var protegido = Protector(a).Protect(bilhete);
-            var desprotegido = Protector(b).Unprotect(protegido);
+            var protegido = a.ProtectorBearer.Protect(bilhete);
+            var desprotegido = b.ProtectorBearer.Unprotect(protegido);
 
             Assert.NotEmpty(Directory.GetFiles(pastaA, "key-*.xml"));
             if (mesmaPasta)
@@ -134,6 +134,36 @@ public class ComandosTests(ContentoresSgbd contentores)
             {
                 Assert.Null(desprotegido);
             }
+        }
+        finally
+        {
+            if (Directory.Exists(raiz))
+            {
+                Directory.Delete(raiz, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProteccaoDados_PorNomeDaAplicacao_TokenValeNoOutroHostSoComOMesmoNome(bool mesmoNome)
+    {
+        var raiz = Path.Combine(Path.GetTempPath(), "sigestao-dp-" + Guid.NewGuid().ToString("N"));
+        var pasta = Path.Combine(raiz, "chaves");
+        try
+        {
+            await using var a = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pasta, ["ProteccaoDados:Aplicacao"] = "AplicacaoA" },
+                contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "a")).FullName);
+            await using var b = await HostComunidade.CriarAsync(
+                new Dictionary<string, string?> { ["ProteccaoDados:Pasta"] = pasta, ["ProteccaoDados:Aplicacao"] = mesmoNome ? "AplicacaoA" : "AplicacaoB" },
+                contentRootPath: Directory.CreateDirectory(Path.Combine(raiz, "b")).FullName);
+            var bilhete = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim("a", "b")], "x")), IdentityConstants.BearerScheme);
+
+            var desprotegido = b.ProtectorBearer.Unprotect(a.ProtectorBearer.Protect(bilhete));
+
+            Assert.Equal(mesmoNome, desprotegido is not null);
         }
         finally
         {
@@ -183,9 +213,6 @@ public class ComandosTests(ContentoresSgbd contentores)
         using var corpo = System.Text.Json.JsonDocument.Parse(await eu.Content.ReadAsStringAsync(ct));
         Assert.Equal(email, corpo.RootElement.GetProperty("email").GetString());
     }
-
-    private static ISecureDataFormat<AuthenticationTicket> Protector(HostComunidade host) =>
-        host.Servicos.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(IdentityConstants.BearerScheme).BearerTokenProtector;
 
     [Fact]
     public async Task ExecutarAsync_SgbdInvalido_SaiComErro()

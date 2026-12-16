@@ -443,6 +443,25 @@ public class SemearTests(ContentoresSgbd contentores)
         await AssertAcessoInvalidoAsync(sgbd, new CenarioAcessos(
             [new AcessoFicticio("rita@exemplo.test", "Administrador"), new AcessoFicticio("joao@exemplo.test", "Inexistente")]));
 
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_AcessoComEmailEmOutraFormaUnicode_Grava(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        // A conta tem «ã» composto; o acesso usa «a» seguido do til combinante e maiúsculas.
+        var cenario = new CenarioAcessos(
+            [new AcessoFicticio("rita@exemplo.test", "Administrador"), new AcessoFicticio("JOA\u0303O@exemplo.test", "Administrador")]);
+
+        await Semeador.SemearAsync(a => Abrir(contentor, cadeia, a), cenario, Catalogo, () => "hash-ficticio", ct);
+
+        await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(1, await leitura.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(2, await leitura.Set<Acesso>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
+    }
+
     private async Task AssertAcessoInvalidoAsync(string sgbd, Cenario cenario)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -515,7 +534,7 @@ public class SemearTests(ContentoresSgbd contentores)
         public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001", "Europe/Lisbon")];
 
         public override IReadOnlyList<UtilizadorFicticio> CriarUtilizadores() =>
-            [new UtilizadorFicticio("Rita Gestora", "rita@exemplo.test"), new UtilizadorFicticio("João Operador", "joao@exemplo.test")];
+            [new UtilizadorFicticio("Rita Gestora", "rita@exemplo.test"), new UtilizadorFicticio("João Operador", "joao@exemplo.test"), new UtilizadorFicticio("João Gestor", "jo\u00e3o@exemplo.test")];
 
         public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => acessos;
     }

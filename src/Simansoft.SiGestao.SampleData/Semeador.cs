@@ -95,7 +95,7 @@ public static class Semeador
         CancellationToken cancelamento)
     {
         Utilizador Procurar(string email) =>
-            utilizadores.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase))
+            utilizadores.FirstOrDefault(u => string.Equals(u.EmailNormalizado, email.Normalize(), StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"O utilizador {email} do cenário não existe.");
 
         var primeiro = acessos.FirstOrDefault(a => a.Perfil == Perfil.NomeAdministrador)

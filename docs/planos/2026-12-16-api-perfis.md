@@ -111,3 +111,8 @@ Testador. Sem infra-estrutura nova: `HostApi` (corpos novos como os da fase 8) e
   1. Regra no `VerificadorModelo` que exija `Id` com `ValueGeneratedNever` em toda a entidade derivada de `Entidade`, para cobrir as distros.
   2. `PUT` a um perfil apagado por um rival responde 409 em vez de 404.
   3. `GET /v1/seguranca/perfis` mostra perfis que não cabem nas permissões de quem pede (coerente com a dúvida 1). Documentado em `docs/guias/api.md`.
+
+## Segundo regresso ao código (CI e revisão do Copilot)
+
+- **CI:** o `ApagarPerfil_AcessoDadoAntesDaGravacao_Responde409` falhava nos dois SGBD porque esperava os perfis todos iguais. O `GestorAcessos.DarAcessoAsync` do rival sobe a versão do Administrador para o bloquear, e isso é esperado. O teste passa a comparar os perfis sem o Administrador.
+- **Copilot (N1):** no `GET perfis`, as permissões do Administrador saíam pela ordem do catálogo e não pela ordem ordinal que o `RespostaPerfil` e o `api.md` prometem. O ramo passa a ordenar também, e o teste compara a sequência recebida sem a ordenar.

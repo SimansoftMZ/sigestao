@@ -69,7 +69,7 @@ internal static class PerfisEndpoints
                 p.Id,
                 p.Nome,
                 p.Administrador,
-                p.Administrador ? [.. catalogo.Todas.Select(c => c.Codigo)] : [.. p.Permissoes.Order(StringComparer.Ordinal)],
+                [.. (p.Administrador ? catalogo.Todas.Select(c => c.Codigo) : p.Permissoes).Order(StringComparer.Ordinal)],
                 p.Versao)),
         ];
         return TypedResults.Ok(resposta);

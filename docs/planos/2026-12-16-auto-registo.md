@@ -252,9 +252,9 @@ São dez pull requests. Se o responsável preferir menos, as fusões que não cr
 | Critério 7 | 3 |
 | Critério 9 | ADR e glossário já na `main`; guias pelo documentador das fases |
 
-## Dúvidas e contradições, para decidir
+## Dúvidas e contradições, decididas
 
-Recomendações para o responsável aprovar; aprovadas, valem como contrato para os planos das fases.
+O responsável aprovou as nove recomendações em 2026-12-16; valem como contrato para os planos das fases.
 
 1. **Mailpit nos `Api.Tests`.** A secção 10 diz que os `Api.Tests` correm «com Mailpit». O Mailpit é um contentor Linux: não corre nas linhas `windows-latest` e `macos-26-intel` do CI, onde hoje correm os testes da API com SQL Server no LocalDB (Windows) ou sem base. **Recomendação:** os `Api.Tests` usam um `IEnviadorEmail` de teste, em memória, que guarda as mensagens; prova o mesmo (conteúdo, destinatário, que não se envia) sem rede e em todas as linhas. O Mailpit fica para o `Testing.Tests` (fase 3) e para a prova de ponta a ponta na Comunidade (fase 10), com o trait `Contentor=Mailpit`, e o `ci.yml` acrescenta `--filter-not-trait Contentor=Mailpit` às linhas `windows-latest` e `macos-26-intel`. O nome do check obrigatório não muda.
 2. **Rotas por módulo.** A especificação inclui a revisão das rotas do sub-projecto 3, mas o sub-projecto 3 já as implementou debaixo de `/v1/seguranca`, com as etiquetas. **Recomendação:** nenhuma fase para isto; o critério 5 conta como cumprido.
@@ -267,6 +267,8 @@ Recomendações para o responsável aprovar; aprovadas, valem como contrato para
 9. **Resposta de `POST convites` a uma conta confirmada.** A especificação diz que dá o acesso directamente, mas não o código. **Recomendação:** 201 com o convite quando cria um convite; 200 com o acesso quando dá o acesso, documentado no OpenAPI com os dois esquemas.
 
 ## Interpretações
+
+Aprovadas com o plano, em 2026-12-16.
 
 1. **Pasta e namespace:** `Convite` e `GestorConvites` em `Core/Identidade/`; o envio em `Api/Email/` e os limites em `Api/Limites/`, porque dependem do ASP.NET Core e o `Core` não.
 2. **Modelos de email:** cada fase cria os modelos dos emails que envia; a fase 3 só traz a infra-estrutura e a codificação. Assim nenhuma fase entrega código sem quem o use.

@@ -382,6 +382,27 @@ public class PerfisTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AlterarPerfil_NomeGravadoPorRivalAntesDaGravacao_Responde409(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await CriarAsync(contentores, sgbd, interceptor);
+        var (empresa, _, acesso) = await PrepararAsync(host);
+        var perfil = await host.CriarPerfilAsync(empresa, "Contas", "Perfis.Gerir");
+        var versao = (await host.LerPerfisAsync(empresa)).Single(p => p.Id == perfil.Id).Versao;
+        // Passa a verificação do nome; o rival grava o mesmo nome mesmo antes do UPDATE.
+        interceptor.Armar<Perfil>(EntityState.Modified, async _ => await host.CriarPerfilAsync(empresa, "Contas novas"));
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{perfil.Id}", acesso, empresa.ToString(), HostApi.CorpoAlterarPerfil("Contas novas", ["Acessos.Gerir"], versao));
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemNomeRepetido);
+        var gravado = (await host.LerPerfisAsync(empresa)).Single(p => p.Id == perfil.Id);
+        Assert.Equal("Contas", gravado.Nome);
+        Assert.Equal(versao, gravado.Versao);
+        Assert.Equal(["Perfis.Gerir"], await host.LerPermissoesDoPerfilAsync(empresa, perfil.Id));
+    }
+
+    [Theory]
     [MemberData(nameof(CasosAlterar))]
     public async Task AlterarPerfil_PorCaso_Responde4xx(string sgbd, CasoAlterar caso)
     {
@@ -475,6 +496,32 @@ public class PerfisTests(ContentoresSgbd contentores)
 
         await HostApi.ConferirProblemaAsync(resposta, 409, MensagemEmUso);
         Assert.Equal(antes, await host.InstantaneoDosPerfisAsync(empresa));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ApagarPerfil_AlteradoEntretanto_Responde409(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await CriarAsync(contentores, sgbd, interceptor);
+        var (empresa, _, acesso) = await PrepararAsync(host);
+        var perfil = await host.CriarPerfilAsync(empresa, "Contas", "Perfis.Gerir");
+        var versao = (await host.LerPerfisAsync(empresa)).Single(p => p.Id == perfil.Id).Versao;
+        interceptor.Armar<Perfil>(EntityState.Deleted, async _ =>
+        {
+            // Entre a leitura e o DELETE, outro contexto soma 1 à versão do perfil.
+            await using var ambito = host.Servicos.CreateAsyncScope();
+            ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa);
+            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Perfil>()
+                .Where(p => p.Id == perfil.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Versao, p => p.Versao + 1), TestContext.Current.CancellationToken);
+        });
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{perfil.Id}", acesso, empresa.ToString());
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemVersao);
+        Assert.Equal(versao + 1, (await host.LerPerfisAsync(empresa)).Single(p => p.Id == perfil.Id).Versao);
+        Assert.Equal(["Perfis.Gerir"], await host.LerPermissoesDoPerfilAsync(empresa, perfil.Id));
     }
 
     [Theory]

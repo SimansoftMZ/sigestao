@@ -90,6 +90,7 @@ public class SemearTests(ContentoresSgbd contentores)
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("já tem empresas", erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
         await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
         Assert.Equal(23, await contexto.Set<Empresa>().CountAsync(ct));
     }
@@ -108,6 +109,7 @@ public class SemearTests(ContentoresSgbd contentores)
 
         Assert.NotEqual(0, codigo);
         Assert.Contains("migrar", erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
     }
 
     [Theory]
@@ -156,6 +158,7 @@ public class SemearTests(ContentoresSgbd contentores)
         var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
 
         Assert.True(codigo == 0, erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
         await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
         var empresas = await contexto.Set<Empresa>().ToListAsync(ct);
         var series = await contexto.Set<Serie>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
@@ -191,6 +194,7 @@ public class SemearTests(ContentoresSgbd contentores)
         using var erro = new StringWriter();
         var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
         Assert.True(codigo == 0, erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
         await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
         var primeira = await leitura.Set<Empresa>().SingleAsync(e => e.NumeroFiscal == "400000001", ct);
         var actual = new EmpresaActual();
@@ -428,6 +432,32 @@ public class SemearTests(ContentoresSgbd contentores)
         Assert.Equal(0, await leitura.Set<Utilizador>().CountAsync(ct));
     }
 
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_AcessoComEmailDesconhecido_LancaENaoGrava(string sgbd) =>
+        await AssertAcessoInvalidoAsync(sgbd, new CenarioAcessos([new AcessoFicticio("outro@exemplo.test", "Administrador")]));
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_AcessoComPerfilDesconhecido_LancaENaoGrava(string sgbd) =>
+        await AssertAcessoInvalidoAsync(sgbd, new CenarioAcessos(
+            [new AcessoFicticio("rita@exemplo.test", "Administrador"), new AcessoFicticio("joao@exemplo.test", "Inexistente")]));
+
+    private async Task AssertAcessoInvalidoAsync(string sgbd, Cenario cenario)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a), cenario, Catalogo, () => "hash-ficticio", ct));
+
+        await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(0, await leitura.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(0, await leitura.Set<Utilizador>().CountAsync(ct));
+    }
+
     [Fact]
     public async Task SemearAsync_UtilizadoresSemHash_LancaArgumentNull()
     {
@@ -476,6 +506,18 @@ public class SemearTests(ContentoresSgbd contentores)
         public override IReadOnlyList<PerfilFicticio> CriarPerfis(Empresa empresa) => [new PerfilFicticio("Consulta", [])];
 
         public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => [new AcessoFicticio("rita@exemplo.test", "Consulta")];
+    }
+
+    private sealed class CenarioAcessos(IReadOnlyList<AcessoFicticio> acessos) : Cenario
+    {
+        public override string Nome => "Acessos";
+
+        public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001", "Europe/Lisbon")];
+
+        public override IReadOnlyList<UtilizadorFicticio> CriarUtilizadores() =>
+            [new UtilizadorFicticio("Rita Gestora", "rita@exemplo.test"), new UtilizadorFicticio("João Operador", "joao@exemplo.test")];
+
+        public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => acessos;
     }
 
     private sealed class CenarioSerieRepetida : Cenario

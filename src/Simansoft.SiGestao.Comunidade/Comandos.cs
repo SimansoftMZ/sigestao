@@ -61,7 +61,7 @@ public static class Comandos
 
     /// <summary>Executa o comando indicado em <paramref name="args"/>.</summary>
     /// <param name="args">Argumentos: <c>migrar</c>, <c>semear --cenario Nome</c>, ou nenhum para arrancar o host web.</param>
-    /// <param name="entrada">Entrada padrão, de onde o <c>criar-administrador</c> lê a palavra-passe.</param>
+    /// <param name="entrada">Entrada padrão, de onde o <c>criar-administrador</c> e o <c>semear</c> de um cenário com utilizadores lêem a palavra-passe.</param>
     /// <param name="saida">Saída normal.</param>
     /// <param name="erro">Saída de erro.</param>
     /// <returns>Zero se correu bem; caso contrário, o código de erro.</returns>
@@ -184,9 +184,9 @@ public static class Comandos
             }
 
             Func<string>? calcularHash = null;
-            var gestorSemear = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
             if (palavraPasse is not null)
             {
+                var gestorSemear = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
                 var modelo = escolhido!.CriarUtilizadores()[0];
                 var utilizadorModelo = new Utilizador(modelo.Nome, modelo.Email);
                 if (await ValidarPalavraPasseAsync(gestorSemear, utilizadorModelo, palavraPasse, erro) is { } recusa)

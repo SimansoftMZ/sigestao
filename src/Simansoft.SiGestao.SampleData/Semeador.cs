@@ -98,7 +98,7 @@ public static class Semeador
             utilizadores.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"O utilizador {email} do cenário não existe.");
 
-        var primeiro = acessos.FirstOrDefault(a => a.Perfil == "Administrador")
+        var primeiro = acessos.FirstOrDefault(a => a.Perfil == Perfil.NomeAdministrador)
             ?? throw new InvalidOperationException($"A empresa {empresa.NumeroFiscal} do cenário não tem acesso com o perfil Administrador.");
         var autor = Procurar(primeiro.Email);
         var acessoAdministrador = await GestorAcessos.CriarPerfilAdministradorAsync(contexto, autor.Id, cancelamento);
@@ -110,7 +110,7 @@ public static class Semeador
 
         foreach (var acesso in acessos.Where(a => !ReferenceEquals(a, primeiro)))
         {
-            var perfilId = acesso.Perfil == "Administrador"
+            var perfilId = acesso.Perfil == Perfil.NomeAdministrador
                 ? acessoAdministrador.PerfilId
                 : criados.TryGetValue(acesso.Perfil, out var perfil)
                     ? perfil.Id

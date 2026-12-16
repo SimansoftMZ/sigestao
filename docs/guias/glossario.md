@@ -38,7 +38,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Acesso | `Acesso` | Ligação de um utilizador a uma empresa, com um perfil |
 | Gestor de acessos | `GestorAcessos` | Classe do `Core` que cria o perfil Administrador de uma empresa, dá, muda e retira acessos sem escalada de privilégios e protege os últimos administradores |
 | Permissão | `Permissao` | Acção que um perfil autoriza, com código `Area.Accao` declarado por um módulo (por exemplo, `Empresa.Alterar`) |
-| Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões declaradas pelos módulos de uma distro |
+| Catálogo de permissões | `CatalogoPermissoes` | Conjunto das permissões da base e das que os módulos de uma distro declaram |
 | Administrador da instalação | `AdministradorInstalacao` | Utilizador que cria empresas e utilizadores e redefine palavras-passe; a marca não dá acesso directo aos dados das empresas, mas a redefinição permite-lhe chegar a qualquer conta, para recuperação |
 | Carimbo de segurança | `CarimboSeguranca` | Valor que muda quando mudam as credenciais ou o estado de um utilizador e invalida as sessões abertas |
 | Convite | `Convite` | Pedido para alguém sem conta entrar numa empresa com um perfil; aceita-se pelo link enviado por email e expira em 7 dias |

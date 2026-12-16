@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe nesta fase (fase 7 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), o `GET` e o `POST` do próprio utilizador (`eu`), o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)). Ainda não há endpoints para criar utilizadores ou empresas.
+> **O que existe (até à fase 9 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões e dos perfis; o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)). Os acessos (fase 10) ainda não têm rotas.
 
 ## Rotas
 
@@ -14,6 +14,12 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
+| `GET /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
+| `POST /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
+| `GET /v1/seguranca/utilizadores` | Administrador da instalação, sem `X-Empresa` |
+| `POST /v1/seguranca/utilizadores` | Administrador da instalação, sem `X-Empresa` |
+| `PUT /v1/seguranca/utilizadores/{id}` | Administrador da instalação, sem `X-Empresa` |
+| `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` | Administrador da instalação, sem `X-Empresa` |
 | `GET /v1/seguranca/empresas/actual` | Autenticado, com `X-Empresa` |
 | `PUT /v1/seguranca/empresas/actual` | Com `X-Empresa` e a permissão `Empresa.Alterar` |
 | `GET /v1/seguranca/permissoes` | Autenticado, com `X-Empresa` |
@@ -22,12 +28,7 @@ Existem estas rotas:
 | `PUT /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
 | `DELETE /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
 
-As rotas seguintes estão previstas pelo [plano da identidade](../planos/2026-12-10-identidade.md). Nenhuma existe ainda:
-
-| Fase | Rotas previstas |
-|---|---|
-| 8 | `GET` e `POST /v1/seguranca/empresas`; `GET` e `POST /v1/seguranca/utilizadores`; `PUT /v1/seguranca/utilizadores/{id}`; `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` |
-| 10 | `GET` e `POST /v1/seguranca/acessos`; `PUT` e `DELETE /v1/seguranca/acessos/{id}`; `PUT /v1/seguranca/acessos/{id}/palavra-passe` |
+As rotas de acessos (fase 10) ainda não existem: ver [Ainda não existe](#ainda-não-existe).
 
 ## Registo numa distro
 
@@ -174,7 +175,7 @@ A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pe
 - os outros pedidos autenticados respondem 403 «Tem de mudar a palavra-passe antes de continuar.», também os de rotas que não existem e os que a distro acrescenta;
 - `entrar` e `renovar` não são afectados.
 
-Nenhum endpoint desta fase liga a marca. A criação e a redefinição de palavras-passe, que a ligam, chegam nas fases 8 e 10. `GET eu` mostra o valor em `mudarPalavraPasse`.
+A criação de utilizadores (`POST utilizadores`) e a redefinição de palavra-passe (`PUT utilizadores/{id}/palavra-passe`) ligam-na (ver [Administrador da instalação](#administrador-da-instalação)). `GET eu` mostra o valor em `mudarPalavraPasse`.
 
 ## Entrar
 
@@ -245,7 +246,7 @@ A renovação **não anula** o token de renovação anterior: esse continua a va
 
 ## Administrador da instalação
 
-Seis rotas, só para o administrador da instalação (`.ExigeAdministradorInstalacao()`). Um utilizador sem a marca recebe 403 «Só um administrador da instalação pode fazer este pedido.», com ou sem `X-Empresa`. Nenhuma exige empresa.
+Seis rotas, só para o administrador da instalação (`.ExigeAdministradorInstalacao()`). Um utilizador sem a marca recebe 403 «Só um administrador da instalação pode fazer este pedido.», sem `X-Empresa` ou com o de uma empresa a que tem acesso; um `X-Empresa` inválido ou de outra empresa é recusado antes, como na [tabela do tratamento do pedido](#tratamento-do-pedido). Nenhuma exige empresa.
 
 | Método e rota | Faz | Sucesso |
 |---|---|---|
@@ -356,7 +357,8 @@ Um perfil de outra empresa responde 404, como um que não existe: a API não dis
 
 **Ordem das recusas.** Cada pedido confere a ordem abaixo e para na primeira que se aplica. No `POST`, o código desconhecido é 400 antes do «não cabe», porque o catálogo valida-se ao construir o perfil.
 
-- `PUT` e `DELETE`: corpo (400) → existência (404) → Administrador (409) → não cabe antes (403) → `versao` (409) → dados (400) → não cabe depois (403) → nome repetido (409).
+- `PUT`: corpo (400) → existência (404) → Administrador (409) → não cabe antes (403) → `versao` (409) → dados (400) → não cabe depois (403) → nome repetido (409).
+- `DELETE`: existência (404) → Administrador (409) → não cabe (403) → em uso (409). Não tem corpo nem `versao`; se o perfil mudar entre a leitura e o apagamento, responde 409 «O perfil foi alterado entretanto; leia-o de novo.».
 - `POST`: corpo (400) → dados (400) → não cabe (403) → nome repetido (409).
 
 | Rota | Estado | Quando | `detail` |
@@ -395,13 +397,13 @@ Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Conten
 
 Os parâmetros de rota e de query mal formados, na distro, dão o mesmo 400.
 
-Os erros do Identity (`IdentityResult`) também saem em português, com o `Code` original (por exemplo, `PasswordTooShort` ou `DuplicateEmail`). Só chegam ao código de `eu/palavra-passe`, porque nenhum endpoint cria ou altera utilizadores. As fases 8 e 10 traduzem-nos em 400 e 409.
+Os erros do Identity (`IdentityResult`) chegam ao cliente pela descrição, em português (`DescritorErrosIdentity`), separadas por espaço se houver mais de uma. Os de email (`DuplicateEmail`, `DuplicateUserName`, `InvalidEmail`, `InvalidUserName`) não se devolvem, porque trazem o email: `POST utilizadores` responde com as suas próprias mensagens (409 ou 400). O `Code` só escolhe o estado.
 
 ## Palavra-passe
 
 - Tem **pelo menos 12 caracteres**.
 - **Sem regras de composição**: não se exige maiúscula, minúscula, algarismo nem símbolo.
-- A regra vale quando o `UserManager` define a palavra-passe. Nesta fase isso acontece só na mudança pelo `eu/palavra-passe`. Com 11 caracteres, a mudança responde 400 e não grava nada. A criação de utilizadores chega na fase 8.
+- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
 
 ## Email
 
@@ -409,8 +411,8 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 
 ## DTO e JSON
 
-- Os pedidos são DTO em `Simansoft.SiGestao.Api.Contracts` com o prefixo `Pedido`: `PedidoEntrar`, `PedidoRenovar` e `PedidoMudarPalavraPasse`.
-- As respostas próprias têm o prefixo `Resposta`: `RespostaEu`, com as empresas em `RespostaEuEmpresa`.
+- Os pedidos são DTO em `Simansoft.SiGestao.Api.Contracts` com o prefixo `Pedido` (por exemplo, `PedidoEntrar`, `PedidoCriarEmpresa` e `PedidoAlterarPerfil`).
+- As respostas próprias têm o prefixo `Resposta`: por exemplo `RespostaEu` (com as empresas em `RespostaEuEmpresa`), `RespostaUtilizador` e `RespostaPerfil`.
 - As propriedades são em português e saem em camelCase: `palavraPasse`, `tokenRenovacao`, `palavraPasseActual`.
 - A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, com os nomes que ele escreve (`tokenType`, `accessToken`, `expiresIn`, `refreshToken`).
 - O JSON é só por source generator: `SiGestaoJsonContext` (camelCase), que tem de listar cada DTO com `[JsonSerializable]`. Sem essa linha, o DTO não se serializa em AOT.
@@ -432,7 +434,7 @@ O documento traz:
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
-As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
+As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
 
 ## Versionamento
 
@@ -440,9 +442,9 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 ## Ainda não existe
 
-Estes pontos chegam em fases seguintes, como está no plano da identidade:
+Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fase 8 em diante:** criação e alteração de empresas e utilizadores, perfis e acessos pela API; a ligação da marca `MudarPalavraPasse` na criação de utilizadores e na redefinição.
+- **Fase 10 (`api-acessos`):** as rotas `GET` e `POST /v1/seguranca/acessos`, `PUT` e `DELETE /v1/seguranca/acessos/{id}`, e `PUT /v1/seguranca/acessos/{id}/palavra-passe`.
 - **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 
 ## Limites conhecidos

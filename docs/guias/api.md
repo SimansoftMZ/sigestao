@@ -246,7 +246,7 @@ A renovação **não anula** o token de renovação anterior: esse continua a va
 
 ## Administrador da instalação
 
-Seis rotas, só para o administrador da instalação (`.ExigeAdministradorInstalacao()`). Um utilizador sem a marca recebe 403 «Só um administrador da instalação pode fazer este pedido.», com ou sem `X-Empresa`. Nenhuma exige empresa.
+Seis rotas, só para o administrador da instalação (`.ExigeAdministradorInstalacao()`). Um utilizador sem a marca recebe 403 «Só um administrador da instalação pode fazer este pedido.», sem `X-Empresa` ou com o de uma empresa a que tem acesso; um `X-Empresa` inválido ou de outra empresa é recusado antes, como na [tabela do tratamento do pedido](#tratamento-do-pedido). Nenhuma exige empresa.
 
 | Método e rota | Faz | Sucesso |
 |---|---|---|
@@ -412,7 +412,7 @@ O email é o nome de utilizador. Guarda-se como foi indicado e pesquisa-se em ma
 ## DTO e JSON
 
 - Os pedidos são DTO em `Simansoft.SiGestao.Api.Contracts` com o prefixo `Pedido` (por exemplo, `PedidoEntrar`, `PedidoCriarEmpresa` e `PedidoAlterarPerfil`).
-- As respostas próprias têm o prefixo `Resposta`: `RespostaEu`, com as empresas em `RespostaEuEmpresa`.
+- As respostas próprias têm o prefixo `Resposta`: por exemplo `RespostaEu` (com as empresas em `RespostaEuEmpresa`), `RespostaUtilizador` e `RespostaPerfil`.
 - As propriedades são em português e saem em camelCase: `palavraPasse`, `tokenRenovacao`, `palavraPasseActual`.
 - A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, com os nomes que ele escreve (`tokenType`, `accessToken`, `expiresIn`, `refreshToken`).
 - O JSON é só por source generator: `SiGestaoJsonContext` (camelCase), que tem de listar cada DTO com `[JsonSerializable]`. Sem essa linha, o DTO não se serializa em AOT.

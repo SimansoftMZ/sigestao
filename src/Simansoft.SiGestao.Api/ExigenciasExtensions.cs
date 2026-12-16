@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -38,6 +42,22 @@ public static class ExigenciasExtensions
     public static TBuilder ExigeAdministradorInstalacao<TBuilder>(this TBuilder construtor)
         where TBuilder : IEndpointConventionBuilder =>
         Exigir(construtor, new ExigenciaPedido { AdministradorInstalacao = true });
+
+    /// <summary>Responde 503 quando a instalação não tem envio de email. Não exige autenticação: serve também endpoints anónimos e corre depois da autenticação e da leitura do corpo.</summary>
+    /// <typeparam name="TBuilder">Tipo do construtor.</typeparam>
+    /// <param name="construtor">Endpoint ou grupo.</param>
+    /// <returns>O mesmo construtor.</returns>
+    public static TBuilder ExigeEnvioEmail<TBuilder>(this TBuilder construtor)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        ArgumentNullException.ThrowIfNull(construtor);
+        return construtor
+            .WithMetadata(ExigenciaEnvioEmail.Instancia)
+            .AddEndpointFilter((contexto, seguinte) =>
+                contexto.HttpContext.RequestServices.GetRequiredService<FilaEmail>().Disponivel
+                    ? seguinte(contexto)
+                    : ValueTask.FromResult<object?>(TypedResults.Problem("O envio de email não está disponível nesta instalação.", statusCode: StatusCodes.Status503ServiceUnavailable)));
+    }
 
     internal static TBuilder Exigir<TBuilder>(this TBuilder construtor, ExigenciaPedido exigencia)
         where TBuilder : IEndpointConventionBuilder

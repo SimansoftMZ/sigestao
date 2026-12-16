@@ -16,7 +16,7 @@ public class FilaEmailTests
         servicos.AddSingleton<FilaEmail>();
         await using var fornecedor = servicos.BuildServiceProvider();
         var fila = fornecedor.GetRequiredService<FilaEmail>();
-        MensagemEmail Nova() => new("confirmacao-email", "ana@exemplo.co.mz", "Assunto", "Texto", "<p>Html</p>");
+        static MensagemEmail Nova() => new("confirmacao-email", "ana@exemplo.co.mz", "Assunto", "Texto", "<p>Html</p>");
 
         for (var i = 0; i < 1000; i++)
         {

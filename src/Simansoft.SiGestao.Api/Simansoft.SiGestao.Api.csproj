@@ -4,7 +4,12 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simansoft.SiGestao.Api.Tests" />
+    <InternalsVisibleTo Include="Simansoft.SiGestao.Testing.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Simansoft.SiGestao.Core\Simansoft.SiGestao.Core.csproj" />

@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
@@ -64,6 +66,17 @@ public static class SiGestaoExtensions
         servicos.AddAuthorization();
         servicos.AddPermissoes();
         servicos.AddScoped<AcessoActual>();
+
+        // O IConfiguration do builder do host: os builders registam-no por fábrica que ignora o fornecedor, por isso chama-se com um vazio.
+        var configuracao = LerConfiguracaoRegistada(servicos);
+        servicos.TryAddSingleton(sp => OpcoesEmail.Ler(sp.GetService<IConfiguration>()));
+        if (!string.IsNullOrWhiteSpace(configuracao?["Email:Smtp:Servidor"]))
+        {
+            servicos.TryAddSingleton<IEnviadorEmail, EnviadorEmailSmtp>();
+        }
+
+        servicos.TryAddSingleton<FilaEmail>();
+        servicos.AddHostedService<ServicoEnvioEmail>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
 
         // PostConfigure para ganhar ao valor do ambiente: o código gerado dos endpoints lança em vez de responder 400 sozinho.
@@ -109,6 +122,26 @@ public static class SiGestaoExtensions
         v1.MapPerfis();
         v1.MapAcessos();
         return v1;
+    }
+
+    private static IConfiguration? LerConfiguracaoRegistada(IServiceCollection servicos)
+    {
+        var descritor = servicos.LastOrDefault(d => d.ServiceType == typeof(IConfiguration));
+        if (descritor?.ImplementationInstance is IConfiguration instancia)
+        {
+            return instancia;
+        }
+
+        try
+        {
+            using var vazio = new ServiceCollection().BuildServiceProvider();
+            return descritor?.ImplementationFactory?.Invoke(vazio) as IConfiguration;
+        }
+        catch (InvalidOperationException)
+        {
+            // Fábrica que precisa de serviços: sem SMTP automático (a distro regista o IEnviadorEmail).
+            return null;
+        }
     }
 
     private sealed class ExigeAutenticacao : IAuthorizationRequirementData

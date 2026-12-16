@@ -192,7 +192,7 @@ public class PerfisTests(ContentoresSgbd contentores)
         Assert.Equal([true, false, false], lista.Select(p => p.Administrador));
         Assert.Equal(
             ["Acessos.Gerir", "Empresa.Alterar", "Perfis.Gerir", "Teste.Ler", "Utilizadores.RedefinirPalavraPasse"],
-            lista[0].Permissoes.Order(StringComparer.Ordinal));
+            lista[0].Permissoes);
         Assert.Equal(alfa.Id, lista[1].Id);
         Assert.Equal(["Empresa.Alterar", "Teste.Ler"], lista[1].Permissoes);
         Assert.Equal(beta.Id, lista[2].Id);
@@ -495,8 +495,12 @@ public class PerfisTests(ContentoresSgbd contentores)
         using var resposta = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{perfil.Id}", acesso, empresa.ToString());
 
         await HostApi.ConferirProblemaAsync(resposta, 409, MensagemEmUso);
-        Assert.Equal(antes, await host.InstantaneoDosPerfisAsync(empresa));
+        // O acesso do rival sobe a versão do Administrador (bloqueio do GestorAcessos); os outros perfis ficam iguais.
+        Assert.Equal(SemAdministrador(antes), SemAdministrador(await host.InstantaneoDosPerfisAsync(empresa)));
     }
+
+    private static IEnumerable<string> SemAdministrador(List<string> instantaneo) =>
+        instantaneo.Where(l => !l.Contains("|Administrador|", StringComparison.Ordinal));
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]

@@ -159,6 +159,33 @@ public partial class OpenApiTests
     }
 
     [Fact]
+    public async Task Documento_OperacoesDosAcessos_TemEtiquetasEEstados()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        const string Acessos = "/v1/seguranca/acessos";
+        var casos = new (string Caminho, string Metodo, int[] Estados)[]
+        {
+            (Acessos, "get", [200, 400, 401, 403]),
+            (Acessos, "post", [201, 400, 401, 403, 404, 409, 415]),
+            (Acessos + "/{id}", "put", [200, 400, 401, 403, 404, 409, 415]),
+            (Acessos + "/{id}", "delete", [204, 400, 401, 403, 404, 409]),
+            (Acessos + "/{id}/palavra-passe", "put", [204, 400, 401, 403, 404, 409, 415]),
+        };
+        foreach (var (caminho, metodo, estados) in casos)
+        {
+            var operacao = Operacao(documento, caminho, metodo);
+            Assert.Equal(estados, Estados(operacao));
+            Assert.Equal(["Segurança — Acessos"], operacao.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ToList());
+            Assert.True(TemXEmpresa(operacao), $"{metodo} {caminho} sem X-Empresa");
+        }
+
+        Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
+    }
+
+    [Fact]
     public async Task Documento_EndpointSemDocumentacao_VerificacaoFalha()
     {
         await using var host = await HostComunidade.CriarAsync(mapearExtra: app => app.MapGet("/v1/teste/sem-documentacao", () => "ok"));

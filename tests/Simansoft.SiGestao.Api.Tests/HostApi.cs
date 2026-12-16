@@ -429,6 +429,49 @@ public sealed class HostApi : IAsyncDisposable
         return linhas;
     }
 
+    /// <summary>Corpo de <c>POST /v1/seguranca/acessos</c>; o email pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoDarAcesso(string? email, Guid perfilId) =>
+        JsonContent.Create(new PedidoDarAcesso(email!, perfilId), SiGestaoJsonContext.Default.PedidoDarAcesso);
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/acessos/{id}</c>.</summary>
+    public static JsonContent CorpoMudarAcesso(Guid perfilId, int versao) =>
+        JsonContent.Create(new PedidoMudarAcesso(perfilId, versao), SiGestaoJsonContext.Default.PedidoMudarAcesso);
+
+    /// <summary>Dá ao utilizador acesso à empresa com um perfil que já existe, pelo <see cref="GestorAcessos"/>.</summary>
+    public async Task<Acesso> DarAcessoComPerfilAsync(Guid empresaId, Guid autorId, Guid utilizadorId, Guid perfilId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+        var acesso = await GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfilId, ct);
+        await transaccao.CommitAsync(ct);
+        return acesso;
+    }
+
+    /// <summary>Lê o perfil Administrador da empresa, num contexto novo e sem tracking.</summary>
+    public async Task<Perfil> PerfilAdministradorAsync(Guid empresaId) =>
+        (await LerPerfisAsync(empresaId)).Single(p => p.Administrador);
+
+    /// <summary>Lê os acessos da empresa, num contexto novo e sem tracking, por <c>Id</c>.</summary>
+    public async Task<List<Acesso>> LerAcessosAsync(Guid empresaId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var acessos = await contexto.Set<Acesso>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        return [.. acessos.OrderBy(a => a.Id)];
+    }
+
+    /// <summary>Lê o acesso do utilizador à empresa; falha se não existir.</summary>
+    public async Task<Acesso> LerAcessoAsync(Guid empresaId, Guid utilizadorId) =>
+        (await LerAcessosAsync(empresaId)).Single(a => a.UtilizadorId == utilizadorId);
+
+    /// <summary>Uma linha por acesso da empresa (<c>id|utilizador|perfil|versao</c>), para conferir que «nada muda».</summary>
+    public async Task<List<string>> InstantaneoDosAcessosAsync(Guid empresaId) =>
+        [.. (await LerAcessosAsync(empresaId)).Select(a => $"{a.Id}|{a.UtilizadorId}|{a.PerfilId}|{a.Versao}")];
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {

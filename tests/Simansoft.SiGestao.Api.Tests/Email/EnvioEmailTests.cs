@@ -220,6 +220,16 @@ public class EnvioEmailTests
     }
 
     [Fact]
+    public void FilaEmail_ServidorSoComEspacos_FicaIndisponivel()
+    {
+        var configuracao = ConfiguracaoValida();
+        configuracao["Email:Smtp:Servidor"] = "   ";
+        using var contentor = MontarContentor(configuracao);
+
+        Assert.False(contentor.GetRequiredService<FilaEmail>().Disponivel);
+    }
+
+    [Fact]
     public async Task Documento_ExigeEnvioEmail_Documenta503()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.SampleData;
 using Simansoft.SiGestao.SampleData.Cenarios;
@@ -15,6 +17,8 @@ namespace Simansoft.SiGestao.Comunidade;
 /// <summary>Comandos do executável da Comunidade.</summary>
 public static class Comandos
 {
+    private const string MigracoesPendentes = "Há migrações pendentes; corra primeiro o comando migrar.";
+
     /// <summary>Regista o contexto, a empresa activa, o relógio e o numerador.</summary>
     /// <param name="servicos">Colecção de serviços do host.</param>
     /// <param name="sgbd">Valor de <c>Sgbd</c>.</param>
@@ -56,24 +60,38 @@ public static class Comandos
 
     /// <summary>Executa o comando indicado em <paramref name="args"/>.</summary>
     /// <param name="args">Argumentos: <c>migrar</c>, <c>semear --cenario Nome</c>, ou nenhum para arrancar o host web.</param>
+    /// <param name="entrada">Entrada padrão, de onde o <c>criar-administrador</c> lê a palavra-passe.</param>
     /// <param name="saida">Saída normal.</param>
     /// <param name="erro">Saída de erro.</param>
     /// <returns>Zero se correu bem; caso contrário, o código de erro.</returns>
-    public static async Task<int> ExecutarAsync(string[] args, TextWriter saida, TextWriter erro)
+    public static async Task<int> ExecutarAsync(string[] args, TextReader entrada, TextWriter saida, TextWriter erro)
     {
         ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(entrada);
         ArgumentNullException.ThrowIfNull(saida);
         ArgumentNullException.ThrowIfNull(erro);
 
         var migrar = args.Length > 0 && args[0] == "migrar";
         var semear = args.Length > 0 && args[0] == "semear";
-        if (args.Length > 0 && !migrar && !semear && !args[0].StartsWith("--", StringComparison.Ordinal))
+        var criarAdministrador = args.Length > 0 && args[0] == "criar-administrador";
+        if (args.Length > 0 && !migrar && !semear && !criarAdministrador && !args[0].StartsWith("--", StringComparison.Ordinal))
         {
-            await erro.WriteLineAsync($"Comando desconhecido '{args[0]}'. Comandos válidos: migrar, semear.");
+            await erro.WriteLineAsync($"Comando desconhecido '{args[0]}'. Comandos válidos: migrar, semear, criar-administrador.");
             return 1;
         }
 
-        var builder = WebApplication.CreateBuilder(args);
+        WebApplicationBuilder builder;
+        try
+        {
+            builder = WebApplication.CreateBuilder(args);
+        }
+        catch (FormatException)
+        {
+            // A mensagem do leitor de argumentos repete o argumento, que pode trazer um segredo.
+            await erro.WriteLineAsync("Argumento inválido; use --chave=valor.");
+            return 1;
+        }
+
         var sgbd = builder.Configuration["Sgbd"];
         var cadeia = builder.Configuration["ConnectionStrings:SiGestao"];
         if (sgbd is not (Sgbd.PostgreSql or Sgbd.SqlServer))
@@ -101,9 +119,45 @@ public static class Comandos
             }
         }
 
+        Utilizador? administrador = null;
+        string? palavraPasse = null;
+        if (criarAdministrador)
+        {
+            var email = builder.Configuration["email"];
+            var nomeAdmin = builder.Configuration["nome"];
+            // Uma opção sem valor faz o fornecedor tomar o argumento seguinte (por exemplo outra opção, com «--», «-» ou «/») como valor.
+            if (PareceOpcao(email))
+            {
+                await erro.WriteLineAsync("Indique o email com --email.");
+                return 1;
+            }
+
+            if (PareceOpcao(nomeAdmin))
+            {
+                await erro.WriteLineAsync("Indique o nome com --nome.");
+                return 1;
+            }
+
+            try
+            {
+                administrador = new Utilizador(nomeAdmin, email, administradorInstalacao: true);
+            }
+            catch (ArgumentException ex)
+            {
+                await erro.WriteLineAsync(ex.Message.Split(" (Parameter", 2)[0]);
+                return 1;
+            }
+
+            palavraPasse = await LerPalavraPasseAsync(entrada, erro);
+            if (palavraPasse is null)
+            {
+                return 1;
+            }
+        }
+
         await using var app = ConstruirHost(builder, sgbd, cadeia);
 
-        if (!migrar && !semear)
+        if (!migrar && !semear && !criarAdministrador)
         {
             await app.RunAsync();
             return 0;
@@ -115,7 +169,7 @@ public static class Comandos
         {
             if ((await contexto.Database.GetPendingMigrationsAsync()).Any())
             {
-                await erro.WriteLineAsync("Há migrações pendentes; corra primeiro o comando migrar.");
+                await erro.WriteLineAsync(MigracoesPendentes);
                 return 1;
             }
 
@@ -135,8 +189,101 @@ public static class Comandos
             return 0;
         }
 
+        if (criarAdministrador)
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            foreach (var validador in gestor.PasswordValidators)
+            {
+                var validacao = await validador.ValidateAsync(gestor, administrador!, palavraPasse!);
+                if (!validacao.Succeeded)
+                {
+                    await erro.WriteLineAsync(string.Join(" ", validacao.Errors.Select(e => e.Description)));
+                    return 1;
+                }
+            }
+
+            if ((await contexto.Database.GetPendingMigrationsAsync()).Any())
+            {
+                await erro.WriteLineAsync(MigracoesPendentes);
+                return 1;
+            }
+
+            if (await contexto.Set<Utilizador>().AnyAsync(u => u.AdministradorInstalacao && u.Activo))
+            {
+                await erro.WriteLineAsync("Já existe um administrador da instalação activo; os seguintes criam-se pela API.");
+                return 1;
+            }
+
+            var criacao = await gestor.CreateAsync(administrador!, palavraPasse!);
+            if (!criacao.Succeeded)
+            {
+                await erro.WriteLineAsync(string.Join(" ", criacao.Errors.Select(e => e.Description)));
+                return 1;
+            }
+
+            await saida.WriteLineAsync($"Administrador da instalação criado: {administrador!.Email}.");
+            return 0;
+        }
+
         await contexto.Database.MigrateAsync();
         await saida.WriteLineAsync("Migrações aplicadas.");
         return 0;
+    }
+
+    private static bool PareceOpcao([System.Diagnostics.CodeAnalysis.NotNullWhen(false)] string? valor) =>
+        string.IsNullOrWhiteSpace(valor) || valor[0] is '-' or '/';
+
+    /// <summary>Lê a palavra-passe: num terminal, sem eco e duas vezes; redireccionada, uma linha. Devolve nulo (e explica em <paramref name="erro"/>) se falhar.</summary>
+    private static async Task<string?> LerPalavraPasseAsync(TextReader entrada, TextWriter erro)
+    {
+        string? palavraPasse;
+        if (ReferenceEquals(entrada, Console.In) && !Console.IsInputRedirected)
+        {
+            palavraPasse = await LerSemEcoAsync("Palavra-passe: ", erro);
+            if (!string.IsNullOrEmpty(palavraPasse) && palavraPasse != await LerSemEcoAsync("Repita a palavra-passe: ", erro))
+            {
+                await erro.WriteLineAsync("As palavras-passe não coincidem.");
+                return null;
+            }
+        }
+        else
+        {
+            // Um ficheiro UTF-8 com BOM redireccionado com «<» traz o U+FEFF no início.
+            palavraPasse = (await entrada.ReadLineAsync())?.TrimStart('\uFEFF');
+        }
+
+        if (string.IsNullOrEmpty(palavraPasse))
+        {
+            await erro.WriteLineAsync("Indique a palavra-passe pela entrada padrão; não se aceita como argumento.");
+            return null;
+        }
+
+        return palavraPasse;
+    }
+
+    private static async Task<string> LerSemEcoAsync(string pergunta, TextWriter erro)
+    {
+        await erro.WriteAsync(pergunta);
+        var texto = new System.Text.StringBuilder();
+        ConsoleKeyInfo tecla;
+        while ((tecla = Console.ReadKey(intercept: true)).Key != ConsoleKey.Enter)
+        {
+            if (tecla.Key == ConsoleKey.Backspace)
+            {
+                if (texto.Length > 0)
+                {
+                    // Um carácter fora do plano básico (um emoji, por exemplo) ocupa duas unidades UTF-16.
+                    var apagar = texto.Length > 1 && char.IsSurrogatePair(texto[texto.Length - 2], texto[texto.Length - 1]) ? 2 : 1;
+                    texto.Length -= apagar;
+                }
+            }
+            else if (tecla.KeyChar == '\t' || !char.IsControl(tecla.KeyChar))
+            {
+                texto.Append(tecla.KeyChar);
+            }
+        }
+
+        await erro.WriteLineAsync();
+        return texto.ToString();
     }
 }

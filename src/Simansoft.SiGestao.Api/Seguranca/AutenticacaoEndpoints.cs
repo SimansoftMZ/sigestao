@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
@@ -23,12 +25,13 @@ internal static class AutenticacaoEndpoints
 
     public static void MapAutenticacao(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().WithTags("Segurança — Autenticação");
+        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().RequireRateLimiting(LimitesPedidos.Autenticacao).WithTags("Segurança — Autenticação");
         grupo.MapPost("/entrar", EntrarAsync)
             .WithSummary("Entrar")
             .WithDescription("Autentica com o email e a palavra-passe e devolve o token de acesso e o de renovação.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ComCaptcha();
         grupo.MapPost("/renovar", RenovarAsync)
             .WithSummary("Renovar a sessão")
             .WithDescription("Troca o token de renovação por um novo par de tokens, se a sessão ainda for válida.")
@@ -40,11 +43,20 @@ internal static class AutenticacaoEndpoints
         PedidoEntrar pedido,
         UserManager<Utilizador> utilizadores,
         SignInManager<Utilizador> sessoes,
-        IPasswordHasher<Utilizador> hasher)
+        IPasswordHasher<Utilizador> hasher,
+        LimitesPedidos limites,
+        HttpContext contexto)
     {
         if (string.IsNullOrEmpty(pedido.Email) || string.IsNullOrEmpty(pedido.PalavraPasse))
         {
             return TypedResults.Problem("Indique o email e a palavra-passe.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // A reserva antes de verificar impede ultrapassar o limite em pedidos simultâneos; só as falhas a contam.
+        using var reserva = limites.FalhasEntrada.Reservar(ChaveIp.De(contexto.Connection.RemoteIpAddress), out var esperar);
+        if (reserva is null)
+        {
+            return LimitesPedidos.Recusar(contexto, esperar);
         }
 
         // Um email impossível de pesquisar (normalizador recusa-o ou tem '\0') conta como inexistente.
@@ -58,6 +70,7 @@ internal static class AutenticacaoEndpoints
         {
             _hashIsco ??= hasher.HashPassword(Isco, "isco-sem-significado");
             hasher.VerifyHashedPassword(Isco, _hashIsco, pedido.PalavraPasse);
+            reserva.Contar();
             return Recusar(MensagemGenerica);
         }
 
@@ -65,7 +78,13 @@ internal static class AutenticacaoEndpoints
         var resultado = await sessoes.PasswordSignInAsync(utilizador, pedido.PalavraPasse, isPersistent: false, lockoutOnFailure: true);
 
         // O handler bearer já escreveu a resposta de sucesso; qualquer outro resultado (incluindo bloqueio por corrida) responde a genérica.
-        return resultado.Succeeded ? TypedResults.Empty : Recusar(MensagemGenerica);
+        if (resultado.Succeeded)
+        {
+            return TypedResults.Empty;
+        }
+
+        reserva.Contar();
+        return Recusar(MensagemGenerica);
     }
 
     internal static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)

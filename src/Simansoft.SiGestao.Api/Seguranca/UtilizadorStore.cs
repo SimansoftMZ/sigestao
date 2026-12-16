@@ -45,12 +45,11 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
     public Task SetNormalizedEmailAsync(Utilizador user, string? normalizedEmail, CancellationToken cancellationToken) =>
         SetNormalizedUserNameAsync(user, normalizedEmail, cancellationToken);
 
-    // ponytail: o 3b traz o EmailConfirmado; até lá nenhum email está confirmado.
     public Task<bool> GetEmailConfirmedAsync(Utilizador user, CancellationToken cancellationToken) =>
-        Ler(user, _ => false, cancellationToken);
+        Ler(user, u => u.EmailConfirmado, cancellationToken);
 
     public Task SetEmailConfirmedAsync(Utilizador user, bool confirmed, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("A confirmação do email não existe nesta versão.");
+        Escrever(user, u => u.EmailConfirmado = confirmed, cancellationToken);
 
     public async Task<IdentityResult> CreateAsync(Utilizador user, CancellationToken cancellationToken)
     {

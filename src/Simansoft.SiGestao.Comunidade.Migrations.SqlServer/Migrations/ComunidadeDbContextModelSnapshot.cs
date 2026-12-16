@@ -16,7 +16,7 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211093554_Identidade";
+    public override string LastMigrationId => "20261216180022_AutoRegisto";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -30,7 +30,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Empresas.Empresa", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<string>("Fuso")
@@ -68,7 +67,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Acesso", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<Guid>("EmpresaId")
@@ -101,10 +99,60 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Acesso");
             });
 
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Convite", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ConvidadoPorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("EmailNormalizado")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<Guid>("EmpresaId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Estado")
+                    .HasColumnType("int");
+
+                b.Property<DateTime>("ExpiraEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<Guid?>("PerfilId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasAlternateKey("EmpresaId", "Id")
+                    .HasName("AK_Convite_Empresa");
+
+                b.HasIndex("ConvidadoPorId");
+
+                b.HasIndex("EmpresaId", "PerfilId")
+                    .HasDatabaseName("IX_Convite_Perfil");
+
+                b.HasIndex(new[] { "EmpresaId", "EmailNormalizado" }, "IX_Convite_Empresa_Email");
+
+                b.ToTable("Convite");
+            });
+
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<bool>("Administrador")
@@ -137,7 +185,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.PerfilPermissao", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<Guid>("EmpresaId")
@@ -170,7 +217,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Utilizador", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<bool>("Activo")
@@ -192,6 +238,9 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(256)
                     .HasColumnType("nvarchar(256)");
+
+                b.Property<bool>("EmailConfirmado")
+                    .HasColumnType("bit");
 
                 b.Property<string>("EmailNormalizado")
                     .IsRequired()
@@ -228,7 +277,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.ContadorSerie", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<int>("Ano")
@@ -265,7 +313,6 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>
             {
                 b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<string>("Codigo")
@@ -320,6 +367,29 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("FK_Acesso_Perfil");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Convite", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Utilizador", null)
+                    .WithMany()
+                    .HasForeignKey("ConvidadoPorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Convite_ConvidadoPor");
+
+                b.HasOne("Simansoft.SiGestao.Core.Empresas.Empresa", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_Convite_Empresa");
+
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Perfil", null)
+                    .WithMany()
+                    .HasForeignKey("EmpresaId", "PerfilId")
+                    .HasPrincipalKey("EmpresaId", "Id")
+                    .HasConstraintName("FK_Convite_Perfil");
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>

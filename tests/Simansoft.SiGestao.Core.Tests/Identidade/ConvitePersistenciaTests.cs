@@ -83,10 +83,10 @@ public class ConvitePersistenciaTests(ContentoresSgbd contentores)
         Assert.Equal("PK_Convite", convite.FindPrimaryKey()!.GetName());
         Assert.Equal(["AK_Convite_Empresa"], convite.GetKeys().Where(k => !k.IsPrimaryKey()).Select(k => k.GetName()));
         Assert.Equal(
-            new[] { "FK_Convite_ConvidadoPor", "FK_Convite_Empresa", "FK_Convite_Perfil" },
+            ["FK_Convite_ConvidadoPor", "FK_Convite_Empresa", "FK_Convite_Perfil"],
             convite.GetForeignKeys().Select(f => f.GetConstraintName()).Order());
         Assert.Equal(
-            new[] { "IX_Convite_ConvidadoPorId", "IX_Convite_Empresa_Email", "IX_Convite_Perfil" },
+            ["IX_Convite_ConvidadoPorId", "IX_Convite_Empresa_Email", "IX_Convite_Perfil"],
             convite.GetIndexes().Select(i => i.GetDatabaseName()).Order());
         var nomes = convite.GetKeys().Select(k => k.GetName())
             .Concat(convite.GetForeignKeys().Select(f => f.GetConstraintName()))

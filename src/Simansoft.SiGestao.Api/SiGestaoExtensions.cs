@@ -107,6 +107,7 @@ public static class SiGestaoExtensions
         v1.MapEmpresas();
         v1.MapUtilizadores();
         v1.MapPerfis();
+        v1.MapAcessos();
         return v1;
     }
 

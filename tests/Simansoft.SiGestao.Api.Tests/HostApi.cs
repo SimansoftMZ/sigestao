@@ -241,9 +241,7 @@ public sealed class HostApi : IAsyncDisposable
         {
             ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa.Id);
             var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
-            await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
-            await GestorAcessos.CriarPerfilAdministradorAsync(contexto, administradorId, ct);
-            await transaccao.CommitAsync(ct);
+            await EmTransaccaoAsync(contexto, () => GestorAcessos.CriarPerfilAdministradorAsync(contexto, administradorId, ct), ct);
         }
 
         return empresa.Id;
@@ -259,11 +257,19 @@ public sealed class HostApi : IAsyncDisposable
         var perfil = new Perfil($"Perfil {Guid.NewGuid():N}", permissoes, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>());
         contexto.Add(perfil);
         await contexto.SaveChangesAsync(ct);
-        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
-        await GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfil.Id, ct);
-        await transaccao.CommitAsync(ct);
+        await EmTransaccaoAsync(contexto, () => GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfil.Id, ct), ct);
         return perfil;
     }
+
+    // Dentro da estratégia de execução, para servir também os hosts com repetição automática.
+    private static Task<T> EmTransaccaoAsync<T>(ContextoApiTeste contexto, Func<Task<T>> accao, CancellationToken ct) =>
+        contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+            var resultado = await accao();
+            await transaccao.CommitAsync(ct);
+            return resultado;
+        });
 
     /// <summary>Liga o <c>MudarPalavraPasse</c> directo na base, sem mexer no carimbo.</summary>
     public async Task LigarMudarPalavraPasseAsync(Guid id)
@@ -301,9 +307,7 @@ public sealed class HostApi : IAsyncDisposable
         var actual = await LerUtilizadorAsync(id) ?? throw new InvalidOperationException("O utilizador não existe.");
         await using var ambito = Servicos.CreateAsyncScope();
         var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
-        await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
-        await GestorAcessos.AlterarUtilizadorAsync(contexto, id, actual.Versao, actual.Nome, false, actual.AdministradorInstalacao, ct);
-        await transaccao.CommitAsync(ct);
+        await EmTransaccaoAsync(contexto, () => GestorAcessos.AlterarUtilizadorAsync(contexto, id, actual.Versao, actual.Nome, false, actual.AdministradorInstalacao, ct), ct);
     }
 
     /// <summary>Cria um administrador da instalação e entra com ele.</summary>
@@ -428,6 +432,46 @@ public sealed class HostApi : IAsyncDisposable
 
         return linhas;
     }
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/acessos</c>; o email pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoDarAcesso(string? email, Guid perfilId) =>
+        JsonContent.Create(new PedidoDarAcesso(email!, perfilId), SiGestaoJsonContext.Default.PedidoDarAcesso);
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/acessos/{id}</c>.</summary>
+    public static JsonContent CorpoMudarAcesso(Guid perfilId, int versao) =>
+        JsonContent.Create(new PedidoMudarAcesso(perfilId, versao), SiGestaoJsonContext.Default.PedidoMudarAcesso);
+
+    /// <summary>Dá ao utilizador acesso à empresa com um perfil que já existe, pelo <see cref="GestorAcessos"/>.</summary>
+    public async Task<Acesso> DarAcessoComPerfilAsync(Guid empresaId, Guid autorId, Guid utilizadorId, Guid perfilId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await EmTransaccaoAsync(contexto, () => GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfilId, ct), ct);
+    }
+
+    /// <summary>Lê o perfil Administrador da empresa, num contexto novo e sem tracking.</summary>
+    public async Task<Perfil> PerfilAdministradorAsync(Guid empresaId) =>
+        (await LerPerfisAsync(empresaId)).Single(p => p.Administrador);
+
+    /// <summary>Lê os acessos da empresa, num contexto novo e sem tracking, por <c>Id</c>.</summary>
+    public async Task<List<Acesso>> LerAcessosAsync(Guid empresaId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var acessos = await contexto.Set<Acesso>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        return [.. acessos.OrderBy(a => a.Id)];
+    }
+
+    /// <summary>Lê o acesso do utilizador à empresa; falha se não existir.</summary>
+    public async Task<Acesso> LerAcessoAsync(Guid empresaId, Guid utilizadorId) =>
+        (await LerAcessosAsync(empresaId)).Single(a => a.UtilizadorId == utilizadorId);
+
+    /// <summary>Uma linha por acesso da empresa (<c>id|utilizador|perfil|versao</c>), para conferir que «nada muda».</summary>
+    public async Task<List<string>> InstantaneoDosAcessosAsync(Guid empresaId) =>
+        [.. (await LerAcessosAsync(empresaId)).Select(a => $"{a.Id}|{a.UtilizadorId}|{a.PerfilId}|{a.Versao}")];
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

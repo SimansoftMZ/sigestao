@@ -153,9 +153,20 @@ internal static class UtilizadoresEndpoints
             return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
         }
 
+        return await RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, ct) ?? (IResult)TypedResults.Ok(Resposta(utilizador));
+    }
+
+    /// <summary>Redefine a palavra-passe como temporária, desbloqueia a conta e termina as sessões; devolve a recusa, ou nulo se correu bem.</summary>
+    internal static async Task<ProblemHttpResult?> RedefinirAsync(
+        Utilizador utilizador,
+        string palavraPasse,
+        UserManager<Utilizador> utilizadores,
+        IUserStore<Utilizador> loja,
+        CancellationToken ct)
+    {
         // Confere-se sem gravar nem tocar no bloqueio.
         if (utilizador.HashPalavraPasse is not null
-            && utilizadores.PasswordHasher.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, pedido.PalavraPasse) != PasswordVerificationResult.Failed)
+            && utilizadores.PasswordHasher.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, palavraPasse) != PasswordVerificationResult.Failed)
         {
             return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe nova tem de ser diferente da actual.");
         }
@@ -163,7 +174,7 @@ internal static class UtilizadoresEndpoints
         var erros = new List<IdentityError>();
         foreach (var validador in utilizadores.PasswordValidators)
         {
-            erros.AddRange((await validador.ValidateAsync(utilizadores, utilizador, pedido.PalavraPasse)).Errors);
+            erros.AddRange((await validador.ValidateAsync(utilizadores, utilizador, palavraPasse)).Errors);
         }
 
         if (erros.Count > 0)
@@ -172,7 +183,7 @@ internal static class UtilizadoresEndpoints
         }
 
         // Em memória (o store não grava); o UpdateSecurityStampAsync grava tudo num só SaveChanges e termina as sessões.
-        await ((IUserPasswordStore<Utilizador>)loja).SetPasswordHashAsync(utilizador, utilizadores.PasswordHasher.HashPassword(utilizador, pedido.PalavraPasse), ct);
+        await ((IUserPasswordStore<Utilizador>)loja).SetPasswordHashAsync(utilizador, utilizadores.PasswordHasher.HashPassword(utilizador, palavraPasse), ct);
         var bloqueio = (IUserLockoutStore<Utilizador>)loja;
         await bloqueio.ResetAccessFailedCountAsync(utilizador, ct);
         await bloqueio.SetLockoutEndDateAsync(utilizador, null, ct);
@@ -185,7 +196,7 @@ internal static class UtilizadoresEndpoints
                 : Recusar(StatusCodes.Status400BadRequest, Descricoes(resultado));
         }
 
-        return TypedResults.Ok(Resposta(utilizador));
+        return null;
     }
 
     private static RespostaUtilizador Resposta(Utilizador u) =>

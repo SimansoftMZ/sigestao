@@ -131,4 +131,68 @@ public class PerfilTests
 
         Assert.Equal("Outro", perfil.Nome);
     }
+
+    [Fact]
+    public void Nome_CaracterNulo_LancaArgumentException()
+    {
+        var perfil = new Perfil("IT", [], Catalogo);
+
+        var noConstrutor = Assert.Throws<ArgumentException>(() => new Perfil("I\0T", [], Catalogo));
+        var noSetter = Assert.Throws<ArgumentException>(() => perfil.Nome = "I\0T");
+
+        Assert.Equal("nome", noConstrutor.ParamName);
+        Assert.StartsWith(MensagemNome, noConstrutor.Message, StringComparison.Ordinal);
+        Assert.Equal("nome", noSetter.ParamName);
+        Assert.StartsWith(MensagemNome, noSetter.Message, StringComparison.Ordinal);
+        Assert.Equal("IT", perfil.Nome);
+    }
+
+    [Fact]
+    public void DefinirPermissoes_OutrosCodigos_SoMudaADiferenca()
+    {
+        var perfil = new Perfil("IT", ["Empresa.Alterar", "Perfis.Gerir"], Catalogo);
+        var linhaQueFica = perfil.Permissoes.Single(p => p.Permissao == "Perfis.Gerir");
+
+        perfil.DefinirPermissoes(["Perfis.Gerir", "Acessos.Gerir"], Catalogo);
+
+        Assert.Equal(["Acessos.Gerir", "Perfis.Gerir"], perfil.Permissoes.Select(p => p.Permissao).Order(StringComparer.Ordinal));
+        Assert.Same(linhaQueFica, perfil.Permissoes.Single(p => p.Permissao == "Perfis.Gerir"));
+        Assert.All(perfil.Permissoes, p => Assert.Equal(perfil.Id, p.PerfilId));
+    }
+
+    [Theory]
+    [InlineData(CodigoRecusado.ForaDoCatalogo)]
+    [InlineData(CodigoRecusado.Repetido)]
+    public void DefinirPermissoes_CodigoInvalido_LancaENaoMuda(CodigoRecusado caso)
+    {
+        var perfil = new Perfil("IT", ["Empresa.Alterar", "Perfis.Gerir"], Catalogo);
+        var antes = perfil.Permissoes.ToList();
+        string[] codigos = caso == CodigoRecusado.ForaDoCatalogo ? ["Acessos.Gerir", "Vendas.Emitir"] : ["Acessos.Gerir", "Acessos.Gerir"];
+        var mensagem = caso == CodigoRecusado.ForaDoCatalogo
+            ? "A permissão «Vendas.Emitir» não existe no catálogo."
+            : "A permissão «Acessos.Gerir» está repetida no perfil.";
+
+        var ex = Assert.Throws<ArgumentException>(() => perfil.DefinirPermissoes(codigos, Catalogo));
+
+        Assert.Equal("permissoes", ex.ParamName);
+        Assert.StartsWith(mensagem, ex.Message, StringComparison.Ordinal);
+        Assert.Equal(antes, perfil.Permissoes);
+    }
+
+    [Fact]
+    public void DefinirPermissoes_PerfilAdministrador_LancaInvalidOperationException()
+    {
+        var perfil = Perfil.CriarAdministrador();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => perfil.DefinirPermissoes(["Perfis.Gerir"], Catalogo));
+
+        Assert.Equal(MensagemAdministrador, ex.Message);
+        Assert.Empty(perfil.Permissoes);
+    }
+
+    public enum CodigoRecusado
+    {
+        ForaDoCatalogo,
+        Repetido,
+    }
 }

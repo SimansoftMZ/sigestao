@@ -362,6 +362,73 @@ public sealed class HostApi : IAsyncDisposable
     public static JsonContent CorpoRedefinirPalavraPasse(string? palavraPasse) =>
         JsonContent.Create(new PedidoRedefinirPalavraPasse(palavraPasse!), SiGestaoJsonContext.Default.PedidoRedefinirPalavraPasse);
 
+    /// <summary>Corpo de <c>PUT /v1/seguranca/empresas/actual</c>; os textos podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoAlterarEmpresa(string? nome, string? fuso, int versao) =>
+        JsonContent.Create(new PedidoAlterarEmpresa(nome!, fuso!, versao), SiGestaoJsonContext.Default.PedidoAlterarEmpresa);
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/perfis</c>; o nome e a lista podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoCriarPerfil(string? nome, string[]? permissoes) =>
+        JsonContent.Create(new PedidoCriarPerfil(nome!, permissoes!), SiGestaoJsonContext.Default.PedidoCriarPerfil);
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/perfis/{id}</c>; o nome e a lista podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoAlterarPerfil(string? nome, string[]? permissoes, int versao) =>
+        JsonContent.Create(new PedidoAlterarPerfil(nome!, permissoes!, versao), SiGestaoJsonContext.Default.PedidoAlterarPerfil);
+
+    /// <summary>Lê a empresa num contexto novo, sem tracking.</summary>
+    public async Task<Empresa> LerEmpresaAsync(Guid id)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<Empresa>().AsNoTracking().SingleAsync(e => e.Id == id, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Grava um perfil novo, sem acessos, com as permissões indicadas.</summary>
+    public async Task<Perfil> CriarPerfilAsync(Guid empresaId, string nome, params string[] permissoes)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var perfil = new Perfil(nome, permissoes, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>());
+        contexto.Add(perfil);
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return perfil;
+    }
+
+    /// <summary>Lê os perfis da empresa, por nome, num contexto novo e sem tracking.</summary>
+    public async Task<List<Perfil>> LerPerfisAsync(Guid empresaId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<Perfil>().AsNoTracking().OrderBy(p => p.Nome).ToListAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Lê os códigos das linhas de permissões do perfil, por ordem ordinal.</summary>
+    public async Task<List<string>> LerPermissoesDoPerfilAsync(Guid empresaId, Guid perfilId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var codigos = await contexto.Set<PerfilPermissao>().AsNoTracking()
+            .Where(p => p.PerfilId == perfilId)
+            .Select(p => p.Permissao)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        return [.. codigos.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Uma linha por perfil da empresa (id, nome, versão e permissões), para conferir que «nada muda».</summary>
+    public async Task<List<string>> InstantaneoDosPerfisAsync(Guid empresaId)
+    {
+        var linhas = new List<string>();
+        foreach (var perfil in await LerPerfisAsync(empresaId))
+        {
+            var permissoes = await LerPermissoesDoPerfilAsync(empresaId, perfil.Id);
+            linhas.Add($"{perfil.Id}|{perfil.Nome}|{perfil.Versao}|{string.Join(',', permissoes)}");
+        }
+
+        return linhas;
+    }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {

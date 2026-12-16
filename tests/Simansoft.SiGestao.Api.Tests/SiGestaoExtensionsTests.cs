@@ -100,6 +100,43 @@ public class SiGestaoExtensionsTests
     }
 
     [Theory]
+    [InlineData(RegistoPermissoes.Sem)]
+    [InlineData(RegistoPermissoes.Antes)]
+    [InlineData(RegistoPermissoes.Depois)]
+    public void AddSiGestao_ComOuSemAddPermissoes_RegistaOCatalogo(RegistoPermissoes registo)
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSingleton<IHostEnvironment>(new HostingEnvironment { ApplicationName = "Testes", ContentRootPath = AppContext.BaseDirectory });
+        servicos.AddScoped<EmpresaActual>();
+        servicos.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        var modulo = new Permissao("Teste.Ler", "Ler os dados de teste");
+        if (registo == RegistoPermissoes.Antes)
+        {
+            servicos.AddPermissoes(modulo);
+        }
+
+        servicos.AddSiGestao<ContextoApiTeste>();
+        if (registo == RegistoPermissoes.Depois)
+        {
+            servicos.AddPermissoes(modulo);
+        }
+
+        using var fornecedor = servicos.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        var catalogo = Assert.Single(fornecedor.GetServices<CatalogoPermissoes>());
+
+        string[] base4 = ["Empresa.Alterar", "Perfis.Gerir", "Acessos.Gerir", "Utilizadores.RedefinirPalavraPasse"];
+        Assert.Equal(registo == RegistoPermissoes.Sem ? base4 : [.. base4, "Teste.Ler"], catalogo.Todas.Select(p => p.Codigo));
+    }
+
+    public enum RegistoPermissoes
+    {
+        Sem,
+        Antes,
+        Depois,
+    }
+
+    [Theory]
     [MemberData(nameof(Metodos))]
     public void DescritorErros_CadaErro_MensagemEmPortuguesComCodigoOriginal(string metodo)
     {

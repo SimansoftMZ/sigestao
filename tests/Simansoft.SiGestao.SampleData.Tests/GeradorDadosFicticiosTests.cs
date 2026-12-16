@@ -68,4 +68,29 @@ public class GeradorDadosFicticiosTests
                 e.Nome);
         });
     }
+
+    [Fact]
+    public void GerarNomePessoa_MesmaSemente_MesmosNomes()
+    {
+        var a = new GeradorDadosFicticios(7);
+        var b = new GeradorDadosFicticios(7);
+
+        Assert.Equal(
+            Enumerable.Range(0, 20).Select(_ => a.GerarNomePessoa()),
+            Enumerable.Range(0, 20).Select(_ => b.GerarNomePessoa()));
+    }
+
+    [Fact]
+    public void GerarNomePessoa_Sempre_NomeProprioEApelido()
+    {
+        var gerador = new GeradorDadosFicticios(7);
+
+        var nomes = Enumerable.Range(0, 20).Select(_ => gerador.GerarNomePessoa()).ToList();
+
+        Assert.All(nomes, n =>
+        {
+            Assert.Equal(2, n.Split(' ').Length);
+            Assert.True(n.Length <= 200, n);
+        });
+    }
 }

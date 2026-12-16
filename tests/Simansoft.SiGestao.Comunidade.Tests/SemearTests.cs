@@ -1,10 +1,14 @@
 using System.Data.Common;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
 using Simansoft.SiGestao.Core.Empresas;
+using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
 using Simansoft.SiGestao.SampleData;
 using Simansoft.SiGestao.SampleData.Cenarios;
@@ -15,10 +19,19 @@ namespace Simansoft.SiGestao.Comunidade.Tests;
 
 public class SemearTests(ContentoresSgbd contentores)
 {
-    private static async Task<int> ExecutarAsync(
+    private const string PalavraPasse = "palavra-passe-demo";
+
+    private static readonly CatalogoPermissoes Catalogo =
+        new([PermissoesBase.AcessosGerir, PermissoesBase.UtilizadoresRedefinirPalavraPasse]);
+
+    private static Task<int> ExecutarAsync(
         string sgbd, string cadeia, StringWriter saida, StringWriter erro, params string[] comando) =>
+        ExecutarComEntradaAsync(sgbd, cadeia, PalavraPasse + "\n", saida, erro, comando);
+
+    private static async Task<int> ExecutarComEntradaAsync(
+        string sgbd, string cadeia, string entrada, StringWriter saida, StringWriter erro, params string[] comando) =>
         await Comandos.ExecutarAsync(
-            [.. comando, $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], TextReader.Null, saida, erro);
+            [.. comando, $"--Sgbd={sgbd}", $"--ConnectionStrings:SiGestao={cadeia}"], new StringReader(entrada), saida, erro);
 
     private static async Task MigrarAsync(string sgbd, string cadeia)
     {
@@ -49,6 +62,7 @@ public class SemearTests(ContentoresSgbd contentores)
         var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
 
         Assert.True(codigo == 0, erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
         await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
         var lidas = (await contexto.Set<Empresa>().ToListAsync(ct)).OrderBy(e => e.NumeroFiscal).ToList();
         var esperadas = new Demonstracao().CriarEmpresas().OrderBy(e => e.NumeroFiscal).ToList();
@@ -109,8 +123,8 @@ public class SemearTests(ContentoresSgbd contentores)
         var pontoA = new PontoDeEncontro(lidoA, lidoB);
         var pontoB = new PontoDeEncontro(lidoB, lidoA);
 
-        var tarefaA = Record.ExceptionAsync(() => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a, pontoA), new Demonstracao(), ct)).AsTask();
-        var tarefaB = Record.ExceptionAsync(() => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a, pontoB), new CenarioPt(), ct)).AsTask();
+        var tarefaA = Record.ExceptionAsync(() => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a, pontoA), new Demonstracao(), Catalogo, () => "hash-ficticio", ct)).AsTask();
+        var tarefaB = Record.ExceptionAsync(() => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a, pontoB), new CenarioPt(), Catalogo, () => "hash-ficticio", ct)).AsTask();
         var excepcoes = await Task.WhenAll(tarefaA, tarefaB);
 
         Assert.Single(excepcoes, e => e is null);
@@ -125,6 +139,7 @@ public class SemearTests(ContentoresSgbd contentores)
         Assert.Equal(excepcoes[0] is null ? 23 : 1, total);
         var series = await leitura.Set<Serie>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct);
         Assert.Equal(excepcoes[0] is null ? 26 : 0, series);
+        Assert.Equal(excepcoes[0] is null ? 28 : 0, await leitura.Set<Utilizador>().CountAsync(ct));
     }
 
     [Theory]
@@ -200,7 +215,7 @@ public class SemearTests(ContentoresSgbd contentores)
         await MigrarAsync(sgbd, cadeia);
 
         await Assert.ThrowsAnyAsync<DbUpdateException>(
-            () => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a), new CenarioSerieRepetida(), ct));
+            () => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a), new CenarioSerieRepetida(), Catalogo, () => "hash-ficticio", ct));
 
         await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
         Assert.Equal(0, await leitura.Set<Empresa>().CountAsync(ct));
@@ -233,7 +248,7 @@ public class SemearTests(ContentoresSgbd contentores)
         await MigrarAsync(sgbd, cadeia);
 
         var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), ct));
+            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), Catalogo, () => "hash-ficticio", ct));
 
         // A recusa é a do EF, que manda usar a estratégia de execução; não é a do Semeador.
         Assert.Contains("CreateExecutionStrategy", excepcao.Message);
@@ -253,12 +268,180 @@ public class SemearTests(ContentoresSgbd contentores)
         var estrategia = contexto.Database.CreateExecutionStrategy();
 
         await estrategia.ExecuteAsync(
-            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), ct));
+            () => Semeador.SemearAsync(a => AbrirComRepeticao(sgbd, cadeia, a), new Demonstracao(), Catalogo, () => "hash-ficticio", ct));
 
         await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
         Assert.Equal(23, await leitura.Set<Empresa>().CountAsync(ct));
         Assert.Equal(26, await leitura.Set<Serie>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
     }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecutarAsync_SemearDemonstracao_GravaUtilizadoresPerfisEAcessos(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+
+        var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
+
+        Assert.True(codigo == 0, erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
+        await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
+        var utilizadores = await contexto.Set<Utilizador>().ToListAsync(ct);
+        Assert.Equal(28, utilizadores.Count);
+        Assert.All(utilizadores, u =>
+        {
+            Assert.False(string.IsNullOrEmpty(u.HashPalavraPasse));
+            Assert.False(u.MudarPalavraPasse);
+        });
+        Assert.Equal(28, utilizadores.Select(u => u.HashPalavraPasse).Distinct().Count());
+        var perfis = await contexto.Set<Perfil>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
+        Assert.Equal(29, perfis.Count);
+        Assert.Equal(23, perfis.Count(p => p.Administrador));
+        var empresas = await contexto.Set<Empresa>().ToListAsync(ct);
+        var acessos = await contexto.Set<Acesso>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
+        Assert.Equal(29, acessos.Count);
+        var lidos = acessos
+            .Select(a => (
+                empresas.Single(e => e.Id == a.EmpresaId).NumeroFiscal,
+                utilizadores.Single(u => u.Id == a.UtilizadorId).Email,
+                perfis.Single(p => p.Id == a.PerfilId).Nome))
+            .OrderBy(x => x)
+            .ToList();
+        var cenario = new Demonstracao();
+        var esperados = cenario.CriarEmpresas()
+            .SelectMany(e => cenario.CriarAcessos(e).Select(a => (e.NumeroFiscal, a.Email, a.Perfil)))
+            .OrderBy(x => x)
+            .ToList();
+        Assert.Equal(esperados, lidos);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecutarAsync_SemearDemonstracao_AdministradorEntraEContabilistaVeTresEmpresas(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cadeia = (await contentores.ObterAsync(sgbd, ct)).NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+        var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
+        Assert.True(codigo == 0, erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
+        await using var host = await HostComunidade.CriarAsync(sgbd: sgbd, cadeiaLigacao: cadeia);
+
+        using var admin = await EntrarAsync(host, "admin@exemplo.test");
+        Assert.Equal(200, (int)admin.StatusCode);
+
+        using var contabilista = await EntrarAsync(host, "contabilista@exemplo.test");
+        Assert.Equal(200, (int)contabilista.StatusCode);
+        using var tokens = JsonDocument.Parse(await contabilista.Content.ReadAsStringAsync(ct));
+        using var pedido = new HttpRequestMessage(HttpMethod.Get, "/v1/seguranca/eu");
+        pedido.Headers.Authorization = new("Bearer", tokens.RootElement.GetProperty("accessToken").GetString());
+        using var eu = await host.Cliente.SendAsync(pedido, ct);
+        Assert.Equal(200, (int)eu.StatusCode);
+        using var corpo = JsonDocument.Parse(await eu.Content.ReadAsStringAsync(ct));
+        var empresas = corpo.RootElement.GetProperty("empresas").EnumerateArray().ToList();
+        var fixas = new Demonstracao().CriarEmpresas().Take(3).Select(e => e.Nome).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(fixas, empresas.Select(e => e.GetProperty("nome").GetString()!).Order(StringComparer.Ordinal));
+        Assert.All(empresas, e => Assert.Equal("Consulta", e.GetProperty("perfil").GetString()));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecutarAsync_SemearPalavraPasseCurta_RecusaSemGravar(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+
+        var codigo = await ExecutarComEntradaAsync(sgbd, cadeia, "onze-carac.\n", saida, erro, "semear", "--cenario", "Demonstracao");
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("12 caracteres", erro.ToString());
+        Assert.DoesNotContain("onze-carac.", saida.ToString() + erro.ToString());
+        await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Utilizador>().CountAsync(ct));
+    }
+
+    [Fact]
+    public async Task ExecutarAsync_SemearEntradaVazia_Recusa()
+    {
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+
+        var codigo = await Comandos.ExecutarAsync(
+            ["semear", "--cenario", "Demonstracao", "--Sgbd=PostgreSql", "--ConnectionStrings:SiGestao=Host=ficticio;Database=x"],
+            new StringReader(string.Empty), saida, erro);
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("entrada padrão", erro.ToString());
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecutarAsync_SemearBaseSoComAdministrador_RecusaENaoAltera(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        using var saida1 = new StringWriter();
+        using var erro1 = new StringWriter();
+        var criado = await ExecutarAsync(sgbd, cadeia, saida1, erro1, "criar-administrador", "--email=admin@exemplo.test", "--nome=Administrador");
+        Assert.True(criado == 0, erro1.ToString());
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+
+        var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
+
+        Assert.NotEqual(0, codigo);
+        Assert.Contains("já tem utilizadores", erro.ToString());
+        Assert.DoesNotContain(PalavraPasse, saida.ToString() + erro.ToString());
+        await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(1, await contexto.Set<Utilizador>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Empresa>().CountAsync(ct));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_AcessoSemAdministrador_LancaENaoGrava(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Semeador.SemearAsync(a => Abrir(contentor, cadeia, a), new CenarioSemAdministrador(), Catalogo, () => "hash-ficticio", ct));
+
+        await using var leitura = Abrir(contentor, cadeia, new EmpresaActual());
+        Assert.Equal(0, await leitura.Set<Empresa>().CountAsync(ct));
+        Assert.Equal(0, await leitura.Set<Utilizador>().CountAsync(ct));
+    }
+
+    [Fact]
+    public async Task SemearAsync_UtilizadoresSemHash_LancaArgumentNull()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => Semeador.SemearAsync(_ => throw new InvalidOperationException("Contexto aberto."), new Demonstracao(), Catalogo, null, ct));
+    }
+
+    private static async Task<HttpResponseMessage> EntrarAsync(HostComunidade host, string email) =>
+        await host.Cliente.PostAsync(
+            new Uri("/v1/seguranca/autenticacao/entrar", UriKind.Relative),
+            JsonContent.Create(new PedidoEntrar(email, PalavraPasse), SiGestaoJsonContext.Default.PedidoEntrar),
+            TestContext.Current.CancellationToken);
 
     [Theory]
     [InlineData("--cenario=Xpto")]
@@ -280,6 +463,19 @@ public class SemearTests(ContentoresSgbd contentores)
         public override string Nome => "Pt";
 
         public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001", "Europe/Lisbon")];
+    }
+
+    private sealed class CenarioSemAdministrador : Cenario
+    {
+        public override string Nome => "SemAdministrador";
+
+        public override IReadOnlyList<Empresa> CriarEmpresas() => [new Empresa("Empresa PT, Lda", "PT", "500000001", "Europe/Lisbon")];
+
+        public override IReadOnlyList<UtilizadorFicticio> CriarUtilizadores() => [new UtilizadorFicticio("Rita Consulta", "rita@exemplo.test")];
+
+        public override IReadOnlyList<PerfilFicticio> CriarPerfis(Empresa empresa) => [new PerfilFicticio("Consulta", [])];
+
+        public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => [new AcessoFicticio("rita@exemplo.test", "Consulta")];
     }
 
     private sealed class CenarioSerieRepetida : Cenario

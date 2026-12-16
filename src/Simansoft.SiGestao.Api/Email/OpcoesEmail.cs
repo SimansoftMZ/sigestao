@@ -32,7 +32,7 @@ internal sealed record OpcoesEmail(
     // Lido à mão, sem binder (AOT).
     public static OpcoesEmail Ler(IConfiguration? configuracao)
     {
-        string? Valor(string chave) => configuracao?[chave] is { Length: > 0 } v ? v : null;
+        string? Valor(string chave) => configuracao?[chave] is { } v && !string.IsNullOrWhiteSpace(v) ? v : null;
 
         var seguranca = SegurancaSmtp.StartTls;
         if (Valor("Email:Smtp:Seguranca") is { } texto)

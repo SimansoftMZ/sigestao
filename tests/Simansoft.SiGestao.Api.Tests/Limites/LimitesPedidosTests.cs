@@ -36,6 +36,31 @@ public class LimitesPedidosTests
         Assert.True(tentar("rui@exemplo.test", out _));
     }
 
+    [Theory]
+    [InlineData(Contador.Publico)]
+    [InlineData(Contador.Autenticado)]
+    public void TentarEnvio_JanelaDeslizante_LibertaUmaHoraDepoisDoPrimeiro(Contador contador)
+    {
+        var relogio = new RelogioAjustavel();
+        var primeiro = relogio.Agora;
+        using var limites = new LimitesPedidos(relogio, NullLogger<LimitesPedidos>.Instance);
+        var tentar = De(limites, contador);
+        Assert.True(tentar("ana@exemplo.test", out _));
+        relogio.Agora = primeiro.AddMinutes(10);
+        Assert.True(tentar("ana@exemplo.test", out _));
+        relogio.Agora = primeiro.AddMinutes(20);
+        Assert.True(tentar("ana@exemplo.test", out _));
+
+        relogio.Agora = primeiro.AddMinutes(30);
+        var recusado = tentar("ana@exemplo.test", out var esperar);
+
+        Assert.False(recusado);
+        Assert.Equal(TimeSpan.FromMinutes(30), esperar);
+
+        relogio.Agora = primeiro.AddHours(1).AddSeconds(1);
+        Assert.True(tentar("ana@exemplo.test", out _));
+    }
+
     [Fact]
     public void TentarEnvio_ContadoresSeparados_NaoSePartilham()
     {

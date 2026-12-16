@@ -242,11 +242,14 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(esperado, await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task ConstruirHost_ProxyInvalido_Lanca()
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("127.1")]
+    [InlineData("2130706433")]
+    public async Task ConstruirHost_ProxyInvalido_Lanca(string proxy)
     {
         var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            HostComunidade.CriarAsync(new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = "abc" }));
+            HostComunidade.CriarAsync(new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = proxy }));
 
         Assert.Contains("ProxiesConfiaveis:0", excepcao.Message, StringComparison.Ordinal);
     }

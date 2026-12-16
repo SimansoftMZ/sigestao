@@ -25,6 +25,8 @@ public class EnvioEmailTests
         { "SemRemetente", "Email:Remetente:Endereco" },
         { "SemUrlCliente", "Email:UrlCliente" },
         { "PortaInvalida", "Email:Smtp:Porta" },
+        { "PortaZero", "Email:Smtp:Porta" },
+        { "PortaAcimaDoLimite", "Email:Smtp:Porta" },
         { "SegurancaDesconhecida", "Email:Smtp:Seguranca" },
     };
 
@@ -101,6 +103,12 @@ public class EnvioEmailTests
                 break;
             case "PortaInvalida":
                 configuracao["Email:Smtp:Porta"] = "abc";
+                break;
+            case "PortaZero":
+                configuracao["Email:Smtp:Porta"] = "0";
+                break;
+            case "PortaAcimaDoLimite":
+                configuracao["Email:Smtp:Porta"] = "65536";
                 break;
             case "SegurancaDesconhecida":
                 configuracao["Email:Smtp:Seguranca"] = "Tls13";
@@ -192,6 +200,55 @@ public class EnvioEmailTests
 
         var r503 = documento.RootElement.GetProperty("paths").GetProperty("/teste/email").GetProperty("post").GetProperty("responses").GetProperty("503");
         Assert.True(r503.GetProperty("content").TryGetProperty("application/problem+json", out _));
+    }
+
+    [Fact]
+    public async Task ExigeEnvioEmail_ConfiguracaoChegaDepoisDeAddSiGestao_NaoResponde503()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Logging.AddProvider(new LogsCapturados());
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        var configuracao = ConfiguracaoValida();
+        configuracao["Email:Smtp:Servidor"] = "localhost";
+        construtor.Configuration.AddInMemoryCollection(configuracao);
+        await using var aplicacao = construtor.Build();
+        aplicacao.MapPost("/teste/email", () => Results.StatusCode(202)).AllowAnonymous().ExigeEnvioEmail();
+        await aplicacao.StartAsync(ct);
+
+        using var resposta = await Enviar(aplicacao, ct);
+
+        Assert.Equal(HttpStatusCode.Accepted, resposta.StatusCode);
+    }
+
+    [Fact]
+    public void AddSiGestao_ConfiguracaoRegistadaPorFabricaQueExigeOutroServico_NaoLanca()
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new HostingEnvironment { ApplicationName = "Testes", ContentRootPath = AppContext.BaseDirectory });
+        servicos.AddSingleton<IConfiguration>(sp => sp.GetService<FonteDeConfiguracao>()!.Configuracao);
+
+        var excepcao = Record.Exception(() => servicos.AddSiGestao<ContextoApiTeste>());
+
+        Assert.Null(excepcao);
+    }
+
+    [Fact]
+    public void ToString_ComPalavraPasse_NaoAExpoe()
+    {
+        var configuracao = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Email:Smtp:PalavraPasse"] = "segredo-smtp-123" }).Build();
+
+        var texto = OpcoesEmail.Ler(configuracao).ToString();
+
+        Assert.DoesNotContain("segredo-smtp-123", texto, StringComparison.Ordinal);
+    }
+
+    private sealed class FonteDeConfiguracao
+    {
+        public IConfiguration Configuracao { get; } = new ConfigurationBuilder().Build();
     }
 
     private sealed class EnviadorQueBloqueia : IEnviadorEmail

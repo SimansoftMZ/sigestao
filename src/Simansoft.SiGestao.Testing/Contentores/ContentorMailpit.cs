@@ -38,17 +38,28 @@ public sealed class ContentorMailpit : IAsyncDisposable
     /// <returns>A tarefa de arranque.</returns>
     public Task IniciarAsync(CancellationToken ct) => _arranque.Value.WaitAsync(ct);
 
-    /// <summary>Lê as mensagens recebidas, da mais recente para a mais antiga.</summary>
+    /// <summary>Lê todas as mensagens recebidas (todas as páginas da API), da mais recente para a mais antiga.</summary>
     /// <param name="ct">Cancelamento.</param>
     /// <returns>As mensagens.</returns>
     public async Task<IReadOnlyList<MensagemMailpit>> LerMensagensAsync(CancellationToken ct)
     {
         using var http = new HttpClient { BaseAddress = new Uri($"http://{Contentor.Hostname}:{Contentor.GetMappedPublicPort(PortaHttpInterna)}") };
-        using var lista = JsonDocument.Parse(await http.GetStringAsync(new Uri("/api/v1/messages", UriKind.Relative), ct));
-        var mensagens = new List<MensagemMailpit>();
-        foreach (var resumo in lista.RootElement.GetProperty("messages").EnumerateArray())
+        // A API é paginada (50 por omissão): lê página a página até uma vir vazia.
+        var ids = new List<string?>();
+        while (true)
         {
-            var id = resumo.GetProperty("ID").GetString();
+            using var pagina = JsonDocument.Parse(await http.GetStringAsync(new Uri($"/api/v1/messages?start={ids.Count}&limit=200", UriKind.Relative), ct));
+            var antes = ids.Count;
+            ids.AddRange(pagina.RootElement.GetProperty("messages").EnumerateArray().Select(r => r.GetProperty("ID").GetString()));
+            if (ids.Count == antes)
+            {
+                break;
+            }
+        }
+
+        var mensagens = new List<MensagemMailpit>();
+        foreach (var id in ids)
+        {
             using var m = JsonDocument.Parse(await http.GetStringAsync(new Uri($"/api/v1/message/{id}", UriKind.Relative), ct));
             var raiz = m.RootElement;
             mensagens.Add(new MensagemMailpit(

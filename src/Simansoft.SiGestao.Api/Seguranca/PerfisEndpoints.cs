@@ -202,7 +202,7 @@ internal static class PerfisEndpoints
 
     private static async Task<IResult> ApagarAsync(Guid id, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {
-        var autorId = Guid.TryParse(utilizadores.GetUserId(quem), out var autor) ? autor : Guid.Empty;
+        var autorId = AcessosEndpoints.Autor(quem, utilizadores);
         return await AcessosEndpoints.EscreverAsync(contexto, MensagemVersao, async ct =>
         {
             await GestorAcessos.ApagarPerfilAsync(contexto, autorId, id, ct);

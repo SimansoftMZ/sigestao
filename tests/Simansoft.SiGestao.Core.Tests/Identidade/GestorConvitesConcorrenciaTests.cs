@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Tests.Dados;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -22,6 +24,20 @@ public class GestorConvitesConcorrenciaTests(ContentoresSgbd contentores)
         ConvidarEApagarPerfil,
         DarAcessoEConvidar,
     }
+
+    public enum Aceitacao
+    {
+        AceitarEDarAcesso,
+        AceitarEConvidar,
+        DarAcessoEAceitar,
+        ConvidarEAceitar,
+        AceitarECancelar,
+        CancelarEAceitar,
+    }
+
+    public static IEnumerable<TheoryDataRow<string, Aceitacao>> CasosAceitacao => Sgbds.Com(
+        Aceitacao.AceitarEDarAcesso, Aceitacao.AceitarEConvidar, Aceitacao.DarAcessoEAceitar,
+        Aceitacao.ConvidarEAceitar, Aceitacao.AceitarECancelar, Aceitacao.CancelarEAceitar);
 
     public static IEnumerable<TheoryDataRow<string, Pendentes>> CasosPendentes => Sgbds.Com(Pendentes.DoisConvites, Pendentes.ConviteEDarAcesso);
 
@@ -122,6 +138,81 @@ public class GestorConvitesConcorrenciaTests(ContentoresSgbd contentores)
                 Assert.Equal(JaTemAcesso, Assert.IsType<InvalidOperationException>(ex).Message);
                 Assert.Empty(await LerAsync<Convite>(bd));
                 Assert.Single(await LerAsync<Acesso>(bd), a => a.UtilizadorId == conta.Id);
+                break;
+        }
+    }
+
+    // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
+    [Theory(Timeout = 300_000)]
+    [MemberData(nameof(CasosAceitacao))]
+    public async Task AceitarAsync_EmSimultaneoComOutraEscritaNoConvite_SoUmaVenceEASegundaRecebeRecusa(string sgbd, Aceitacao caso)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var conta = await GravarUtilizadorAsync(bd, "Conta", emailConfirmado: true);
+        var convite = await GravarConviteAsync(bd, bd.A, conta.Email, cen.PerfilConsulta, cen.Admin.Id);
+        await using var contexto1 = bd.Abrir(bd.A);
+        await using var contexto2 = bd.Abrir(bd.A);
+        await using var transaccao1 = await contexto1.Database.BeginTransactionAsync(ct);
+        await using var transaccao2 = await contexto2.Database.BeginTransactionAsync(ct);
+        using var cancelamento = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task tarefa2;
+        switch (caso)
+        {
+            case Aceitacao.AceitarEDarAcesso:
+                await GestorConvites.AceitarAsync(contexto1, convite.Id, 1, conta.Id, Relogio, ct);
+                tarefa2 = GestorAcessos.DarAcessoAsync(contexto2, cen.Admin.Id, conta.Id, cen.PerfilIt, cancelamento.Token);
+                break;
+            case Aceitacao.AceitarEConvidar:
+                await GestorConvites.AceitarAsync(contexto1, convite.Id, 1, conta.Id, Relogio, ct);
+                tarefa2 = GestorConvites.ConvidarAsync(contexto2, cen.Admin.Id, conta.Email, cen.PerfilIt, Relogio, cancelamento.Token);
+                break;
+            case Aceitacao.DarAcessoEAceitar:
+                await GestorAcessos.DarAcessoAsync(contexto1, cen.Admin.Id, conta.Id, cen.PerfilIt, ct);
+                tarefa2 = GestorConvites.AceitarAsync(contexto2, convite.Id, 1, conta.Id, Relogio, cancelamento.Token);
+                break;
+            case Aceitacao.ConvidarEAceitar:
+                await GestorConvites.ConvidarAsync(contexto1, cen.Admin.Id, conta.Email, cen.PerfilIt, Relogio, ct);
+                tarefa2 = GestorConvites.AceitarAsync(contexto2, convite.Id, 1, conta.Id, Relogio, cancelamento.Token);
+                break;
+            case Aceitacao.AceitarECancelar:
+                await GestorConvites.AceitarAsync(contexto1, convite.Id, 1, conta.Id, Relogio, ct);
+                tarefa2 = GestorConvites.CancelarAsync(contexto2, cen.Admin.Id, convite.Id, cancelamento.Token);
+                break;
+            default:
+                await GestorConvites.CancelarAsync(contexto1, cen.Admin.Id, convite.Id, ct);
+                tarefa2 = GestorConvites.AceitarAsync(contexto2, convite.Id, 1, conta.Id, Relogio, cancelamento.Token);
+                break;
+        }
+
+        var ex = await GestorAcessosConcorrenciaTests.EsperarRecusaAsync(tarefa2, cancelamento, transaccao1);
+
+        await transaccao2.RollbackAsync(ct);
+        var convites = await LerAsync<Convite>(bd);
+        var acessos = await LerAsync<Acesso>(bd);
+        Assert.DoesNotContain(convites, c => c.Estado == EstadoConvite.Pendente);
+        switch (caso)
+        {
+            case Aceitacao.AceitarEDarAcesso or Aceitacao.AceitarEConvidar:
+                Assert.Equal(JaTemAcesso, Assert.IsType<InvalidOperationException>(ex).Message);
+                Assert.Equal(cen.PerfilConsulta, Assert.Single(acessos, a => a.UtilizadorId == conta.Id).PerfilId);
+                Assert.Equal((EstadoConvite.Aceite, 2), Estado(convites, convite.Id));
+                break;
+            case Aceitacao.DarAcessoEAceitar or Aceitacao.ConvidarEAceitar:
+                Assert.Equal(GestorConvitesTests.MensagemConviteAlterado, Assert.IsType<DbUpdateConcurrencyException>(ex).Message);
+                Assert.Equal(cen.PerfilIt, Assert.Single(acessos, a => a.UtilizadorId == conta.Id).PerfilId);
+                Assert.Equal((EstadoConvite.Cancelado, 2), Estado(convites, convite.Id));
+                break;
+            case Aceitacao.AceitarECancelar:
+                Assert.Equal(GestorConvitesTests.MensagemNaoPendente, Assert.IsType<InvalidOperationException>(ex).Message);
+                Assert.Equal(cen.PerfilConsulta, Assert.Single(acessos, a => a.UtilizadorId == conta.Id).PerfilId);
+                Assert.Equal((EstadoConvite.Aceite, 2), Estado(convites, convite.Id));
+                break;
+            default:
+                Assert.Equal(GestorConvitesTests.MensagemConviteAlterado, Assert.IsType<DbUpdateConcurrencyException>(ex).Message);
+                Assert.DoesNotContain(acessos, a => a.UtilizadorId == conta.Id);
+                Assert.Equal((EstadoConvite.Cancelado, 2), Estado(convites, convite.Id));
                 break;
         }
     }

@@ -178,7 +178,7 @@ internal static class AcessosEndpoints
     private static Task<Guid?> ProcurarAsync(SiGestaoDbContext contexto, string? emailNormalizado, CancellationToken ct) =>
         contexto.Set<Utilizador>().AsNoTracking().Where(u => u.EmailNormalizado == emailNormalizado).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
 
-    private static Guid Autor(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores) =>
+    internal static Guid Autor(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores) =>
         Guid.TryParse(utilizadores.GetUserId(quem), out var id) ? id : Guid.Empty;
 
     // Estratégia, transacção, operação e commit; os catch só traduzem as recusas do GestorAcessos, o resto sobe (500).

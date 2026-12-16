@@ -31,6 +31,7 @@ public static class Comandos
         servicos.AddSingleton(TimeProvider.System);
         servicos.AddScoped<Numerador>();
         servicos.AddSiGestao<ComunidadeDbContext>();
+        servicos.AddPermissoes();
     }
 
     /// <summary>Regista os serviços, as chaves da Data Protection (em <c>ProteccaoDados:Pasta</c>, se indicada) e monta o pipeline e os endpoints da API.</summary>
@@ -155,6 +156,15 @@ public static class Comandos
             }
         }
 
+        if (escolhido is not null && escolhido.CriarUtilizadores().Count > 0)
+        {
+            palavraPasse = await LerPalavraPasseAsync(entrada, erro);
+            if (palavraPasse is null)
+            {
+                return 1;
+            }
+        }
+
         await using var app = ConstruirHost(builder, sgbd, cadeia);
 
         if (!migrar && !semear && !criarAdministrador)
@@ -173,10 +183,24 @@ public static class Comandos
                 return 1;
             }
 
+            Func<string>? calcularHash = null;
+            var gestorSemear = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            if (palavraPasse is not null)
+            {
+                var modelo = escolhido!.CriarUtilizadores()[0];
+                var utilizadorModelo = new Utilizador(modelo.Nome, modelo.Email);
+                if (await ValidarPalavraPasseAsync(gestorSemear, utilizadorModelo, palavraPasse, erro) is { } recusa)
+                {
+                    return recusa;
+                }
+
+                calcularHash = () => gestorSemear.PasswordHasher.HashPassword(utilizadorModelo, palavraPasse);
+            }
+
             try
             {
                 var opcoes = ambito.ServiceProvider.GetRequiredService<DbContextOptions<ComunidadeDbContext>>();
-                await Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), escolhido!);
+                await Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), escolhido!, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>(), calcularHash);
             }
             // Só a recusa do Semeador; os erros transitórios que o EF embrulha propagam-se com a pilha.
             catch (InvalidOperationException ex) when (ex.InnerException is null)
@@ -192,14 +216,9 @@ public static class Comandos
         if (criarAdministrador)
         {
             var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
-            foreach (var validador in gestor.PasswordValidators)
+            if (await ValidarPalavraPasseAsync(gestor, administrador!, palavraPasse!, erro) is { } recusa)
             {
-                var validacao = await validador.ValidateAsync(gestor, administrador!, palavraPasse!);
-                if (!validacao.Succeeded)
-                {
-                    await erro.WriteLineAsync(string.Join(" ", validacao.Errors.Select(e => e.Description)));
-                    return 1;
-                }
+                return recusa;
             }
 
             if ((await contexto.Database.GetPendingMigrationsAsync()).Any())
@@ -228,6 +247,22 @@ public static class Comandos
         await contexto.Database.MigrateAsync();
         await saida.WriteLineAsync("Migrações aplicadas.");
         return 0;
+    }
+
+    /// <summary>Corre os validadores de palavra-passe; devolve 1 (e explica em <paramref name="erro"/>) se algum recusar, ou nulo se passar.</summary>
+    private static async Task<int?> ValidarPalavraPasseAsync(UserManager<Utilizador> gestor, Utilizador utilizador, string palavraPasse, TextWriter erro)
+    {
+        foreach (var validador in gestor.PasswordValidators)
+        {
+            var validacao = await validador.ValidateAsync(gestor, utilizador, palavraPasse);
+            if (!validacao.Succeeded)
+            {
+                await erro.WriteLineAsync(string.Join(" ", validacao.Errors.Select(e => e.Description)));
+                return 1;
+            }
+        }
+
+        return null;
     }
 
     private static bool PareceOpcao([System.Diagnostics.CodeAnalysis.NotNullWhen(false)] string? valor) =>

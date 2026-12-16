@@ -8,6 +8,9 @@ public sealed class GeradorDadosFicticios
     private static readonly string[] _apelidos =
         ["Machava", "Sitoe", "Mondlane", "Cossa", "Tembe", "Chissano", "Macuacua", "Nhaca", "Muianga", "Bila"];
 
+    private static readonly string[] _nomesProprios =
+        ["Ana", "Carlos", "Fátima", "Joaquim", "Lurdes", "Manuel", "Rita", "Samora", "Telma", "Zacarias"];
+
     private static readonly string[] _lugares =
         ["Maputo", "Matola", "Beira", "Nampula", "Quelimane", "Tete", "Xai-Xai", "Inhambane", "Pemba", "Lichinga"];
 
@@ -18,6 +21,9 @@ public sealed class GeradorDadosFicticios
 
     /// <summary>Cria um gerador; a mesma semente dá sempre a mesma sequência.</summary>
     public GeradorDadosFicticios(int semente) => _aleatorio = new Random(semente);
+
+    /// <summary>Gera o nome de pessoa seguinte (nome próprio e apelido).</summary>
+    public string GerarNomePessoa() => $"{_nomesProprios[_aleatorio.Next(_nomesProprios.Length)]} {_apelidos[_aleatorio.Next(_apelidos.Length)]}";
 
     /// <summary>Gera a empresa seguinte (país MZ, NUIT único neste gerador).</summary>
     public Empresa GerarEmpresa()

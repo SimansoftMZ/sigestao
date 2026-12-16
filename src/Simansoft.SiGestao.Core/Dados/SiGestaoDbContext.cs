@@ -9,7 +9,7 @@ using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões e acessos), as datas em UTC, a versão e o isolamento entre empresas.
+/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as datas em UTC, a versão e o isolamento entre empresas.
 /// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.
 /// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».</summary>
 [CLSCompliant(false)]
@@ -83,6 +83,14 @@ public abstract class SiGestaoDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_Acesso_Utilizador");
         acesso.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Acesso.UtilizadorId)], "IX_Acesso_Empresa_Utilizador").IsUnique();
+        var convite = modelBuilder.EntidadeDeEmpresa<Convite>(this)
+            .ReferenciaDeEmpresa<Convite, Perfil>(c => c.PerfilId, DeleteBehavior.ClientSetNull);
+        convite.Property(c => c.Email).HasMaxLength(256);
+        convite.Property(c => c.EmailNormalizado).HasMaxLength(256);
+        convite.HasOne<Utilizador>().WithMany().HasForeignKey(c => c.ConvidadoPorId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_Convite_ConvidadoPor");
+        convite.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Convite.EmailNormalizado)], "IX_Convite_Empresa_Email");
     }
 
     /// <inheritdoc />

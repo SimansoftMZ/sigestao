@@ -52,6 +52,9 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(0, await contexto.Set<Perfil>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<PerfilPermissao>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<Acesso>().CountAsync(ct));
+        Assert.Contains(migracoes, m => m.EndsWith("_AutoRegisto", StringComparison.Ordinal));
+        Assert.Equal(0, await contexto.Set<Convite>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<Utilizador>().CountAsync(u => u.EmailConfirmado, ct));
         Assert.Equal("date", await TipoDaColunaAsync(contexto, "ContadorSerie", "UltimaData", ct));
     }
 

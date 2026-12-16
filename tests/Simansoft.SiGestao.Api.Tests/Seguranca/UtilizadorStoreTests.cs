@@ -16,7 +16,6 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
         Delete,
         OutroEmail,
         OutroNome,
-        ConfirmarEmail,
     }
 
     public enum Gravacao
@@ -27,7 +26,7 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, Gravacao>> CasosGravacao => Sgbds.Com(Gravacao.Create, Gravacao.Update);
 
-    public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacao => Sgbds.Com(Operacao.Delete, Operacao.OutroEmail, Operacao.OutroNome, Operacao.ConfirmarEmail);
+    public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacao => Sgbds.Com(Operacao.Delete, Operacao.OutroEmail, Operacao.OutroNome);
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
@@ -241,6 +240,50 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EmailConfirmado_LigarEDesligar_GravaELeComCarimboNovo(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.False(antes.EmailConfirmado);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var store = (IUserEmailStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+            Assert.False(await store.GetEmailConfirmedAsync(carregado, ct));
+            await store.SetEmailConfirmedAsync(carregado, true, ct);
+            Assert.True((await store.UpdateAsync(carregado, ct)).Succeeded);
+        }
+
+        var ligado = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        Assert.True(ligado.EmailConfirmado);
+        Assert.NotEqual(antes.CarimboSeguranca, ligado.CarimboSeguranca);
+        Assert.Equal(antes.Versao + 1, ligado.Versao);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var novo = (await gestor.FindByIdAsync(utilizador.Id.ToString()))!;
+            Assert.True(await gestor.IsEmailConfirmedAsync(novo));
+        }
+
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var store = (IUserEmailStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+            await store.SetEmailConfirmedAsync(carregado, false, ct);
+            Assert.True((await store.UpdateAsync(carregado, ct)).Succeeded);
+        }
+
+        var desligado = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        Assert.False(desligado.EmailConfirmado);
+        Assert.NotEqual(ligado.CarimboSeguranca, desligado.CarimboSeguranca);
+    }
+
+    [Theory]
     [MemberData(nameof(CasosOperacao))]
     public async Task Store_OperacaoNaoSuportada_LancaNotSupportedException(string sgbd, Operacao operacao)
     {
@@ -257,8 +300,7 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
             {
                 Operacao.Delete => store.DeleteAsync(carregado, ct),
                 Operacao.OutroEmail => ((IUserEmailStore<Utilizador>)store).SetEmailAsync(carregado, "outro@exemplo.test", ct),
-                Operacao.OutroNome => store.SetUserNameAsync(carregado, "outro@exemplo.test", ct),
-                _ => ((IUserEmailStore<Utilizador>)store).SetEmailConfirmedAsync(carregado, true, ct),
+                _ => store.SetUserNameAsync(carregado, "outro@exemplo.test", ct),
             });
         }
 

@@ -45,6 +45,7 @@ public abstract class SiGestaoDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Empresa>(e =>
         {
+            e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Nome).HasMaxLength(200);
             e.Property(x => x.Pais).HasMaxLength(2);
             e.Property(x => x.NumeroFiscal).HasMaxLength(20);
@@ -61,6 +62,7 @@ public abstract class SiGestaoDbContext : DbContext
             .IsUnique();
         modelBuilder.Entity<Utilizador>(u =>
         {
+            u.Property(x => x.Id).ValueGeneratedNever();
             u.Property(x => x.Nome).HasMaxLength(200);
             u.Property(x => x.Email).HasMaxLength(256);
             u.Property(x => x.EmailNormalizado).HasMaxLength(256);

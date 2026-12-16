@@ -119,4 +119,82 @@ public class DemonstracaoTests
 
         Assert.Equal(23, empresas.Select(e => e.NumeroFiscal).Distinct().Count());
     }
+
+    [Fact]
+    public void CriarUtilizadores_Sempre_VinteOitoComEmailsUnicosEmExemploTest()
+    {
+        var utilizadores = new Demonstracao().CriarUtilizadores();
+
+        Assert.Equal(28, utilizadores.Count);
+        Assert.Equal(28, utilizadores.Select(u => u.Email.ToUpperInvariant()).Distinct().Count());
+        Assert.All(utilizadores, u => Assert.EndsWith("@exemplo.test", u.Email, StringComparison.OrdinalIgnoreCase));
+        var administrador = Assert.Single(utilizadores, u => u.AdministradorInstalacao);
+        Assert.Equal("admin@exemplo.test", administrador.Email);
+    }
+
+    [Fact]
+    public void CriarUtilizadores_DuasExecucoes_Iguais()
+    {
+        var a = new Demonstracao().CriarUtilizadores();
+        var b = new Demonstracao().CriarUtilizadores();
+
+        Assert.Equal(28, a.Count);
+        Assert.Equal(a.Select(u => (u.Nome, u.Email)), b.Select(u => (u.Nome, u.Email)));
+    }
+
+    [Fact]
+    public void CriarPerfis_EmpresasFixas_ITEConsulta()
+    {
+        var cenario = new Demonstracao();
+
+        var fixas = cenario.CriarEmpresas().Take(3).ToList();
+
+        Assert.Equal(3, fixas.Count);
+        Assert.All(fixas, e =>
+        {
+            var perfis = cenario.CriarPerfis(e);
+            Assert.Equal(["IT", "Consulta"], perfis.Select(p => p.Nome));
+            Assert.Equal(["Acessos.Gerir", "Utilizadores.RedefinirPalavraPasse"], perfis[0].Permissoes.Order(StringComparer.Ordinal));
+            Assert.Empty(perfis[1].Permissoes);
+        });
+    }
+
+    [Fact]
+    public void CriarPerfis_EmpresasGeradasOuOutra_Nenhum()
+    {
+        var cenario = new Demonstracao();
+        var geradas = cenario.CriarEmpresas().Skip(3).ToList();
+        var outra = new Empresa("Empresa PT, Lda", "PT", "400000001", "Europe/Lisbon");
+
+        Assert.Equal(20, geradas.Count);
+        Assert.All(geradas, e => Assert.Empty(cenario.CriarPerfis(e)));
+        Assert.Empty(cenario.CriarPerfis(outra));
+    }
+
+    [Fact]
+    public void CriarAcessos_Cenario_VinteNoveCoerentes()
+    {
+        var cenario = new Demonstracao();
+        var empresas = cenario.CriarEmpresas();
+        var emails = cenario.CriarUtilizadores().Select(u => u.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var porEmpresa = empresas.Select(e => (Empresa: e, Acessos: cenario.CriarAcessos(e), Perfis: cenario.CriarPerfis(e))).ToList();
+
+        Assert.Equal(29, porEmpresa.Sum(x => x.Acessos.Count));
+        foreach (var (_, acessos, perfis) in porEmpresa)
+        {
+            Assert.All(acessos, a =>
+            {
+                Assert.Contains(a.Email, emails);
+                Assert.True(a.Perfil == "Administrador" || perfis.Any(p => p.Nome == a.Perfil), a.Perfil);
+            });
+            if (acessos.Count > 0)
+            {
+                Assert.Contains(acessos, a => a.Perfil == "Administrador");
+            }
+        }
+
+        Assert.All(porEmpresa.Take(3), x => Assert.Contains(
+            x.Acessos, a => a.Email.StartsWith("contabilista@", StringComparison.OrdinalIgnoreCase) && a.Perfil == "Consulta"));
+    }
 }

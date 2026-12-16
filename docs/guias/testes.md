@@ -211,8 +211,9 @@ Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só compo
 O `Simansoft.SiGestao.SampleData` gera dados fictícios para os testes e para as demonstrações. Refere só o `Core`.
 
 - **`GeradorDadosFicticios`:** gera empresas a partir de uma semente (`int`). A mesma semente dá as mesmas empresas, pela mesma ordem. Os nomes vêm de listas no código, o país é `MZ` e o NUIT tem 9 algarismos, único dentro do gerador. Não usa o Bogus.
-- **`Cenario`** (pasta `Cenarios/`): conjunto de dados com nome. `CriarEmpresas()` devolve instâncias novas em cada chamada, e `CriarSeries(Empresa)` as séries de cada empresa (por omissão, nenhuma). Há o cenário `Demonstracao`: três empresas fixas, fáceis de reconhecer numa demonstração, e vinte geradas com a semente 42. São 23 empresas e 26 séries: `FT A` e `NC A` nas três fixas, e `FT A` nas vinte geradas. O `Demonstracao` só dá séries a estas 23 empresas, que reconhece pelo país e pelo NUIT; qualquer outra não recebe nenhuma. A `FT A` da primeira fixa (`400000001`) continua do 1234, com última data 2026-06-30; por isso a próxima factura de 2026 dessa série é a `FT A2026/1235`.
-- **`Semeador`:** grava um cenário numa base sem empresas. As empresas gravam-se com um contexto sem empresa activa, e as séries de cada empresa com um contexto próprio, com essa empresa activa. Tudo corre na mesma ligação e na mesma transacção serializável, por isso grava-se por inteiro ou não se grava. Recusa uma base que já tenha empresas.
+- **`Cenario`** (pasta `Cenarios/`): conjunto de dados com nome. `CriarEmpresas()` devolve instâncias novas em cada chamada, e `CriarSeries(Empresa)` as séries de cada empresa (por omissão, nenhuma). Também pode dar utilizadores (`CriarUtilizadores()`, sem palavra-passe), perfis (`CriarPerfis(Empresa)`, sem o Administrador) e acessos (`CriarAcessos(Empresa)`), por omissão nenhum. Há o cenário `Demonstracao`: três empresas fixas, fáceis de reconhecer numa demonstração, e vinte geradas com a semente 42. São 23 empresas e 26 séries: `FT A` e `NC A` nas três fixas, e `FT A` nas vinte geradas. O `Demonstracao` só dá séries a estas 23 empresas, que reconhece pelo país e pelo NUIT; qualquer outra não recebe nenhuma. A `FT A` da primeira fixa (`400000001`) continua do 1234, com última data 2026-06-30; por isso a próxima factura de 2026 dessa série é a `FT A2026/1235`.
+- **Utilizadores do `Demonstracao`:** 28 contas com emails únicos em `@exemplo.test`: `admin@exemplo.test` (administrador da instalação), e, nas três fixas, `admin.<nuit>@` e `operador.<nuit>@`; `contabilista@exemplo.test`, que tem acesso às três fixas; e `admin.<nuit>@` em cada empresa gerada. Os nomes vêm de um `GeradorDadosFicticios(42)` próprio, pedidos sempre pela mesma ordem, por isso são os mesmos em todas as execuções. Ficam 29 perfis (um Administrador por empresa, 23, mais «IT» e «Consulta» nas fixas) e 29 acessos.
+- **`Semeador`:** grava um cenário numa base sem empresas nem utilizadores. Recebe o `CatalogoPermissoes` da distro e uma função `calcularHash` (obrigatória se o cenário tem utilizadores), que devolve o hash da palavra-passe com sal novo em cada chamada: a palavra-passe nunca entra no `SampleData`. Os hashes calculam-se antes da transacção, para que o PBKDF2 não segure bloqueios. As empresas gravam-se com um contexto sem empresa activa, e as séries, perfis e acessos de cada empresa com um contexto próprio, com essa empresa activa. Tudo corre na mesma ligação e na mesma transacção serializável, por isso grava-se por inteiro ou não se grava. Recusa uma base que já tenha empresas ou utilizadores.
 
 **Testes.** O `tests/Simansoft.SiGestao.SampleData.Tests` são unitários e correm sem Docker:
 
@@ -220,7 +221,7 @@ O `Simansoft.SiGestao.SampleData` gera dados fictícios para os testes e para as
 dotnet test tests/Simansoft.SiGestao.SampleData.Tests
 ```
 
-Cobrem a semente (o primeiro NUIT da semente 42 está fixado no teste), os NUIT válidos e únicos, e as empresas e as séries do `Demonstracao`. O `SemearTests.cs` do `Comunidade.Tests` corre o `semear` nos dois SGBD e precisa de Docker, como os testes de `migrar`.
+Cobrem a semente (o primeiro NUIT da semente 42 está fixado no teste), os NUIT válidos e únicos, e as empresas, as séries, os utilizadores, os perfis e os acessos do `Demonstracao`. O `SemearTests.cs` do `Comunidade.Tests` corre o `semear` nos dois SGBD e precisa de Docker, como os testes de `migrar`; grava o `Demonstracao` por inteiro, confere os acessos por NUIT, e confirma que a palavra-passe não aparece na saída nem no erro.
 
 **Montar uma demonstração.** Com PostgreSQL 19 num contentor:
 
@@ -233,6 +234,8 @@ dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demon
 ```
 
 O `migrar` cria a base `demo` se ela não existir. Se o `migrar` falhar logo após o arranque, espera uns segundos: o PostgreSQL ainda não aceita ligações. Com SQL Server, usa-se `$env:Sgbd = "SqlServer"` e a cadeia desse SGBD.
+
+O `semear --cenario Demonstracao` cria 28 contas, todas com a mesma palavra-passe, que o comando pede antes de ligar à base (duas vezes, sem eco, num terminal). Com entrada redireccionada, passa-se a palavra-passe pela entrada padrão, como se indica em [criar uma distro](criar-uma-distro.md#semear-um-cenário-semear). A conta `admin@exemplo.test` entra com ela no endpoint `POST /v1/seguranca/autenticacao/entrar`. Não se usa esta palavra-passe fora de uma demonstração.
 
 Para repetir a demonstração, apaga-se o contentor (`docker rm -f sigestao-demo`) e arranca-se outro. Um `semear` numa base com empresas é recusado.
 

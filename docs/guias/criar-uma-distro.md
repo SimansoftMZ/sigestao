@@ -144,11 +144,18 @@ Sem argumentos, o executável arranca o host web, que serve a API de `/v1/segura
 dotnet run --project src/Simansoft.SiGestao.Comunidade -- semear --cenario Demonstracao
 ```
 
-O comando `semear` aplica um cenário (ver [testes](testes.md#dados-fictícios)) a uma base sem empresas. A opção também se escreve `--cenario=Demonstracao`, e a chave `cenario` pode vir de variável de ambiente, como o `Sgbd`. Em sucesso escreve «Cenário Demonstracao aplicado.» e sai com 0. Recusa, com código 1 e mensagem em português, nestes casos, por esta ordem:
+O comando `semear` aplica um cenário (ver [testes](testes.md#dados-fictícios)) a uma base sem empresas nem utilizadores. A opção também se escreve `--cenario=Demonstracao`, e a chave `cenario` pode vir de variável de ambiente, como o `Sgbd`. Em sucesso escreve «Cenário Demonstracao aplicado.» e sai com 0.
+
+Um cenário com utilizadores, como o `Demonstracao`, lê antes de ligar à base a palavra-passe que esses utilizadores vão ter, pela entrada padrão. Lê-se como a do `criar-administrador`: num terminal, pede-a duas vezes, sem eco; redireccionada, lê-se uma linha. As formas de a redireccionar e o que não se faz estão na secção [criar-administrador](#criar-o-primeiro-administrador-criar-administrador), e valem aqui do mesmo modo. Todos os utilizadores do cenário ficam com essa palavra-passe, e nenhum a tem de mudar no primeiro acesso; por isso o `Demonstracao` serve só para bases de demonstração, nunca para uma base real. Um cenário sem utilizadores não lê a entrada.
+
+Recusa, com código 1 e mensagem em português, nestes casos, por esta ordem:
 
 - **Cenário em falta ou inexistente:** escreve os cenários disponíveis e não liga à base.
+- **Palavra-passe em falta** (cenário com utilizadores): «Indique a palavra-passe pela entrada padrão; não se aceita como argumento.», ou «As palavras-passe não coincidem.» num terminal. Não liga à base.
 - **Migrações pendentes:** manda correr `migrar` primeiro.
+- **Palavra-passe que não cumpre as regras do host:** as do `criar-administrador`; a mensagem vem do validador.
 - **Base com empresas:** o `semear` só corre numa base sem empresas, e não altera nada.
+- **Base com utilizadores:** «A base já tem utilizadores; o semear só corre numa base vazia.», e não altera nada. É o caso de uma base com o administrador criado pelo `criar-administrador`; o `semear` só corre numa base nova.
 
 Dois `semear` ao mesmo tempo na mesma base: a transacção serializável faz o SGBD recusar um deles (falha de serialização no PostgreSQL, *deadlock* no SQL Server). Esse sai com excepção não tratada e código diferente de zero, e não grava nada. A base fica só com os dados de um dos dois.
 
@@ -197,6 +204,35 @@ O primeiro acesso faz-se pelo endpoint `entrar` (`POST /v1/seguranca/autenticaca
 
 Um cenário próprio deriva de `Cenario` (namespace `Simansoft.SiGestao.SampleData.Cenarios`). Tem um `Nome` único e cria instâncias novas em cada chamada. As séries são opcionais: `CriarSeries(Empresa)` devolve as séries de uma empresa como `SerieFicticia`, e por omissão não devolve nenhuma.
 
+Os utilizadores, os perfis e os acessos também são opcionais, e por omissão não há nenhum:
+
+- `CriarUtilizadores()` devolve os `UtilizadorFicticio` (nome, email e, se for o caso, `AdministradorInstalacao`). Não têm palavra-passe: o `semear` pede-a e aplica-a a todos.
+- `CriarPerfis(Empresa)` devolve os `PerfilFicticio` (nome e permissões) de uma empresa. O perfil Administrador não entra aqui: cada empresa com acessos tem-no implícito.
+- `CriarAcessos(Empresa)` devolve os `AcessoFicticio` (email e perfil) de uma empresa. O perfil é «Administrador» ou um nome de `CriarPerfis`.
+
+Regras que o `semear` aplica, e que recusam o cenário sem gravar nada:
+
+- Cada empresa com acessos tem de ter pelo menos um acesso «Administrador». O primeiro deles é o autor dos restantes; sem ele, lança `InvalidOperationException`.
+- Os emails dos acessos têm de existir em `CriarUtilizadores()`, e os nomes de perfil têm de existir em `CriarPerfis` ou ser «Administrador»; senão, lança `InvalidOperationException`.
+- As permissões dos perfis são validadas contra o catálogo da distro, que o `AddPermissoes()` regista.
+
+```csharp
+public override IReadOnlyList<UtilizadorFicticio> CriarUtilizadores() =>
+[
+    new("Ana Mucavele", "loja.admin@exemplo.test"),
+    new("Tomás Chissano", "loja.vendas@exemplo.test"),
+];
+
+public override IReadOnlyList<PerfilFicticio> CriarPerfis(Empresa empresa) =>
+    [new PerfilFicticio("Vendas", ["Acessos.Gerir"])];
+
+public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) =>
+[
+    new AcessoFicticio("loja.admin@exemplo.test", "Administrador"),
+    new AcessoFicticio("loja.vendas@exemplo.test", "Vendas"),
+];
+```
+
 ```csharp
 public sealed class Lojas : Cenario
 {
@@ -228,6 +264,8 @@ public override IReadOnlyList<SerieFicticia> CriarSeries(Empresa empresa) => emp
 };
 ```
 
+O mesmo vale para os utilizadores e os acessos: os acessos das empresas do `Demonstracao` referem os utilizadores dele (`admin.<nuit>@exemplo.test`, `operador.<nuit>@exemplo.test`, `contabilista@exemplo.test`). Quem junta essas empresas tem de incluir também os utilizadores, os perfis e os acessos do `Demonstracao` nos seus métodos, e os emails não se podem repetir.
+
 ## Opções do contexto
 
 As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `SiGestaoDbContext` está selado: a distro não o pode sobrepor. O `IsolamentoInterceptor` é sempre acrescentado por ele, quer as opções venham do host quer da fábrica.
@@ -248,11 +286,11 @@ Não se chama `UseNpgsql` ou `UseSqlServer` à parte: o `Sgbd.Configurar` já es
 
 ## Repetição automática
 
-Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`, porque a estratégia com repetição não aceita transacções abertas pelo utilizador fora dela. A transacção em que se numera, e a chamada ao `Semeador.SemearAsync`, ficam dentro do corpo, que se repete por inteiro; por isso os contextos criam-se dentro do corpo. Um `semear` com repetição automática:
+Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`, porque a estratégia com repetição não aceita transacções abertas pelo utilizador fora dela. A transacção em que se numera, e a chamada ao `Semeador.SemearAsync`, ficam dentro do corpo, que se repete por inteiro; por isso os contextos criam-se dentro do corpo. Um `semear` com repetição automática, em que `catalogo` é o `CatalogoPermissoes` do host e `calcularHash` é a função que o `semear` do host passa (nula num cenário sem utilizadores):
 
 ```csharp
 var estrategia = contexto.Database.CreateExecutionStrategy();
-await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), cenario));
+await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), cenario, catalogo, calcularHash));
 ```
 
 ## Testes

@@ -190,10 +190,16 @@ public class RedefinicaoTests(ContentoresSgbd contentores)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var c = await AcessosTests.PrepararAsync(host);
-        var outraEmpresa = await host.CriarEmpresaAsync(c.Administrador.Id);
-        await host.DarAcessoAsync(outraEmpresa, c.Administrador.Id, c.Consulta.Id);
         var acessoAlvo = await host.LerAcessoAsync(c.Empresa, c.Consulta.Id);
-        var acessoDeOutra = await host.LerAcessoAsync(outraEmpresa, c.Consulta.Id);
+        var acessoDeOutra = acessoAlvo;
+        if (caso == Recusa.AcessoDeOutraEmpresa)
+        {
+            // Só neste caso o alvo tem acesso a uma empresa do autor sem acesso: nos outros, a recusa 403 viria antes da validação.
+            var outraEmpresa = await host.CriarEmpresaAsync(c.Administrador.Id);
+            await host.DarAcessoAsync(outraEmpresa, c.Administrador.Id, c.Consulta.Id);
+            acessoDeOutra = await host.LerAcessoAsync(outraEmpresa, c.Consulta.Id);
+        }
+
         // A palavra-passe igual à actual não pode contar como tentativa falhada.
         await host.BloquearAsync(c.Consulta.Id);
         var antes = await EstadoAsync(host, c.Consulta.Id);

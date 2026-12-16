@@ -68,7 +68,7 @@ internal static class AutenticacaoEndpoints
         return resultado.Succeeded ? TypedResults.Empty : Recusar(MensagemGenerica);
     }
 
-    private static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)
+    internal static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)
     {
         try
         {

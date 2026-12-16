@@ -18,6 +18,11 @@ public static class GestorAcessos
     /// <summary>Mensagem da recusa de deixar a instalação sem administrador activo.</summary>
     public const string MensagemUltimoAdministradorInstalacao = "A instalação tem de ficar com pelo menos um administrador activo.";
 
+    internal const string MensagemNaoCabe = "O perfil não cabe nas permissões do autor.";
+    internal const string MensagemSemAcesso = "O autor não tem acesso à empresa activa.";
+    internal const string MensagemJaTemAcesso = "O utilizador já tem acesso à empresa activa.";
+    internal const string MensagemUltimoAdministrador = "A empresa tem de ficar com pelo menos um acesso com o perfil Administrador.";
+
     /// <summary>Cria o perfil Administrador da empresa activa e o acesso do utilizador a ele.</summary>
     /// <param name="contexto">Contexto com transacção activa, sem alterações pendentes e com empresa activa.</param>
     /// <param name="utilizadorId">Utilizador que fica com o perfil Administrador.</param>
@@ -79,7 +84,7 @@ public static class GestorAcessos
 
         if (await contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == utilizadorId, ct).ConfigureAwait(false))
         {
-            throw new InvalidOperationException("O utilizador já tem acesso à empresa activa.");
+            throw new InvalidOperationException(MensagemJaTemAcesso);
         }
 
         var acesso = new Acesso(utilizadorId, perfilId);
@@ -334,17 +339,17 @@ public static class GestorAcessos
     {
         if (await contexto.Set<Acesso>().AsNoTracking().CountAsync(a => a.PerfilId == perfilAdministradorId, ct).ConfigureAwait(false) <= 1)
         {
-            throw new InvalidOperationException("A empresa tem de ficar com pelo menos um acesso com o perfil Administrador.");
+            throw new InvalidOperationException(MensagemUltimoAdministrador);
         }
     }
 
     // Num autor Administrador cabe tudo; o Administrador só cabe num Administrador.
-    private static bool Cabe((bool Administrador, HashSet<string> Codigos) perfil, (bool Administrador, HashSet<string> Codigos) autor) =>
+    internal static bool Cabe((bool Administrador, HashSet<string> Codigos) perfil, (bool Administrador, HashSet<string> Codigos) autor) =>
         autor.Administrador || (!perfil.Administrador && perfil.Codigos.IsSubsetOf(autor.Codigos));
 
-    private static UnauthorizedAccessException NaoCabe() => new("O perfil não cabe nas permissões do autor.");
+    private static UnauthorizedAccessException NaoCabe() => new(MensagemNaoCabe);
 
-    private static UnauthorizedAccessException SemAcesso() => new("O autor não tem acesso à empresa activa.");
+    private static UnauthorizedAccessException SemAcesso() => new(MensagemSemAcesso);
 
     private static void Largar<T>(SiGestaoDbContext contexto, Guid id)
         where T : Entidade

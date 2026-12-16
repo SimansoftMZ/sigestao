@@ -138,7 +138,7 @@ public class GestorConvitesTests(ContentoresSgbd contentores)
             _ => GestorConvites.AceitarAsync(contexto, convite.Id, 1, conta.Id, Relogio, Ct),
         };
 
-    private static Task PassoAsync(ContextoTeste contexto, Passo passo, Guid autorId, Guid conviteId, TimeProvider relogio) =>
+    private static Task<Convite> PassoAsync(ContextoTeste contexto, Passo passo, Guid autorId, Guid conviteId, TimeProvider relogio) =>
         passo == Passo.Cancelar
             ? GestorConvites.CancelarAsync(contexto, autorId, conviteId, Ct)
             : GestorConvites.ReenviarAsync(contexto, autorId, conviteId, relogio, Ct);

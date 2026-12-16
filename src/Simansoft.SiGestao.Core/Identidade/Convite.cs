@@ -48,7 +48,7 @@ public sealed class Convite : EntidadeDeEmpresa
     public Guid ConvidadoPorId { get; private set; }
 
     /// <summary>Instante, em UTC, a partir do qual o convite deixa de valer.</summary>
-    public DateTime ExpiraEm { get; private set; }
+    public DateTime ExpiraEm { get; internal set; }
 
     /// <summary>Estado do convite.</summary>
     public EstadoConvite Estado { get; internal set; }

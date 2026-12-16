@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -112,11 +113,13 @@ public sealed class HostApi : IAsyncDisposable
         configurar?.Invoke(construtor.Services);
 
         var aplicacao = construtor.Build();
+        IpTeste.Usar(aplicacao);
         aplicacao.UseSiGestao();
         var v1 = aplicacao.MapSiGestao();
 
         // Endpoints de prova das exigências (interpretação 7 do plano).
         v1.MapGet("/teste/autenticado", () => "ok");
+        v1.MapGet("/teste/publico", () => "ok").AllowAnonymous().RequireRateLimiting("publico");
         v1.MapGet("/teste/empresa", (EmpresaActual empresa) => empresa.Id.ToString()).ExigeEmpresa();
         v1.MapGet("/teste/permissao", () => "ok").ExigePermissao("Teste.Ler");
         v1.MapGet("/teste/instalacao", () => "ok").ExigeAdministradorInstalacao();
@@ -165,19 +168,30 @@ public sealed class HostApi : IAsyncDisposable
         return utilizador;
     }
 
-    /// <summary>Chama <c>entrar</c>; <paramref name="email"/> ou <paramref name="palavraPasse"/> podem ser nulos para testar a validação.</summary>
-    public Task<HttpResponseMessage> EntrarAsync(string? email, string? palavraPasse) =>
-        Cliente.PostAsync(
+    /// <summary>Chama <c>entrar</c>; <paramref name="email"/> ou <paramref name="palavraPasse"/> podem ser nulos para testar a validação. O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public Task<HttpResponseMessage> EntrarAsync(string? email, string? palavraPasse, string? ip = null) =>
+        PostarAsync(
             "/v1/seguranca/autenticacao/entrar",
             JsonContent.Create(new PedidoEntrar(email!, palavraPasse!), SiGestaoJsonContext.Default.PedidoEntrar),
-            TestContext.Current.CancellationToken);
+            ip);
 
-    /// <summary>Chama <c>renovar</c>.</summary>
-    public Task<HttpResponseMessage> RenovarAsync(string? tokenRenovacao) =>
-        Cliente.PostAsync(
+    /// <summary>Chama <c>renovar</c>. O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public Task<HttpResponseMessage> RenovarAsync(string? tokenRenovacao, string? ip = null) =>
+        PostarAsync(
             "/v1/seguranca/autenticacao/renovar",
             JsonContent.Create(new PedidoRenovar(tokenRenovacao!), SiGestaoJsonContext.Default.PedidoRenovar),
-            TestContext.Current.CancellationToken);
+            ip);
+
+    private Task<HttpResponseMessage> PostarAsync(string rota, HttpContent corpo, string? ip)
+    {
+        var pedido = new HttpRequestMessage(HttpMethod.Post, rota) { Content = corpo };
+        if (ip is not null)
+        {
+            pedido.Headers.Add(IpTeste.Cabecalho, ip);
+        }
+
+        return Cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+    }
 
     /// <summary>Entra com a <see cref="PalavraPasseDeTeste"/> (ou a indicada) e devolve os tokens de acesso e de renovação.</summary>
     public async Task<(string Acesso, string Renovacao)> ObterTokensAsync(Utilizador utilizador, string? palavraPasse = null)

@@ -34,6 +34,9 @@ public sealed partial class HostComunidade : IAsyncDisposable
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
+    /// <summary>Servidor de teste, para enviar pedidos com a origem e os cabeçalhos à escolha.</summary>
+    public TestServer Servidor => _aplicacao.GetTestServer();
+
     /// <summary>Protector dos bilhetes bearer do host: o que o esquema bearer aceita ou recusa.</summary>
     public ISecureDataFormat<AuthenticationTicket> ProtectorBearer =>
         Servicos.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(IdentityConstants.BearerScheme).BearerTokenProtector;

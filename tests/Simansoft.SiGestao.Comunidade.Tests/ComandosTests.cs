@@ -1,9 +1,11 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -215,6 +217,38 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(200, (int)eu.StatusCode);
         using var corpo = System.Text.Json.JsonDocument.Parse(await eu.Content.ReadAsStringAsync(ct));
         Assert.Equal(email, corpo.RootElement.GetProperty("email").GetString());
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1", "10.0.0.1", "203.0.113.9")]
+    [InlineData("10.0.0.1", "192.0.2.5", "192.0.2.5")]
+    [InlineData(null, "127.0.0.1", "127.0.0.1")]
+    public async Task ConstruirHost_ProxiesConfiaveis_IpDoForwardedFor(string? proxy, string origem, string esperado)
+    {
+        var configuracao = proxy is null ? null : new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = proxy };
+        await using var host = await HostComunidade.CriarAsync(
+            configuracao,
+            mapearExtra: a => a.MapGet("/teste/ip", (HttpContext c) => c.Connection.RemoteIpAddress?.ToString()).AllowAnonymous());
+
+        var contexto = await host.Servidor.SendAsync(c =>
+        {
+            c.Request.Method = "GET";
+            c.Request.Path = "/teste/ip";
+            c.Connection.RemoteIpAddress = IPAddress.Parse(origem);
+            c.Request.Headers["X-Forwarded-For"] = "203.0.113.9";
+        }, TestContext.Current.CancellationToken);
+
+        using var leitor = new StreamReader(contexto.Response.Body);
+        Assert.Equal(esperado, await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ConstruirHost_ProxyInvalido_Lanca()
+    {
+        var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            HostComunidade.CriarAsync(new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = "abc" }));
+
+        Assert.Contains("ProxiesConfiaveis:0", excepcao.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -60,6 +60,19 @@ public class EmpresaTests
         Assert.Equal("Ferragens da Matola, Lda", empresa.Nome);
     }
 
+    [Fact]
+    public void Nome_CaracterNulo_LancaArgumentException()
+    {
+        var empresa = new Empresa("Ferragens da Matola, Lda", "MZ", "400000001", "Africa/Maputo");
+
+        var construtor = Assert.Throws<ArgumentException>(() => new Empresa("Empresa\0", "MZ", "400000001", "Africa/Maputo"));
+        var setter = Assert.Throws<ArgumentException>(() => empresa.Nome = "Empresa\0");
+
+        Assert.StartsWith("O nome deve ter entre 1 e 200 caracteres.", construtor.Message, StringComparison.Ordinal);
+        Assert.StartsWith("O nome deve ter entre 1 e 200 caracteres.", setter.Message, StringComparison.Ordinal);
+        Assert.Equal("Ferragens da Matola, Lda", empresa.Nome);
+    }
+
     public static TheoryData<string> FusosInvalidos => ["Africa/Xpto", "", "  ", new string('A', 51)];
 
     [Fact]

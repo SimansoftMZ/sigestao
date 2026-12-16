@@ -83,7 +83,7 @@ public sealed class Empresa : Entidade
 
     private static void ValidarNome(string nome)
     {
-        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 200)
+        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 200 || nome.Contains('\0'))
         {
             throw new ArgumentException("O nome deve ter entre 1 e 200 caracteres.", nameof(nome));
         }

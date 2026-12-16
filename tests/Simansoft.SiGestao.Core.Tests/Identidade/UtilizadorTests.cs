@@ -41,6 +41,21 @@ public class UtilizadorTests
     }
 
     [Fact]
+    public void Utilizador_CaracterNulo_LancaArgumentException()
+    {
+        var utilizador = Novo();
+
+        var email = Assert.Throws<ArgumentException>(() => new Utilizador("Ana", "a\0@exemplo.test"));
+        var nome = Assert.Throws<ArgumentException>(() => new Utilizador("Ana\0", "ana@exemplo.test"));
+        var setter = Assert.Throws<ArgumentException>(() => utilizador.Nome = "Ana\0");
+
+        Assert.StartsWith(MensagemEmail, email.Message, StringComparison.Ordinal);
+        Assert.StartsWith(MensagemNome, nome.Message, StringComparison.Ordinal);
+        Assert.StartsWith(MensagemNome, setter.Message, StringComparison.Ordinal);
+        Assert.Equal("Ana", utilizador.Nome);
+    }
+
+    [Fact]
     public void Construtor_DadosValidos_ActivoSemPalavraPasseComCarimbo()
     {
         var utilizador = Novo();

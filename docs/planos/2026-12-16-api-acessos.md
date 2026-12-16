@@ -92,3 +92,11 @@ Testador. Sem infra-estrutura nova. No `HostApi`: `CorpoDarAcesso(email?, perfil
 7. **Empresa sem perfil Administrador.** O `convencoes.md` traduz em 409; pela API é um estado impossível. **Recomendação:** sobe (500) e o documentador acerta a frase. Alternativa: mais uma constante e 409.
 8. **`ROADMAP.md`.** **Recomendação:** no pull request de documentação que o índice prevê depois desta fase. Alternativa: o documentador desta fase marca já o sub-projecto 3 como concluído.
 9. **Tamanho.** 10 ficheiros de produção (3 DTO novos) e 120 casos de integração, como a fase 9; o plano passa das 60 linhas pela tabela. **Recomendação:** não dividir. Alternativa: 10a = acessos (16 métodos), 10b = redefinição e extracção da fase 8.
+
+## Correcção do teste depois da revisão
+
+O `revisor-pr` encontrou que `RedefinirPalavraPasse_PorCaso_Responde400Ou404ENaoMuda` (`tests/Simansoft.SiGestao.Api.Tests/Seguranca/RedefinicaoTests.cs`) dava ao alvo acesso a uma outra empresa em todos os casos. Nessa empresa o autor (o «IT») não tinha acesso, por isso o 403 da redefinição, que é o correcto pelo plano, vinha antes dos 400 esperados em `Curta` e `IgualAActual`. O teste passou a dar esse acesso só no caso `AcessoDeOutraEmpresa`, o único em que a resposta esperada é o 404 do acesso de outra empresa. Sem mudança de código.
+
+## Achado N3 (para issue)
+
+- **Ordenação do `GET /v1/seguranca/acessos` (N3, decisão de produto).** A listagem ordena por `u.Nome` e depois por `a.Id`. A ordem por nome depende da colação de cada SGBD: por omissão, o PostgreSQL distingue maiúsculas e o SQL Server não, e os acentos também dependem da colação. A mesma lista pode vir em ordem diferente nos dois SGBD. Decidir se o contrato fixa a ordenação (por exemplo, por um nome normalizado, ou só por `Id`) ou se a ordem por nome fica como apresentação. Não bloqueia esta fase. O `GET /v1/seguranca/utilizadores` ordena por `u.Nome` do mesmo modo.

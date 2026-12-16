@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe (até à fase 9 da identidade).** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões e dos perfis; o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)). Os acessos (fase 10) ainda não têm rotas.
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -27,8 +27,13 @@ Existem estas rotas:
 | `POST /v1/seguranca/perfis` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
 | `PUT /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
 | `DELETE /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
+| `GET /v1/seguranca/acessos` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `POST /v1/seguranca/acessos` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `PUT /v1/seguranca/acessos/{id}` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `DELETE /v1/seguranca/acessos/{id}` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `PUT /v1/seguranca/acessos/{id}/palavra-passe` | Com `X-Empresa` e a permissão `Utilizadores.RedefinirPalavraPasse` |
 
-As rotas de acessos (fase 10) ainda não existem: ver [Ainda não existe](#ainda-não-existe).
+Os acessos e a redefinição da palavra-passe por acesso estão em [Acessos e redefinição](#acessos-e-redefinição).
 
 ## Registo numa distro
 
@@ -175,7 +180,7 @@ A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pe
 - os outros pedidos autenticados respondem 403 «Tem de mudar a palavra-passe antes de continuar.», também os de rotas que não existem e os que a distro acrescenta;
 - `entrar` e `renovar` não são afectados.
 
-A criação de utilizadores (`POST utilizadores`) e a redefinição de palavra-passe (`PUT utilizadores/{id}/palavra-passe`) ligam-na (ver [Administrador da instalação](#administrador-da-instalação)). `GET eu` mostra o valor em `mudarPalavraPasse`.
+A criação de utilizadores (`POST utilizadores`) e as redefinições de palavra-passe (`PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe`) ligam-na (ver [Administrador da instalação](#administrador-da-instalação) e [Acessos e redefinição](#acessos-e-redefinição)). `GET eu` mostra o valor em `mudarPalavraPasse`.
 
 ## Entrar
 
@@ -305,7 +310,7 @@ A palavra-passe não volta em nenhuma resposta nem nos logs.
 
 ## Recuperação de uma empresa
 
-Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da instalação redefine-a com `PUT /v1/seguranca/utilizadores/{id}/palavra-passe`, com a palavra-passe nova no campo `palavraPasse`.
+Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da instalação redefine-a com `PUT /v1/seguranca/utilizadores/{id}/palavra-passe`, com a palavra-passe nova no campo `palavraPasse`. Quem tem `Utilizadores.RedefinirPalavraPasse` numa empresa redefine a de quem tem acesso a ela pela rota de acessos (ver [Acessos e redefinição](#acessos-e-redefinição)).
 
 - A redefinição serve para qualquer conta, com ou sem empresa, administrador de empresa ou não, bloqueada ou não. É de propósito: é o caminho de recuperação.
 - A palavra-passe tem de passar as regras de [Palavra-passe](#palavra-passe). Se não passar, responde 400 com as descrições do Identity, e nada muda.
@@ -379,6 +384,73 @@ Um perfil de outra empresa responde 404, como um que não existe: a API não dis
 
 Um corpo que não se consegue ler, ou sem `versao` no `PUT`, responde como em [Erros](#erros).
 
+## Acessos e redefinição
+
+Cinco rotas, todas da empresa do cabeçalho `X-Empresa`. As quatro de acessos exigem a permissão `Acessos.Gerir`; a redefinição exige `Utilizadores.RedefinirPalavraPasse`. Sem o cabeçalho respondem 400, e sem acesso à empresa 403 (passos 3 e 5 do [tratamento do pedido](#tratamento-do-pedido)).
+
+### Acessos
+
+- `GET /v1/seguranca/acessos` devolve os acessos da empresa, por nome do utilizador, com o perfil de cada um. Traz todos, também os que não cabem nas permissões de quem pede (como o `GET perfis`). Exige `Acessos.Gerir`: quem só tem `Utilizadores.RedefinirPalavraPasse` não lista os acessos, e é daqui que vem o `id` que a redefinição pede. Por isso um perfil «IT» tem as duas permissões.
+- `POST /v1/seguranca/acessos` dá a um utilizador, pelo email, acesso à empresa com um perfil. Responde 201 com `RespostaAcesso`, sem `Location`.
+- `PUT /v1/seguranca/acessos/{id}` muda o perfil do acesso, com a `versao` lida. Responde 200 com `RespostaAcesso`.
+- `DELETE /v1/seguranca/acessos/{id}` retira o acesso. Responde 204, sem corpo.
+
+DTO (camelCase):
+
+- `PedidoDarAcesso`: `email` e `perfilId`.
+- `PedidoMudarAcesso`: `perfilId` e `versao`, a versão do acesso lida na última resposta.
+- `RespostaAcesso`: `id`, `utilizadorId`, `nome`, `email`, `perfilId`, `perfil`, `administrador` e `versao`, que sobe em cada mudança de perfil.
+
+Um corpo sem `perfilId`, ou sem `versao` no `PUT`, responde 400 como em [Erros](#erros). O `DELETE` não tem corpo nem `versao`.
+
+**Sem escalada.** Quem pede só dá, muda ou retira um acesso se o perfil couber nas permissões dele. Um perfil cabe no autor se o autor for Administrador, ou se o perfil não for o Administrador e todos os seus códigos estiverem nos do autor. A regra vale também para o acesso do próprio autor. Exemplo: um «IT» com `Acessos.Gerir` e `Utilizadores.RedefinirPalavraPasse`:
+
+- não dá o perfil Administrador, não muda nenhum acesso para ele, e não muda nem retira o acesso de um Administrador (403);
+- dá, muda e retira acessos com perfis que caibam no IT, por exemplo «Consulta», que não tem permissões;
+- pode reduzir ou retirar o seu próprio acesso. Um Administrador só se retira se houver outro (409).
+
+**Ordem das recusas.** Cada pedido confere por esta ordem e para na primeira que se aplica:
+
+- `POST`: corpo (400) → email (400 ou 404) → autor sem acesso (403) → perfil (404) → não cabe (403) → já tem acesso (409).
+- `PUT {id}`: corpo (400) → acesso (404) → perfil actual não cabe (403) → perfil novo (404) → perfil novo não cabe (403) → `versao` (409) → último Administrador (409).
+- `DELETE {id}`: acesso (404) → não cabe (403) → último Administrador (409).
+
+| Rota | Estado | Quando | `detail` |
+|---|---|---|---|
+| `GET` | 403 | sem `Acessos.Gerir` | O seu perfil nesta empresa não tem a permissão «Acessos.Gerir». |
+| `POST` | 400 | `email` nulo | Indique o email e o perfil. |
+| `POST` | 404 | o email não existe, ou não se pesquisa (ver [Entrar](#entrar)) | Não existe um utilizador com este email. |
+| `POST` | 403 | o autor deixou de ter acesso à empresa entre o pedido e a gravação | Não tem acesso a esta empresa. |
+| `POST`, `PUT {id}` | 404 | o perfil não existe nesta empresa, também se for de outra | O perfil não existe. |
+| `POST`, `PUT {id}`, `DELETE {id}` | 403 | o perfil não cabe nas permissões do autor; no `PUT`, o actual e o novo | O perfil não cabe nas suas permissões. |
+| `POST` | 409 | o utilizador já tem acesso à empresa | O utilizador já tem acesso a esta empresa. |
+| `PUT {id}`, `DELETE {id}` | 404 | o acesso não existe nesta empresa, também se for de outra | O acesso não existe. |
+| `PUT {id}`, `DELETE {id}` | 409 | o acesso é o do último Administrador da empresa | A empresa tem de ficar com pelo menos um acesso com o perfil Administrador. |
+| `PUT {id}` | 409 | `versao` diferente da actual, ou o acesso mudou entre a leitura e a gravação | O acesso foi alterado entretanto; leia-o de novo. |
+| `DELETE {id}` | 409 | o acesso mudou entre a leitura e a gravação | O acesso foi alterado entretanto; leia-o de novo. |
+
+O 404 do email revela, a quem tem `Acessos.Gerir`, se um utilizador existe; a resposta não ecoa o email. É uma decisão aceite, porque dar acesso pelo email é o que a rota faz.
+
+### Redefinição da palavra-passe
+
+`PUT /v1/seguranca/acessos/{id}/palavra-passe` define uma palavra-passe temporária para o utilizador desse acesso. O pedido é o de [Administrador da instalação](#administrador-da-instalação): `palavraPasse`. Com sucesso responde **204**, sem corpo: o acesso não muda, e a resposta do utilizador traria a `versao` global dele.
+
+- **Todas as empresas do alvo.** Só redefine se, em cada empresa a que o utilizador tem acesso (não só na actual), o autor tiver acesso, for Administrador ou tiver `Utilizadores.RedefinirPalavraPasse`, e o perfil do alvo nessa empresa couber nas permissões do autor. Lê-se a base sem transacção: um acesso a outra empresa ganho durante o pedido não é visto (ver [Limites conhecidos](#limites-conhecidos)).
+- **Não a própria conta.** O autor não redefine a sua própria palavra-passe por esta rota. Responde 403 a apontar para `POST /v1/seguranca/eu/palavra-passe`, que pede a palavra-passe actual; assim um token roubado não muda a conta.
+- **Uma só recusa 403.** O alvo administrador da instalação, uma empresa em que o autor não pode redefinir e um perfil que não cabe recebem a mesma mensagem, que não diz porquê, para não revelar empresas que o autor não vê.
+- **Antes da palavra-passe actual.** As recusas 403 vêm antes da comparação com a palavra-passe da conta: quem não pode redefinir não descobre se acertou na actual.
+- Com sucesso valem as regras de [Recuperação de uma empresa](#recuperação-de-uma-empresa): a palavra-passe fica temporária, a conta fica desbloqueada e as sessões do utilizador terminam.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 400 | palavra-passe nula ou vazia | Indique a palavra-passe. |
+| 404 | o acesso não existe nesta empresa, também se for de outra | O acesso não existe. |
+| 403 | a conta é a do próprio autor | Para mudar a sua palavra-passe use POST /v1/seguranca/eu/palavra-passe. |
+| 403 | o alvo é administrador da instalação; ou, numa empresa do alvo, o autor não tem acesso, não é Administrador nem tem `Utilizadores.RedefinirPalavraPasse`, ou o perfil do alvo não cabe | Não pode redefinir a palavra-passe deste utilizador. |
+| 400 | palavra-passe igual à actual | A palavra-passe nova tem de ser diferente da actual. |
+| 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
+| 409 | a conta mudou entretanto (concorrência) | O utilizador foi alterado entretanto; leia-o de novo. |
+
 ## Erros
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
@@ -403,7 +475,7 @@ Os erros do Identity (`IdentityResult`) chegam ao cliente pela descrição, em p
 
 - Tem **pelo menos 12 caracteres**.
 - **Sem regras de composição**: não se exige maiúscula, minúscula, algarismo nem símbolo.
-- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
+- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação, na redefinição pela rota de acessos e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
 
 ## Email
 
@@ -444,7 +516,6 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fase 10 (`api-acessos`):** as rotas `GET` e `POST /v1/seguranca/acessos`, `PUT` e `DELETE /v1/seguranca/acessos/{id}`, e `PUT /v1/seguranca/acessos/{id}/palavra-passe`.
 - **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 
 ## Limites conhecidos
@@ -454,4 +525,5 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
+- **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.
 - **O store grava pelo contexto do pedido.** `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` do contexto partilhado. Por isso recusam com `InvalidOperationException`, sem gravar nada, se o contexto tiver outras alterações pendentes (outra entidade `Added`, `Modified` ou `Deleted`). Se o `CreateAsync` falhar na gravação, larga o utilizador do contexto e a excepção da base sobe. Duas criações com o mesmo email em simultâneo não se traduzem em `DuplicateEmail` no store: o `POST utilizadores` traduz a corrida em 409 pela releitura do email.

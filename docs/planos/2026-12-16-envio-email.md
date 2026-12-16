@@ -77,3 +77,9 @@ Testador. Auxiliar novo em `Api.Tests`: `EnviadorEmailMemoria : IEnviadorEmail` 
 3. **MailKit 5.1.0** (MIT, já na cache, troca o MimeKit pelo `MimeKit.Core`). **Recomendação:** 4.18.2, que tem a evidência AOT; o 5.x numa fase própria.
 4. **Critério 7 da especificação** («em `Directory.Packages.props`»). **Recomendação:** só o `MailKit`; os transitivos verificam-se pelo critério 2.
 5. **Tamanho.** 79 linhas, pelo desenho e pela tabela, como a fase 10 da identidade. **Recomendação:** não dividir.
+
+## Desvios na implementação
+
+- **Registo do `IEnviadorEmail`:** o `AddSiGestao` regista sempre o `IEnviadorEmail` por fábrica (`TryAddSingleton`), e não só com `Email:Smtp:Servidor`. Com servidor devolve o `EnviadorEmailSmtp`; sem ele devolve o `EnviadorEmailIndisponivel` (ficheiro novo, não previsto no desenho), que marca o envio como indisponível.
+- **`Disponivel`:** `FilaEmail.Disponivel` não usa `IServiceProviderIsService`. Resolve o `IEnviadorEmail` e conta como disponível qualquer um que não seja o `EnviadorEmailIndisponivel`.
+- **Quando se decide:** «envio disponível» decide-se no arranque do host, quando o `ServicoEnvioEmail` cria a `FilaEmail` (singleton), com a configuração e os registos que existem então. Não se decide no registo nem se reavalia depois.

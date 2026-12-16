@@ -43,6 +43,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Carimbo de segurança | `CarimboSeguranca` | Valor que muda quando mudam as credenciais ou o estado de um utilizador e invalida as sessões abertas |
 | Convite | `Convite` | Pedido para alguém sem conta entrar numa empresa com um perfil; aceita-se pelo link enviado por email e expira em 7 dias |
 | Email confirmado | `EmailConfirmado` | Email cuja posse o utilizador provou ao abrir um link enviado para ele; só esses recebem a recuperação da palavra-passe |
+| Envio disponível | `IEnviadorEmail` | Instalação com um enviador de email registado (o SMTP da base ou o da distro); sem ele, os endpoints com `ExigeEnvioEmail` respondem 503 |
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |

@@ -103,6 +103,43 @@ dotnet user-secrets set "ConnectionStrings:SiGestao" "<cadeia>" --project src/Si
 
 > **Atenção:** passar a cadeia como argumento (`--ConnectionStrings:SiGestao=<cadeia>`) deixa-a visível na lista de processos do sistema operativo, para qualquer utilizador que a consulte. Serve para testes; em produção usa-se variável de ambiente ou *user secrets*.
 
+## Email
+
+O envio de email é opcional. Há **envio disponível** quando a instalação tem um `IEnviadorEmail`: o SMTP da base, se houver `Email:Smtp:Servidor`, ou o que a distro registar. Sem envio, os endpoints com `.ExigeEnvioEmail()` respondem 503 (ver [API HTTP](api.md#erros)), e os avisos de segurança não se enviam.
+
+As chaves lêem-se do `IConfiguration` do builder:
+
+| Chave | Por omissão | Notas |
+|---|---|---|
+| `Email:Smtp:Servidor` | — | Liga o SMTP da base (`EnviadorEmailSmtp`). Sem ela, e sem enviador da distro, não há envio |
+| `Email:Smtp:Porta` | 587, ou 465 com `SslTls` | Inteiro de 1 a 65535; outro valor impede o arranque |
+| `Email:Smtp:Seguranca` | `StartTls` | `Nenhuma`, `StartTls` ou `SslTls`; outro valor impede o arranque |
+| `Email:Smtp:Utilizador` | — | Só se o servidor pedir autenticação |
+| `Email:Smtp:PalavraPasse` | — | Segredo: só por variável de ambiente (`Email__Smtp__PalavraPasse`) ou *user secrets* em desenvolvimento |
+| `Email:Remetente:Endereco` | — | Obrigatória com envio disponível |
+| `Email:Remetente:Nome` | — | Nome que aparece como remetente |
+| `Email:UrlCliente` | — | Base dos links nos emails; obrigatória com envio disponível |
+
+- **Arranque.** Com envio disponível, o host não arranca sem `Email:Remetente:Endereco` ou sem `Email:UrlCliente`; a excepção diz qual chave falta. Sem envio, arranca sem elas.
+- **Palavra-passe SMTP.** Nunca em configuração versionada nem em argumentos de linha de comandos.
+- **Quando se decide.** O envio disponível decide-se no arranque do host, com a configuração e os registos que existem então; mudar a configuração depois não o altera.
+
+### Trocar o `IEnviadorEmail`
+
+A distro regista o seu `IEnviadorEmail` com `AddSingleton` ou `AddScoped`, antes ou depois do `AddSiGestao`. Em qualquer ordem, o da distro ganha ao do siGestão, que se regista com `TryAdd`. Um enviador da distro torna o envio disponível mesmo sem `Email:Smtp:Servidor`; o remetente e o `Email:UrlCliente` continuam obrigatórios.
+
+```csharp
+builder.Services.AddSingleton<IEnviadorEmail, MeuEnviadorEmail>(); // antes ou depois do AddSiGestao
+```
+
+### Entrega: SPF, DKIM e DMARC
+
+Os emails podem ir parar ao spam. A distro configura no domínio do remetente (`Email:Remetente:Endereco`):
+
+- **SPF:** um registo TXT do domínio com os servidores autorizados a enviar em seu nome, incluindo o do servidor SMTP.
+- **DKIM:** o servidor SMTP assina os emails, e a chave pública fica num registo TXT do DNS do domínio. O siGestão não assina.
+- **DMARC:** um registo TXT `_dmarc` com a política. Começa-se com `p=none` para ver os relatórios, e passa-se a `quarantine` ou `reject` quando o envio estiver validado.
+
 ## API HTTP e OpenAPI
 
 A Comunidade serve a API de `/v1/seguranca` ([API HTTP](api.md)) com estas chamadas no host. As três primeiras são as da API; a última serve o documento OpenAPI:

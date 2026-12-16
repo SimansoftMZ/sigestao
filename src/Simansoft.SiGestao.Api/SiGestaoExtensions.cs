@@ -27,7 +27,7 @@ public static class SiGestaoExtensions
     private const string MarcaUseSiGestao = "SiGestao:UseSiGestao";
 
     /// <summary>Regista a autenticação (Identity e tokens bearer) e o JSON da API.
-    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>) e a <c>EmpresaActual</c>.</summary>
+    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>); regista-se uma <c>EmpresaActual</c> por omissão se a distro não o tiver feito.</summary>
     /// <typeparam name="TContexto">Contexto de dados da distro.</typeparam>
     /// <param name="servicos">Colecção de serviços.</param>
     /// <returns>A mesma colecção.</returns>

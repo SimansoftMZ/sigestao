@@ -1,7 +1,6 @@
-using System.Threading.RateLimiting;
-
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Simansoft.SiGestao.Api.Limites;
 
@@ -14,13 +13,16 @@ internal sealed class LimitesPedidos : IDisposable
     /// <summary>Nome da política por IP dos endpoints de autenticação.</summary>
     public const string Autenticacao = "autenticacao";
 
-    private static readonly FixedWindowRateLimiterOptions TresPorHora = new() { PermitLimit = 3, Window = TimeSpan.FromHours(1), QueueLimit = 0 };
+    private readonly ContadorReservas _publico;
+    private readonly ContadorReservas _autenticado;
 
-    private readonly PartitionedRateLimiter<string> _publico = PartitionedRateLimiter.Create<string, string>(c => RateLimitPartition.GetFixedWindowLimiter(c, _ => TresPorHora));
-    private readonly PartitionedRateLimiter<string> _autenticado = PartitionedRateLimiter.Create<string, string>(c => RateLimitPartition.GetFixedWindowLimiter(c, _ => TresPorHora));
-
-    public LimitesPedidos(TimeProvider relogio, ILogger<LimitesPedidos> logger) =>
+    public LimitesPedidos(TimeProvider relogio, ILogger<LimitesPedidos> logger)
+    {
         FalhasEntrada = new ContadorReservas("falhas-entrada", 20, TimeSpan.FromHours(1), relogio, logger);
+        // Sem log: a chave destes contadores é um email, que nunca vai para os logs.
+        _publico = new ContadorReservas("envio-publico", 3, TimeSpan.FromHours(1), relogio, NullLogger.Instance);
+        _autenticado = new ContadorReservas("envio-autenticado", 3, TimeSpan.FromHours(1), relogio, NullLogger.Instance);
+    }
 
     /// <summary>Falhas de entrada por IP: 20 por hora.</summary>
     public ContadorReservas FalhasEntrada { get; }
@@ -38,17 +40,15 @@ internal sealed class LimitesPedidos : IDisposable
         return TypedResults.Problem("Demasiados pedidos. Tente de novo mais tarde.", statusCode: StatusCodes.Status429TooManyRequests);
     }
 
+    // Os contadores não guardam recursos; mantém-se IDisposable pelo contrato com os testes e o contentor.
     public void Dispose()
     {
-        _publico.Dispose();
-        _autenticado.Dispose();
     }
 
-    private static bool Tentar(PartitionedRateLimiter<string> limitador, string chave, out TimeSpan esperar)
+    private static bool Tentar(ContadorReservas contador, string chave, out TimeSpan esperar)
     {
-        using var licenca = limitador.AttemptAcquire(chave);
-        esperar = licenca.IsAcquired ? TimeSpan.Zero
-            : licenca.TryGetMetadata(MetadataName.RetryAfter, out var tempo) ? tempo : TresPorHora.Window;
-        return licenca.IsAcquired;
+        using var reserva = contador.Reservar(chave, out esperar);
+        reserva?.Contar();
+        return reserva is not null;
     }
 }

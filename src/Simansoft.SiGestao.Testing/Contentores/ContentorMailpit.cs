@@ -44,17 +44,21 @@ public sealed class ContentorMailpit : IAsyncDisposable
     public async Task<IReadOnlyList<MensagemMailpit>> LerMensagensAsync(CancellationToken ct)
     {
         using var http = new HttpClient { BaseAddress = new Uri($"http://{Contentor.Hostname}:{Contentor.GetMappedPublicPort(PortaHttpInterna)}") };
-        // A API é paginada (50 por omissão): lê página a página até uma vir vazia.
+        // A API é paginada (50 por omissão): lê página a página até uma vir vazia. Um envio entre páginas
+        // empurra as mensagens uma posição e repete IDs na página seguinte; o conjunto tira-os.
         var ids = new List<string?>();
-        while (true)
+        var vistos = new HashSet<string?>();
+        for (var inicio = 0; ;)
         {
-            using var pagina = JsonDocument.Parse(await http.GetStringAsync(new Uri($"/api/v1/messages?start={ids.Count}&limit=200", UriKind.Relative), ct));
-            var antes = ids.Count;
-            ids.AddRange(pagina.RootElement.GetProperty("messages").EnumerateArray().Select(r => r.GetProperty("ID").GetString()));
-            if (ids.Count == antes)
+            using var pagina = JsonDocument.Parse(await http.GetStringAsync(new Uri($"/api/v1/messages?start={inicio}&limit=200", UriKind.Relative), ct));
+            var resumos = pagina.RootElement.GetProperty("messages");
+            if (resumos.GetArrayLength() == 0)
             {
                 break;
             }
+
+            inicio += resumos.GetArrayLength();
+            ids.AddRange(resumos.EnumerateArray().Select(r => r.GetProperty("ID").GetString()).Where(vistos.Add));
         }
 
         var mensagens = new List<MensagemMailpit>();

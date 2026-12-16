@@ -188,6 +188,37 @@ public class EnvioEmailTests
         Assert.IsType<EnviadorEmailMemoria>(Montar(true).GetRequiredService<IEnviadorEmail>());
     }
 
+    private static ServiceProvider MontarContentor(Dictionary<string, string?> configuracao, Action<IServiceCollection>? distro = null)
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new HostingEnvironment { ApplicationName = "Testes", ContentRootPath = AppContext.BaseDirectory });
+        servicos.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(configuracao).Build());
+        servicos.AddSiGestao<ContextoApiTeste>();
+        distro?.Invoke(servicos);
+        return servicos.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    [Fact]
+    public void FilaEmail_ComEnviadorScoped_ResolveSemLancarEFicaDisponivel()
+    {
+        using var contentor = MontarContentor(ConfiguracaoValida(), s => s.AddScoped<IEnviadorEmail, EnviadorEmailMemoria>());
+
+        var excepcao = Record.Exception(() => contentor.GetRequiredService<FilaEmail>());
+
+        Assert.Null(excepcao);
+        Assert.True(contentor.GetRequiredService<FilaEmail>().Disponivel);
+    }
+
+    [Fact]
+    public void GetServices_SemSmtpENemEnviadorDeDistro_NaoDevolveElementosNulos()
+    {
+        using var contentor = MontarContentor(ConfiguracaoValida());
+
+        Assert.All(contentor.GetServices<IEnviadorEmail>(), e => Assert.NotNull(e));
+        Assert.False(contentor.GetRequiredService<FilaEmail>().Disponivel);
+    }
+
     [Fact]
     public async Task Documento_ExigeEnvioEmail_Documenta503()
     {

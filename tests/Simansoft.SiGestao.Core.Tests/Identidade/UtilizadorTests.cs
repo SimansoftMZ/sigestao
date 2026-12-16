@@ -10,6 +10,7 @@ public class UtilizadorTests
     {
         Activo,
         AdministradorInstalacao,
+        EmailConfirmado,
     }
 
     private const string MensagemNome = "O nome deve ter entre 1 e 200 caracteres.";
@@ -25,18 +26,26 @@ public class UtilizadorTests
 
     private static Utilizador Novo() => new("Ana", "ana@exemplo.test");
 
-    private static bool Ler(Utilizador u, Campo campo) =>
-        campo == Campo.Activo ? u.Activo : u.AdministradorInstalacao;
+    private static bool Ler(Utilizador u, Campo campo) => campo switch
+    {
+        Campo.Activo => u.Activo,
+        Campo.AdministradorInstalacao => u.AdministradorInstalacao,
+        _ => u.EmailConfirmado,
+    };
 
     private static void Definir(Utilizador u, Campo campo, bool valor)
     {
-        if (campo == Campo.Activo)
+        switch (campo)
         {
-            u.Activo = valor;
-        }
-        else
-        {
-            u.AdministradorInstalacao = valor;
+            case Campo.Activo:
+                u.Activo = valor;
+                break;
+            case Campo.AdministradorInstalacao:
+                u.AdministradorInstalacao = valor;
+                break;
+            default:
+                u.EmailConfirmado = valor;
+                break;
         }
     }
 
@@ -69,6 +78,7 @@ public class UtilizadorTests
         Assert.Null(utilizador.BloqueadoAte);
         Assert.False(utilizador.MudarPalavraPasse);
         Assert.False(utilizador.AdministradorInstalacao);
+        Assert.False(utilizador.EmailConfirmado);
         Assert.Equal(32, utilizador.CarimboSeguranca.Length);
         Assert.Equal(new string('n', 200), outro.Nome);
         Assert.Equal(EmailComTamanho(256), outro.Email);
@@ -160,6 +170,7 @@ public class UtilizadorTests
     [Theory]
     [InlineData(Campo.Activo)]
     [InlineData(Campo.AdministradorInstalacao)]
+    [InlineData(Campo.EmailConfirmado)]
     public void Alterar_EstadoOuMarcaDiferente_MudaCarimbo(Campo campo)
     {
         var utilizador = Novo();
@@ -176,6 +187,7 @@ public class UtilizadorTests
     [Theory]
     [InlineData(Campo.Activo)]
     [InlineData(Campo.AdministradorInstalacao)]
+    [InlineData(Campo.EmailConfirmado)]
     public void Alterar_EstadoOuMarcaIgual_MantemCarimbo(Campo campo)
     {
         var utilizador = Novo();

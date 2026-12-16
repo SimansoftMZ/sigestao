@@ -9,6 +9,7 @@ public sealed class Utilizador : Entidade
 {
     private string _nome;
     private bool _activo;
+    private bool _emailConfirmado;
     private bool _administradorInstalacao;
 
     /// <summary>Cria um utilizador activo, sem palavra-passe.</summary>
@@ -19,27 +20,7 @@ public sealed class Utilizador : Entidade
     public Utilizador(string nome, string email, bool administradorInstalacao = false)
     {
         ValidarNome(nome);
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 256 || email.Contains('\0') || char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
-        {
-            throw MensagemEmail();
-        }
-
-        // Igual ao UpperInvariantLookupNormalizer do Identity.
-        string normalizado;
-        try
-        {
-            normalizado = email.Normalize().ToUpperInvariant();
-        }
-        catch (ArgumentException)
-        {
-            // Par de substitutos solto.
-            throw MensagemEmail();
-        }
-
-        if (normalizado.Length > 256)
-        {
-            throw MensagemEmail();
-        }
+        var normalizado = NormalizarEmail(email);
 
         _nome = nome;
         Email = email;
@@ -89,6 +70,20 @@ public sealed class Utilizador : Entidade
         }
     }
 
+    /// <summary>Indica se o email foi confirmado; mudar o valor renova o <see cref="CarimboSeguranca"/>.</summary>
+    public bool EmailConfirmado
+    {
+        get => _emailConfirmado;
+        internal set
+        {
+            if (_emailConfirmado != value)
+            {
+                _emailConfirmado = value;
+                CarimboSeguranca = NovoCarimbo();
+            }
+        }
+    }
+
     /// <summary>Indica se administra a instalação; mudar o valor renova o <see cref="CarimboSeguranca"/>.</summary>
     public bool AdministradorInstalacao
     {
@@ -119,6 +114,28 @@ public sealed class Utilizador : Entidade
     public bool MudarPalavraPasse { get; internal set; }
 
     private static string NovoCarimbo() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    internal static string NormalizarEmail(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 256 || email.Contains('\0') || char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
+        {
+            throw MensagemEmail();
+        }
+
+        // Igual ao UpperInvariantLookupNormalizer do Identity.
+        string normalizado;
+        try
+        {
+            normalizado = email.Normalize().ToUpperInvariant();
+        }
+        catch (ArgumentException)
+        {
+            // Par de substitutos solto.
+            throw MensagemEmail();
+        }
+
+        return normalizado.Length > 256 ? throw MensagemEmail() : normalizado;
+    }
 
     private static ArgumentException MensagemEmail() =>
         new("O email é obrigatório, com até 256 caracteres e sem espaços no início nem no fim.", "email");

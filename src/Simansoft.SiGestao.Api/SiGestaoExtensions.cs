@@ -62,6 +62,7 @@ public static class SiGestaoExtensions
         servicos.AddProblemDetails();
         servicos.AddRouting();
         servicos.AddAuthorization();
+        servicos.AddPermissoes();
         servicos.AddScoped<AcessoActual>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
 
@@ -105,6 +106,7 @@ public static class SiGestaoExtensions
         v1.MapEu();
         v1.MapEmpresas();
         v1.MapUtilizadores();
+        v1.MapPerfis();
         return v1;
     }
 

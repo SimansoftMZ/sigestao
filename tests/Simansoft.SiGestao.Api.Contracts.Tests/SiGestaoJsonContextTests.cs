@@ -211,6 +211,124 @@ public class SiGestaoJsonContextTests
         Assert.Equal(lista, lida);
     }
 
+    [Fact]
+    public void IdaEVolta_PedidoAlterarEmpresa_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAlterarEmpresa("Empresa nova", "Europe/Lisbon", 3);
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAlterarEmpresa);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAlterarEmpresa);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Empresa nova", raiz.GetProperty("nome").GetString());
+        Assert.Equal("Europe/Lisbon", raiz.GetProperty("fuso").GetString());
+        Assert.Equal(3, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaPermissao_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaPermissao("Perfis.Gerir", "Criar, alterar e apagar perfis");
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaPermissao);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaPermissao);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal("Perfis.Gerir", documento.RootElement.GetProperty("codigo").GetString());
+        Assert.Equal("Criar, alterar e apagar perfis", documento.RootElement.GetProperty("descricao").GetString());
+        Assert.Equal(resposta, lida);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoCriarPerfil_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoCriarPerfil("Contabilidade", ["Perfis.Gerir", "Acessos.Gerir"]);
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoCriarPerfil);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoCriarPerfil)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Contabilidade", raiz.GetProperty("nome").GetString());
+        Assert.Equal(2, raiz.GetProperty("permissoes").GetArrayLength());
+        Assert.Equal("Acessos.Gerir", raiz.GetProperty("permissoes")[1].GetString());
+
+        // A igualdade do record compara a lista por referência: comparam-se os campos e os elementos.
+        Assert.Equal(pedido.Nome, lido.Nome);
+        Assert.Equal(pedido.Permissoes, lido.Permissoes);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoAlterarPerfil_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAlterarPerfil("Contabilidade", ["Perfis.Gerir"], 5);
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAlterarPerfil);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAlterarPerfil)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal("Contabilidade", raiz.GetProperty("nome").GetString());
+        Assert.Equal("Perfis.Gerir", raiz.GetProperty("permissoes")[0].GetString());
+        Assert.Equal(5, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(pedido.Nome, lido.Nome);
+        Assert.Equal(pedido.Permissoes, lido.Permissoes);
+        Assert.Equal(pedido.Versao, lido.Versao);
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaPerfil_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaPerfil(Guid.NewGuid(), "Administrador", true, ["Acessos.Gerir", "Perfis.Gerir"], 2);
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaPerfil);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaPerfil)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(resposta.Id, raiz.GetProperty("id").GetGuid());
+        Assert.Equal("Administrador", raiz.GetProperty("nome").GetString());
+        Assert.True(raiz.GetProperty("administrador").GetBoolean());
+        Assert.Equal("Perfis.Gerir", raiz.GetProperty("permissoes")[1].GetString());
+        Assert.Equal(2, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(resposta.Id, lida.Id);
+        Assert.Equal(resposta.Nome, lida.Nome);
+        Assert.Equal(resposta.Administrador, lida.Administrador);
+        Assert.Equal(resposta.Permissoes, lida.Permissoes);
+        Assert.Equal(resposta.Versao, lida.Versao);
+    }
+
+    [Fact]
+    public void IdaEVolta_ListaDeRespostaPermissao_MantemElementosEmCamelCase()
+    {
+        IReadOnlyList<RespostaPermissao> lista = [new("Empresa.Alterar", "Alterar o nome e o fuso da empresa"), new("Perfis.Gerir", "Criar, alterar e apagar perfis")];
+
+        var json = JsonSerializer.Serialize(lista, SiGestaoJsonContext.Default.IReadOnlyListRespostaPermissao);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaPermissao)!;
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(2, documento.RootElement.GetArrayLength());
+        Assert.Equal("Perfis.Gerir", documento.RootElement[1].GetProperty("codigo").GetString());
+        Assert.Equal(lista, lida);
+    }
+
+    [Fact]
+    public void IdaEVolta_ListaDeRespostaPerfil_MantemElementosEmCamelCase()
+    {
+        IReadOnlyList<RespostaPerfil> lista = [new(Guid.NewGuid(), "Administrador", true, ["Perfis.Gerir"], 1), new(Guid.NewGuid(), "Consulta", false, [], 4)];
+
+        var json = JsonSerializer.Serialize(lista, SiGestaoJsonContext.Default.IReadOnlyListRespostaPerfil);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaPerfil)!;
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(2, documento.RootElement.GetArrayLength());
+        Assert.Equal("Consulta", documento.RootElement[1].GetProperty("nome").GetString());
+        Assert.Equal(lista.Select(p => p.Id), lida.Select(p => p.Id));
+        Assert.Equal(lista.Select(p => p.Permissoes.Count), lida.Select(p => p.Permissoes.Count));
+    }
+
     [Theory]
     [InlineData("{\"nome\":\"Ana\",\"administradorInstalacao\":false,\"versao\":1}")]
     [InlineData("{\"nome\":\"Ana\",\"activo\":true,\"versao\":1}")]

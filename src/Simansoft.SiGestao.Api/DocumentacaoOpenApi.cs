@@ -22,6 +22,7 @@ internal static class DocumentacaoOpenApi
     {
         ["200"] = "Pedido concluído; o corpo traz o resultado.",
         ["201"] = "Recurso criado; o corpo traz o resultado.",
+        ["204"] = "Pedido concluído, sem corpo na resposta.",
         ["400"] = "O pedido está mal feito.",
         ["401"] = "Falta o token, a sessão terminou ou as credenciais estão erradas.",
         ["403"] = "Sem permissão para esta operação.",

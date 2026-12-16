@@ -6,7 +6,7 @@ namespace Simansoft.SiGestao.Core.Identidade;
 public sealed class Perfil : EntidadeDeEmpresa
 {
     internal const string NomeAdministrador = "Administrador";
-    private const string MensagemAdministrador = "O perfil Administrador não se altera nem se apaga.";
+    internal const string MensagemAdministrador = "O perfil Administrador não se altera nem se apaga.";
 
     private string _nome;
 
@@ -23,19 +23,9 @@ public sealed class Perfil : EntidadeDeEmpresa
         ValidarNome(nome);
         ValidarNaoReservado(nome);
 
-        var vistos = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var codigo in permissoes)
+        var codigos = ValidarCodigos(permissoes, catalogo);
+        foreach (var codigo in codigos)
         {
-            if (!catalogo.Contem(codigo))
-            {
-                throw new ArgumentException($"A permissão «{codigo}» não existe no catálogo.", nameof(permissoes));
-            }
-
-            if (!vistos.Add(codigo))
-            {
-                throw new ArgumentException($"A permissão «{codigo}» está repetida no perfil.", nameof(permissoes));
-            }
-
             Permissoes.Add(new PerfilPermissao(Id, codigo));
         }
 
@@ -76,6 +66,48 @@ public sealed class Perfil : EntidadeDeEmpresa
     internal static Perfil CriarAdministrador() =>
         new() { _nome = NomeAdministrador, Administrador = true };
 
+    /// <summary>Muda as permissões para o conjunto indicado, tocando só nas linhas que entram ou saem. Pressupõe as permissões carregadas.</summary>
+    /// <exception cref="InvalidOperationException">O perfil é o Administrador.</exception>
+    /// <exception cref="ArgumentException">Um código não existe no catálogo ou está repetido.</exception>
+    internal void DefinirPermissoes(IEnumerable<string> permissoes, CatalogoPermissoes catalogo)
+    {
+        ArgumentNullException.ThrowIfNull(permissoes);
+        ArgumentNullException.ThrowIfNull(catalogo);
+        if (Administrador)
+        {
+            throw new InvalidOperationException(MensagemAdministrador);
+        }
+
+        var codigos = ValidarCodigos(permissoes, catalogo);
+        Permissoes.RemoveAll(p => !codigos.Contains(p.Permissao));
+        foreach (var codigo in codigos.Where(c => !Permissoes.Exists(p => p.Permissao == c)))
+        {
+            Permissoes.Add(new PerfilPermissao(Id, codigo));
+        }
+    }
+
+    private static List<string> ValidarCodigos(IEnumerable<string> permissoes, CatalogoPermissoes catalogo)
+    {
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        var codigos = new List<string>();
+        foreach (var codigo in permissoes)
+        {
+            if (!catalogo.Contem(codigo))
+            {
+                throw new ArgumentException($"A permissão «{codigo}» não existe no catálogo.", nameof(permissoes));
+            }
+
+            if (!vistos.Add(codigo))
+            {
+                throw new ArgumentException($"A permissão «{codigo}» está repetida no perfil.", nameof(permissoes));
+            }
+
+            codigos.Add(codigo);
+        }
+
+        return codigos;
+    }
+
     private static void ValidarNaoReservado(string nome)
     {
         if (string.Equals(nome, NomeAdministrador, StringComparison.OrdinalIgnoreCase))
@@ -86,7 +118,7 @@ public sealed class Perfil : EntidadeDeEmpresa
 
     private static void ValidarNome(string nome)
     {
-        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 100 || char.IsWhiteSpace(nome[0]) || char.IsWhiteSpace(nome[^1]))
+        if (string.IsNullOrWhiteSpace(nome) || nome.Length > 100 || nome.Contains('\0') || char.IsWhiteSpace(nome[0]) || char.IsWhiteSpace(nome[^1]))
         {
             throw new ArgumentException("O nome do perfil deve ter entre 1 e 100 caracteres, sem espaços no início nem no fim.", nameof(nome));
         }

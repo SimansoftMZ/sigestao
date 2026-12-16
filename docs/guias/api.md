@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -51,7 +51,9 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 **`AddSiGestao<TContexto>()`** regista:
 
 - o contexto da distro também como `SiGestaoDbContext`, no mesmo âmbito;
+- a `EmpresaActual`, com `TryAddScoped`: só se a distro não a tiver registado antes;
 - `TimeProvider.System`, só se a distro não tiver registado outro;
+- os limites de pedidos por IP (`AddRateLimiter`, com as políticas `publico` e `autenticacao`, e o `LimitesPedidos`, em memória; ver [Limites de pedidos](#limites-de-pedidos));
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
 - a autorização, o `AcessoActual` (âmbito de pedido) e as respostas 401 e 403 em `ProblemDetails`;
@@ -63,9 +65,10 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 **`UseSiGestao()`** põe no pipeline, por esta ordem:
 
 1. a recusa do corpo que não se consegue ler (ver [Erros](#erros));
-2. a autenticação: lê o token bearer, se o pedido o trouxer;
-3. o tratamento do pedido: utilizador, palavra-passe temporária, `X-Empresa`, `EmpresaActual`, `AcessoActual` e as exigências dos metadados (ver [Tratamento do pedido](#tratamento-do-pedido));
-4. a autorização: recusa com 401 um endpoint que exige autenticação sem utilizador autenticado.
+2. os limites de pedidos por IP (`UseRateLimiter`), antes da autenticação, para que um pedido recusado não chegue a ler o token (ver [Limites de pedidos](#limites-de-pedidos)). Um `UseForwardedHeaders` da distro, se a houver, tem de vir antes deste passo: a chave é o IP do pedido;
+3. a autenticação: lê o token bearer, se o pedido o trouxer;
+4. o tratamento do pedido: utilizador, palavra-passe temporária, `X-Empresa`, `EmpresaActual`, `AcessoActual` e as exigências dos metadados (ver [Tratamento do pedido](#tratamento-do-pedido));
+5. a autorização: recusa com 401 um endpoint que exige autenticação sem utilizador autenticado.
 
 Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o routing implícito do `WebApplication` já corre antes do middleware da distro.
 
@@ -74,7 +77,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 **O que a distro regista ela própria:**
 
 - **o contexto**, derivado de `SiGestaoDbContext`, com `AddDbContext` e o provedor do SGBD (ADR 0028);
-- **a `EmpresaActual`**, com âmbito de pedido, que o contexto usa para o filtro «Empresa»;
+- **a `EmpresaActual`**, com âmbito de pedido, que o contexto usa para o filtro «Empresa». O `AddSiGestao` regista-a só se a distro não a tiver registado antes, por isso a distro pode omiti-la ou registá-la à sua maneira;
 - **a Data Protection**: os tokens são protegidos por ela. Em produção as chaves têm de ser persistentes e partilhadas por todas as instâncias da distro; senão um token emitido por uma instância pode não ser aceite por outra. A Comunidade faz isto com `ProteccaoDados:Pasta` e o nome da aplicação com `ProteccaoDados:Aplicacao` (ver [criar uma distro](criar-uma-distro.md#api-http-e-openapi));
 - **o tratador da autorização**, só se quiser outras respostas: se o registar depois do `AddSiGestao<TContexto>()`, substitui o do siGestão e as respostas 401 e 403 deixam de ser `ProblemDetails`.
 
@@ -217,8 +220,11 @@ Recusas, todas em `ProblemDetails`:
 |---|---|---|
 | 400 | `email` ou `palavraPasse` nulos ou vazios | Indique o email e a palavra-passe. |
 | 401 | palavra-passe errada, email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada | O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada. |
+| 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
 
 Todos os 401 têm a mesma mensagem, para não revelar se o email existe, se a conta está inactiva ou bloqueada, nem se a palavra-passe está certa.
+
+O 400 vem antes de qualquer contagem: um corpo sem email ou palavra-passe não ocupa lugar no contador de falhas. Com o IP travado, um pedido a 429 não verifica a palavra-passe, mesmo que esteja certa.
 
 Um email que não se consegue pesquisar conta como inexistente: é o caso de um email que o normalizador do Identity não aceita (por exemplo, com `U+FFFE`) ou que tem `U+0000`, que o PostgreSQL não guarda em texto. A resposta é o mesmo 401, nos dois SGBD.
 
@@ -246,6 +252,7 @@ Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo f
 | 401 | token expirado (14 dias), inválido, ou o token de acesso usado no lugar do de renovação | A sessão terminou. Entre de novo. |
 | 401 | utilizador inactivo | A sessão terminou. Entre de novo. |
 | 401 | carimbo de segurança mudou (por exemplo, por `UpdateSecurityStampAsync`) | A sessão terminou. Entre de novo. |
+| 429 | mais de 60 pedidos de autenticação no minuto, do mesmo IP (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
 
 A validade é medida pelo `TimeProvider` do contentor. A renovação não pede palavra-passe.
 
@@ -454,6 +461,23 @@ O 404 do email revela, a quem tem `Acessos.Gerir`, se um utilizador existe; a re
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
 | 409 | a conta mudou entretanto (concorrência) | O utilizador foi alterado entretanto; leia-o de novo. |
 
+## Limites de pedidos
+
+Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por instância. Ao passar um limite, a resposta é **429** em `ProblemDetails` (`application/problem+json`), com o detalhe «Demasiados pedidos. Tente de novo mais tarde.» e o cabeçalho `Retry-After` em segundos inteiros, arredondado para cima.
+
+| Limite | Onde | Quando conta | Limite |
+|---|---|---|---|
+| `autenticacao` | `entrar` e `renovar` | cada pedido | 60 por minuto, por IP |
+| `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
+
+- **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
+- **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
+- **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; ainda nenhum a usa.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora (`TentarEnvioPublico` e `TentarEnvioAutenticado`), que os endpoints de envio das fases seguintes chamam; ainda nenhum os usa.
+- **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva; sem filtro registado, não corre nada.
+- **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
+
 ## Erros
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
@@ -510,6 +534,7 @@ O documento traz:
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
+- um endpoint com limite de pedidos (`entrar` e `renovar`) leva também o 429, em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -530,6 +555,7 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.
 - **O store grava pelo contexto do pedido.** `CreateAsync` e `UpdateAsync` chamam o `SaveChangesAsync` do contexto partilhado. Por isso recusam com `InvalidOperationException`, sem gravar nada, se o contexto tiver outras alterações pendentes (outra entidade `Added`, `Modified` ou `Deleted`). Se o `CreateAsync` falhar na gravação, larga o utilizador do contexto e a excepção da base sobe. Duas criações com o mesmo email em simultâneo não se traduzem em `DuplicateEmail` no store: o `POST utilizadores` traduz a corrida em 409 pela releitura do email.

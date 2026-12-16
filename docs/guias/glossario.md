@@ -59,3 +59,8 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Token de acesso | — | Token bearer que a entrada devolve e que um pedido usa para se identificar; vale 1 hora |
 | Token de renovação | `TokenRenovacao` | Token que a entrada devolve com o de acesso; troca-se por tokens novos durante 14 dias, sem pedir a palavra-passe |
 | Bloqueio da conta | `BloqueadoAte` | Suspensão da entrada de um utilizador por 15 minutos, depois de cinco falhas seguidas com a palavra-passe errada |
+| Limite de pedidos | `LimitesPedidos` | Limite de pedidos por IP, com janela fixa, que responde 429 com `Retry-After`; em memória e por instância |
+| Chave IP | `ChaveIp` | IP do pedido que conta para um limite: o endereço em IPv4 e o prefixo /64 em IPv6 |
+| Falha de entrada | — | Entrada com email ou palavra-passe errados; conta para o limite de 20 falhas por hora e IP |
+| Proxy confiável | `ProxiesConfiaveis` | Endereço de um proxy cujo `X-Forwarded-For` a Comunidade aceita; sem proxies, o cabeçalho ignora-se |
+| Filtro de CAPTCHA | `IFiltroCaptcha` | Ponto de extensão onde a distro regista a verificação CAPTCHA; `entrar` passa por ele antes do corpo |

@@ -67,14 +67,9 @@ public static class SiGestaoExtensions
         servicos.AddPermissoes();
         servicos.AddScoped<AcessoActual>();
 
-        // O IConfiguration do builder do host: os builders registam-no por fábrica que ignora o fornecedor, por isso chama-se com um vazio.
-        var configuracao = LerConfiguracaoRegistada(servicos);
+        // Decidido em tempo de execução, com a configuração viva: sem servidor SMTP a fábrica devolve nulo e a distro pode registar o seu enviador.
         servicos.TryAddSingleton(sp => OpcoesEmail.Ler(sp.GetService<IConfiguration>()));
-        if (!string.IsNullOrWhiteSpace(configuracao?["Email:Smtp:Servidor"]))
-        {
-            servicos.TryAddSingleton<IEnviadorEmail, EnviadorEmailSmtp>();
-        }
-
+        servicos.TryAddSingleton<IEnviadorEmail>(sp => sp.GetRequiredService<OpcoesEmail>() is { Servidor: not null } o ? new EnviadorEmailSmtp(o) : null!);
         servicos.TryAddSingleton<FilaEmail>();
         servicos.AddHostedService<ServicoEnvioEmail>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
@@ -122,26 +117,6 @@ public static class SiGestaoExtensions
         v1.MapPerfis();
         v1.MapAcessos();
         return v1;
-    }
-
-    private static IConfiguration? LerConfiguracaoRegistada(IServiceCollection servicos)
-    {
-        var descritor = servicos.LastOrDefault(d => d.ServiceType == typeof(IConfiguration));
-        if (descritor?.ImplementationInstance is IConfiguration instancia)
-        {
-            return instancia;
-        }
-
-        try
-        {
-            using var vazio = new ServiceCollection().BuildServiceProvider();
-            return descritor?.ImplementationFactory?.Invoke(vazio) as IConfiguration;
-        }
-        catch (InvalidOperationException)
-        {
-            // Fábrica que precisa de serviços: sem SMTP automático (a distro regista o IEnviadorEmail).
-            return null;
-        }
     }
 
     private sealed class ExigeAutenticacao : IAuthorizationRequirementData

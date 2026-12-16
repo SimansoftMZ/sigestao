@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 using Microsoft.Extensions.Configuration;
 
@@ -21,6 +22,13 @@ internal sealed record OpcoesEmail(
     string? RemetenteNome,
     string? UrlCliente)
 {
+    // Só o servidor: a palavra-passe não pode sair em ToString().
+    private bool PrintMembers(StringBuilder construtor)
+    {
+        construtor.Append("Servidor = ").Append(Servidor);
+        return true;
+    }
+
     // Lido à mão, sem binder (AOT).
     public static OpcoesEmail Ler(IConfiguration? configuracao)
     {
@@ -43,6 +51,11 @@ internal sealed record OpcoesEmail(
             && !int.TryParse(portaTexto, NumberStyles.None, CultureInfo.InvariantCulture, out porta))
         {
             throw new InvalidOperationException("O valor de Email:Smtp:Porta tem de ser um número inteiro.");
+        }
+
+        if (porta is < 1 or > 65535)
+        {
+            throw new InvalidOperationException("O valor de Email:Smtp:Porta tem de estar entre 1 e 65535.");
         }
 
         return new OpcoesEmail(

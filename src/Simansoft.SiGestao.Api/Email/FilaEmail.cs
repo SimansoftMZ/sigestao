@@ -15,10 +15,10 @@ internal sealed partial class FilaEmail
 
     private readonly ILogger<FilaEmail> _logger;
 
-    public FilaEmail(ILogger<FilaEmail> logger, IServiceProviderIsService servicos)
+    public FilaEmail(ILogger<FilaEmail> logger, IServiceProvider servicos)
     {
         _logger = logger;
-        Disponivel = servicos.IsService(typeof(IEnviadorEmail));
+        Disponivel = servicos.GetService<IEnviadorEmail>() is not null;
     }
 
     public bool Disponivel { get; }

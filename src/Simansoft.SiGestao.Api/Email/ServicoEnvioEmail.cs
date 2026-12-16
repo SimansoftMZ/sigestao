@@ -49,8 +49,9 @@ internal sealed partial class ServicoEnvioEmail(FilaEmail fila, IServiceProvider
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
+            // Paragem: termina em silêncio, qualquer que seja a excepção.
         }
     }
 

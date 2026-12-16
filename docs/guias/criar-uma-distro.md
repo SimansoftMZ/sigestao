@@ -4,7 +4,7 @@
 
 Uma distro é um host que referencia os pacotes `Simansoft.SiGestao.*` e acrescenta módulos próprios. O `sigestao-pro` é feito assim, e qualquer outro implementador pode fazer o mesmo. A arquitectura está em [visão geral](../arquitectura/visao-geral.md).
 
-A distro Comunidade, neste repositório, é a referência: copia-se a sua estrutura. Ainda não tem módulos; tem só a entidade `Empresa` da base.
+A distro Comunidade, neste repositório, é a referência: copia-se a sua estrutura. Ainda não tem módulos de negócio; tem as entidades da base: a empresa, a numeração e a identidade (utilizadores, perfis e acessos).
 
 ## Licença
 

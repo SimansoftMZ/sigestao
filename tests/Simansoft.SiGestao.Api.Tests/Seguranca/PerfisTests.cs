@@ -60,6 +60,7 @@ public class PerfisTests(ContentoresSgbd contentores)
         OutraEmpresa,
         Administrador,
         EmUso,
+        ComConvitePendente,
     }
 
     public enum Escalada
@@ -93,6 +94,7 @@ public class PerfisTests(ContentoresSgbd contentores)
     private const string MensagemAdministrador = "O perfil Administrador não se altera nem se apaga.";
     private const string MensagemNaoCabe = "O perfil não cabe nas suas permissões.";
     private const string MensagemEmUso = "O perfil está em uso: mude ou retire os acessos que o usam antes de o apagar.";
+    private const string MensagemComConvite = "O perfil tem convites pendentes: cancele-os antes de o apagar.";
     private const string MensagemCorpoIlegivel = "O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros.";
 
     public static IEnumerable<TheoryDataRow<string, Metodo>> CasosMetodo => Sgbds.Com(Metodo.Get, Metodo.Post, Metodo.Put, Metodo.Delete);
@@ -108,7 +110,7 @@ public class PerfisTests(ContentoresSgbd contentores)
         Sgbds.Com(CasoAlterar.Inexistente, CasoAlterar.OutraEmpresa, CasoAlterar.Administrador, CasoAlterar.NomeRepetido, CasoAlterar.ForaDoCatalogo, CasoAlterar.CampoNulo);
 
     public static IEnumerable<TheoryDataRow<string, CasoApagar>> CasosApagar =>
-        Sgbds.Com(CasoApagar.Inexistente, CasoApagar.OutraEmpresa, CasoApagar.Administrador, CasoApagar.EmUso);
+        Sgbds.Com(CasoApagar.Inexistente, CasoApagar.OutraEmpresa, CasoApagar.Administrador, CasoApagar.EmUso, CasoApagar.ComConvitePendente);
 
     public static IEnumerable<TheoryDataRow<string, Escalada>> CasosEscalada =>
         Sgbds.Com(Escalada.CriarComOutra, Escalada.AlterarQueNaoCabe, Escalada.AcrescentarQueNaoTem, Escalada.AcrescentarAoProprio, Escalada.ApagarQueNaoCabe);
@@ -141,14 +143,15 @@ public class PerfisTests(ContentoresSgbd contentores)
         return (perfil, acesso);
     }
 
-    private static async Task DarAcessoDeRivalAsync(HostApi host, Guid empresa, Guid administradorId, Guid utilizadorId, Guid perfilId)
+    // Convida pelo GestorConvites, numa transacção do âmbito com a empresa activa.
+    private static async Task ConvidarAsync(HostApi host, Guid empresa, Guid administradorId, string email, Guid perfilId)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ambito = host.Servicos.CreateAsyncScope();
         ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa);
         var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
         await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
-        await GestorAcessos.DarAcessoAsync(contexto, administradorId, utilizadorId, perfilId, ct);
+        await GestorConvites.ConvidarAsync(contexto, administradorId, email, perfilId, TimeProvider.System, ct);
         await transaccao.CommitAsync(ct);
     }
 
@@ -460,6 +463,8 @@ public class PerfisTests(ContentoresSgbd contentores)
         await using var host = await HostApi.CriarAsync(contentores, sgbd);
         var (empresa, administrador, acesso) = await PrepararAsync(host);
         var emUso = await host.DarAcessoAsync(empresa, administrador.Id, (await host.CriarUtilizadorAsync()).Id, "Perfis.Gerir");
+        var comConvite = await host.CriarPerfilAsync(empresa, "ComConvite", "Perfis.Gerir");
+        await ConvidarAsync(host, empresa, administrador.Id, "convidado@exemplo.test", comConvite.Id);
         var outraEmpresa = await host.CriarEmpresaAsync(administrador.Id);
         var deOutraEmpresa = await host.CriarPerfilAsync(outraEmpresa, "Contas", "Perfis.Gerir");
         var administradorPerfil = (await host.LerPerfisAsync(empresa)).Single(p => p.Administrador);
@@ -470,7 +475,8 @@ public class PerfisTests(ContentoresSgbd contentores)
             CasoApagar.Inexistente => (Guid.NewGuid(), 404, "O perfil não existe."),
             CasoApagar.OutraEmpresa => (deOutraEmpresa.Id, 404, "O perfil não existe."),
             CasoApagar.Administrador => (administradorPerfil.Id, 409, MensagemAdministrador),
-            _ => (emUso.Id, 409, MensagemEmUso),
+            CasoApagar.EmUso => (emUso.Id, 409, MensagemEmUso),
+            _ => (comConvite.Id, 409, MensagemComConvite),
         };
 
         using var resposta = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{id}", acesso, empresa.ToString());
@@ -479,28 +485,6 @@ public class PerfisTests(ContentoresSgbd contentores)
         Assert.Equal(antes, await host.InstantaneoDosPerfisAsync(empresa));
         Assert.Equal(antesOutra, await host.InstantaneoDosPerfisAsync(outraEmpresa));
     }
-
-    [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task ApagarPerfil_AcessoDadoAntesDaGravacao_Responde409(string sgbd)
-    {
-        var interceptor = new AntesDeGravar();
-        await using var host = await CriarAsync(contentores, sgbd, interceptor);
-        var (empresa, administrador, acesso) = await PrepararAsync(host);
-        var perfil = await host.CriarPerfilAsync(empresa, "Contas", "Perfis.Gerir");
-        var utilizador = await host.CriarUtilizadorAsync();
-        var antes = await host.InstantaneoDosPerfisAsync(empresa);
-        interceptor.Armar<Perfil>(EntityState.Deleted, _ => DarAcessoDeRivalAsync(host, empresa, administrador.Id, utilizador.Id, perfil.Id));
-
-        using var resposta = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{perfil.Id}", acesso, empresa.ToString());
-
-        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemEmUso);
-        // O acesso do rival sobe a versão do Administrador (bloqueio do GestorAcessos); os outros perfis ficam iguais.
-        Assert.Equal(SemAdministrador(antes), SemAdministrador(await host.InstantaneoDosPerfisAsync(empresa)));
-    }
-
-    private static IEnumerable<string> SemAdministrador(List<string> instantaneo) =>
-        instantaneo.Where(l => !l.Contains("|Administrador|", StringComparison.Ordinal));
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]

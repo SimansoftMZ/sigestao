@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Tests.Dados;
+using Simansoft.SiGestao.Testing;
 using Simansoft.SiGestao.Testing.Contentores;
 
 namespace Simansoft.SiGestao.Core.Tests.Identidade;
@@ -17,6 +18,18 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         Mudar,
         Retirar,
         Alterar,
+        ApagarPerfil,
+    }
+
+    public enum CasoApagarPerfil
+    {
+        Administrador,
+        ComAcesso,
+        ComPendente,
+        ComPendenteExpirado,
+        NaoCabe,
+        Inexistente,
+        DeOutraEmpresa,
     }
 
     public enum Escrita
@@ -104,10 +117,16 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
     internal const string AcessoAlterado = "O acesso foi alterado entretanto; leia-o de novo.";
     internal const string UtilizadorAlterado = "O utilizador foi alterado entretanto; leia-o de novo.";
 
+    internal const string PerfilAdministradorNaoSeApaga = "O perfil Administrador não se apaga.";
+    internal const string PerfilTemAcessos = "O perfil tem acessos.";
+    internal const string PerfilTemConvites = "O perfil tem convites pendentes.";
+
     private const string Gerir = "Acessos.Gerir";
     private const string Redefinir = "Utilizadores.RedefinirPalavraPasse";
 
     private static readonly string[] Quatro = ["Empresa.Alterar", "Perfis.Gerir", Gerir, Redefinir];
+
+    internal static readonly RelogioFixo Relogio = new(new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero));
 
     private static readonly CatalogoPermissoes Catalogo = new(PermissoesBase.Todas);
 
@@ -154,17 +173,27 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         Sgbds.Com(Bloqueio.ComBloqueio, Bloqueio.SemBloqueio);
 
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacao =>
-        Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar, Operacao.Alterar);
+        Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar, Operacao.Alterar, Operacao.ApagarPerfil);
+
+    public static IEnumerable<TheoryDataRow<string, CasoApagarPerfil>> CasosApagarPerfil =>
+        Sgbds.Com(
+            CasoApagarPerfil.Administrador,
+            CasoApagarPerfil.ComAcesso,
+            CasoApagarPerfil.ComPendente,
+            CasoApagarPerfil.ComPendenteExpirado,
+            CasoApagarPerfil.NaoCabe,
+            CasoApagarPerfil.Inexistente,
+            CasoApagarPerfil.DeOutraEmpresa);
 
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosDarMudarRetirar =>
         Sgbds.Com(Operacao.Dar, Operacao.Mudar, Operacao.Retirar);
 
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosOperacaoDeAcessos =>
-        Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar);
+        Sgbds.Com(Operacao.CriarAdministrador, Operacao.Dar, Operacao.Mudar, Operacao.Retirar, Operacao.ApagarPerfil);
 
-    internal static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string nome = "Ana", bool administradorInstalacao = false, bool activo = true)
+    internal static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string nome = "Ana", bool administradorInstalacao = false, bool activo = true, bool emailConfirmado = false)
     {
-        var utilizador = new Utilizador(nome, $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao) { Activo = activo };
+        var utilizador = new Utilizador(nome, $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao) { Activo = activo, EmailConfirmado = emailConfirmado };
         await using var contexto = bd.Abrir(null);
         contexto.Add(utilizador);
         await contexto.SaveChangesAsync(Ct);
@@ -188,6 +217,17 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         contexto.Add(acesso);
         await contexto.SaveChangesAsync(Ct);
         return acesso;
+    }
+
+    // Grava o convite directamente, sem passar pelo gestor; o relógio dá o instante de criação (e, por isso, a expiração).
+    internal static async Task<Convite> GravarConviteAsync(
+        BaseTeste bd, Guid empresa, string email, Guid perfilId, Guid convidadoPorId, EstadoConvite estado = EstadoConvite.Pendente, TimeProvider? relogio = null)
+    {
+        var convite = new Convite(email, perfilId, convidadoPorId, relogio ?? Relogio) { Estado = estado };
+        await using var contexto = bd.Abrir(empresa);
+        contexto.Add(convite);
+        await contexto.SaveChangesAsync(Ct);
+        return convite;
     }
 
     // Um utilizador novo com acesso à empresa, com o perfil dado.
@@ -240,7 +280,9 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
             .Select(u => $"U {u.Id} {u.Nome} {u.Activo} {u.AdministradorInstalacao} {u.CarimboSeguranca} {u.Versao}");
         var perfis = (await LerAsync<Perfil>(bd)).Select(p => $"P {p.Id} {p.EmpresaId} {p.Nome} {p.Administrador} {p.Versao}");
         var permissoes = (await LerAsync<PerfilPermissao>(bd)).Select(p => $"PP {p.Id} {p.PerfilId} {p.Permissao} {p.Versao}");
-        return [.. acessos.Concat(utilizadores).Concat(perfis).Concat(permissoes).Order(StringComparer.Ordinal)];
+        var convites = (await LerAsync<Convite>(bd))
+            .Select(c => $"C {c.Id} {c.EmpresaId} {c.EmailNormalizado} {c.PerfilId} {c.Estado} {c.ExpiraEm:O} {c.Versao}");
+        return [.. acessos.Concat(utilizadores).Concat(perfis).Concat(permissoes).Concat(convites).Order(StringComparer.Ordinal)];
     }
 
     // Entidade (por identidade de objecto) e estado de cada entrada seguida, depois de DetectChanges.
@@ -302,6 +344,7 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
             Operacao.Dar => GestorAcessos.DarAcessoAsync(contexto, cen.Admin.Id, livre.Id, cen.PerfilConsulta, Ct),
             Operacao.Mudar => GestorAcessos.MudarAcessoAsync(contexto, cen.Admin.Id, alvo.Id, 1, cen.PerfilIt, Ct),
             Operacao.Retirar => GestorAcessos.RetirarAcessoAsync(contexto, cen.Admin.Id, alvo.Id, Ct),
+            Operacao.ApagarPerfil => GestorAcessos.ApagarPerfilAsync(contexto, cen.Admin.Id, cen.PerfilIt, Ct),
             _ => GestorAcessos.AlterarUtilizadorAsync(contexto, livre.Id, 1, "Novo", false, false, Ct),
         };
 
@@ -827,6 +870,129 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         }
 
         Assert.All(utilizadores.Where(u => u.Id != alvo.Id), u => Assert.Equal(1, u.Versao));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task DarAcessoAsync_ComConvitesPendentesDoEmail_CancelaOsPendentes(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var consultaDeB = await GravarPerfilAsync(bd, bd.B, "Consulta");
+        var alvo = await GravarUtilizadorAsync(bd, "Alvo");
+        var pendente = await GravarConviteAsync(bd, bd.A, alvo.Email, cen.PerfilConsulta, cen.Admin.Id);
+        var deB = await GravarConviteAsync(bd, bd.B, alvo.Email, consultaDeB.Id, cen.Admin.Id);
+        var deOutroEmail = await GravarConviteAsync(bd, bd.A, "outro@exemplo.test", cen.PerfilConsulta, cen.Admin.Id);
+        var aceite = await GravarConviteAsync(bd, bd.A, alvo.Email, cen.PerfilConsulta, cen.Admin.Id, EstadoConvite.Aceite);
+
+        await ExecutarAsync(bd, bd.A, c => GestorAcessos.DarAcessoAsync(c, cen.Admin.Id, alvo.Id, cen.PerfilConsulta, Ct));
+
+        var convites = await LerAsync<Convite>(bd);
+        var cancelado = Assert.Single(convites, c => c.Id == pendente.Id);
+        Assert.Equal((EstadoConvite.Cancelado, 2), (cancelado.Estado, cancelado.Versao));
+        Assert.Equal((EstadoConvite.Pendente, 1), Estado(convites, deB.Id));
+        Assert.Equal((EstadoConvite.Pendente, 1), Estado(convites, deOutroEmail.Id));
+        Assert.Equal((EstadoConvite.Aceite, 1), Estado(convites, aceite.Id));
+        Assert.Single(await LerAsync<Acesso>(bd), a => a.UtilizadorId == alvo.Id);
+    }
+
+    private static (EstadoConvite Estado, int Versao) Estado(List<Convite> convites, Guid id)
+    {
+        var convite = Assert.Single(convites, c => c.Id == id);
+        return (convite.Estado, convite.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task DarAcessoAsync_PendenteQueNaoCabeNoAutor_LancaUnauthorizedAccessException(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var autorIt = await NovoAcessoAsync(bd, bd.A, cen.PerfilIt, "Autor IT");
+        var alvo = await GravarUtilizadorAsync(bd, "Alvo");
+        var pendente = await GravarConviteAsync(bd, bd.A, alvo.Email, cen.PerfilAdministrador, cen.Admin.Id);
+
+        var ex = await RecusarAsync<UnauthorizedAccessException>(
+            bd, bd.A, c => GestorAcessos.DarAcessoAsync(c, autorIt.UtilizadorId, alvo.Id, cen.PerfilConsulta, Ct));
+
+        Assert.Equal(NaoCabe, ex.Message);
+        Assert.DoesNotContain(await LerAsync<Acesso>(bd), a => a.UtilizadorId == alvo.Id);
+        Assert.Equal((EstadoConvite.Pendente, 1), Estado(await LerAsync<Convite>(bd), pendente.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ApagarPerfilAsync_SemUso_ApagaEPoeANuloOsConvitesFechados(string sgbd)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var perfil = await GravarPerfilAsync(bd, bd.A, "Contas", "Perfis.Gerir", Gerir);
+        var outro = await GravarPerfilAsync(bd, bd.A, "Outro", "Perfis.Gerir");
+        var aceite = await GravarConviteAsync(bd, bd.A, "aceite@exemplo.test", perfil.Id, cen.Admin.Id, EstadoConvite.Aceite);
+        var cancelado = await GravarConviteAsync(bd, bd.A, "cancelado@exemplo.test", perfil.Id, cen.Admin.Id, EstadoConvite.Cancelado);
+
+        await ConfirmarAsync(bd, bd.A, c => GestorAcessos.ApagarPerfilAsync(c, cen.Admin.Id, perfil.Id, Ct));
+
+        Assert.DoesNotContain(await LerAsync<Perfil>(bd), p => p.Id == perfil.Id);
+        Assert.DoesNotContain(await LerAsync<PerfilPermissao>(bd), p => p.PerfilId == perfil.Id);
+        Assert.Contains(await LerAsync<Perfil>(bd), p => p.Id == outro.Id);
+        Assert.Single(await LerAsync<PerfilPermissao>(bd), p => p.PerfilId == outro.Id);
+        var convites = await LerAsync<Convite>(bd);
+        Assert.Equal(2, convites.Count);
+        Assert.All(new[] { aceite.Id, cancelado.Id }, id =>
+        {
+            var lido = Assert.Single(convites, c => c.Id == id);
+            Assert.Null(lido.PerfilId);
+            Assert.Equal((bd.A, 2), (lido.EmpresaId, lido.Versao));
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosApagarPerfil))]
+    public async Task ApagarPerfilAsync_PorCaso_Lanca(string sgbd, CasoApagarPerfil caso)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var comPerfisGerir = await GravarPerfilAsync(bd, bd.A, "PerfisGerir", "Perfis.Gerir");
+        var comAcesso = await GravarPerfilAsync(bd, bd.A, "ComAcesso");
+        await NovoAcessoAsync(bd, bd.A, comAcesso.Id, "Com acesso");
+        var comPendente = await GravarPerfilAsync(bd, bd.A, "ComPendente");
+        await GravarConviteAsync(bd, bd.A, "pendente@exemplo.test", comPendente.Id, cen.Admin.Id);
+        var comExpirado = await GravarPerfilAsync(bd, bd.A, "ComExpirado");
+        await GravarConviteAsync(
+            bd, bd.A, "expirado@exemplo.test", comExpirado.Id, cen.Admin.Id, relogio: new RelogioFixo(Relogio.GetUtcNow().AddDays(-8)));
+        var deB = await GravarPerfilAsync(bd, bd.B, "Contas");
+        var autorIt = await NovoAcessoAsync(bd, bd.A, cen.PerfilIt, "Autor IT");
+        var (autorId, perfilId) = caso switch
+        {
+            CasoApagarPerfil.Administrador => (cen.Admin.Id, cen.PerfilAdministrador),
+            CasoApagarPerfil.ComAcesso => (cen.Admin.Id, comAcesso.Id),
+            CasoApagarPerfil.ComPendente => (cen.Admin.Id, comPendente.Id),
+            CasoApagarPerfil.ComPendenteExpirado => (cen.Admin.Id, comExpirado.Id),
+            CasoApagarPerfil.NaoCabe => (autorIt.UtilizadorId, comPerfisGerir.Id),
+            CasoApagarPerfil.Inexistente => (cen.Admin.Id, Guid.CreateVersion7()),
+            _ => (cen.Admin.Id, deB.Id),
+        };
+        Task Apagar(ContextoTeste c) => GestorAcessos.ApagarPerfilAsync(c, autorId, perfilId, Ct);
+
+        switch (caso)
+        {
+            case CasoApagarPerfil.NaoCabe:
+                Assert.Equal(NaoCabe, (await RecusarAsync<UnauthorizedAccessException>(bd, bd.A, Apagar)).Message);
+                break;
+            case CasoApagarPerfil.Inexistente or CasoApagarPerfil.DeOutraEmpresa:
+                AssertArgumento(await RecusarAsync<ArgumentException>(bd, bd.A, Apagar), "perfilId", PerfilInexistente);
+                break;
+            default:
+                var mensagem = caso switch
+                {
+                    CasoApagarPerfil.Administrador => PerfilAdministradorNaoSeApaga,
+                    CasoApagarPerfil.ComAcesso => PerfilTemAcessos,
+                    _ => PerfilTemConvites,
+                };
+                Assert.Equal(mensagem, (await RecusarAsync<InvalidOperationException>(bd, bd.A, Apagar)).Message);
+                break;
+        }
     }
 
     [Theory]

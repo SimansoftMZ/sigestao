@@ -474,7 +474,7 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
 - **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; ainda nenhum a usa.
-- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora (`TentarEnvioPublico` e `TentarEnvioAutenticado`), que os endpoints de envio das fases seguintes chamam; ainda nenhum os usa.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora), que os endpoints de envio das fases seguintes chamam; ainda nenhum os usa.
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva; sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 

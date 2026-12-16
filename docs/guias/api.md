@@ -114,17 +114,19 @@ O cliente indica a empresa do pedido no cabeçalho `X-Empresa`, com um GUID.
 
 ## Exigências dos endpoints
 
-Um endpoint, ou um grupo, declara o que exige com um de três metadados. Cada um acrescenta também `RequireAuthorization()`, com a política por omissão da aplicação, e um requisito de autorização que só passa quando o middleware do `UseSiGestao()` conferiu as exigências. Por isso vale num endpoint fora do `/v1`, e um endpoint com exigências numa aplicação sem `UseSiGestao()` responde 403. Um endpoint com exigências não pode ser anónimo (nem por herança de um grupo com `AllowAnonymous()`): a montagem da rota lança `InvalidOperationException`.
+Um endpoint, ou um grupo, declara o que exige com um dos metadados da tabela. Os três primeiros acrescentam também `RequireAuthorization()`, com a política por omissão da aplicação, e um requisito de autorização que só passa quando o middleware do `UseSiGestao()` conferiu as exigências. Por isso vale num endpoint fora do `/v1`, e um endpoint com exigências numa aplicação sem `UseSiGestao()` responde 403. Um endpoint com uma destas três exigências não pode ser anónimo (nem por herança de um grupo com `AllowAnonymous()`): a montagem da rota lança `InvalidOperationException`.
 
 | Metadado | Exige | Recusa |
 |---|---|---|
 | `.ExigeEmpresa()` | `X-Empresa` com uma empresa a que o utilizador tem acesso | 400 se faltar o cabeçalho; 403 sem acesso |
 | `.ExigePermissao("Area.Accao")` | o mesmo, e o perfil nessa empresa tem a permissão | 400 e 403 como acima; 403 «O seu perfil nesta empresa não tem a permissão «…»» |
 | `.ExigeAdministradorInstalacao()` | que o utilizador seja administrador da instalação; não exige empresa | 403 |
+| `.ExigeEnvioEmail()` | envio de email disponível (ver [criar uma distro](criar-uma-distro.md#email)); não exige autenticação | 503 sem envio |
 
 - O `.ExigePermissao` valida só a forma do código (`Area.Accao`) quando a rota é mapeada, e lança `ArgumentException` se não for. Não confere se a permissão existe no catálogo.
 - O Administrador de uma empresa passa em qualquer `.ExigePermissao` dessa empresa.
 - As exigências do grupo e as do endpoint somam-se.
+- O `.ExigeEnvioEmail()` não põe `RequireAuthorization()`: serve também a endpoints anónimos. Corre como filtro do endpoint, depois da autenticação e da leitura do corpo, por isso os 401, 403 e 400 do tratamento do pedido e do corpo vêm antes do 503.
 
 ## Eu
 
@@ -457,6 +459,8 @@ Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Conten
 
 **Não autenticado.** Um pedido sem token, com token inválido ou expirado, a um endpoint que exige autenticação, responde 401 «É preciso entrar para usar este recurso.». Um token válido de uma sessão terminada (passo 1 do tratamento do pedido) responde 401 «A sessão terminou. Entre de novo.». Todo o 401 leva `WWW-Authenticate: Bearer`, sem `error=`, para não dizer se o token expirou, foi revogado ou nunca existiu. Um endpoint que ponha o seu próprio desafio mantém-no.
 
+**Sem envio de email.** Um endpoint com `.ExigeEnvioEmail()` responde 503 «O envio de email não está disponível nesta instalação.» em `ProblemDetails`, quando a instalação não tem envio disponível. O endpoint não chega a correr.
+
 **Sem permissão.** A autorização responde 403 «Não tem permissão para este pedido.» quando uma política recusa. As exigências de empresa, permissão e marca não passam por ela: têm as mensagens da tabela do [tratamento do pedido](#tratamento-do-pedido).
 
 **Corpo que não se consegue ler.** Recusado antes de chegar ao endpoint, em todas as rotas, em `ProblemDetails`. A resposta nunca ecoa o pedido: não traz o corpo nem a mensagem da excepção, e o middleware não escreve logs.
@@ -504,6 +508,7 @@ O documento traz:
   - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
+- um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).

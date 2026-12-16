@@ -26,10 +26,10 @@ jobs:
             filtro: ''
           - nome: windows-latest
             so: windows-latest
-            filtro: --filter-not-trait Sgbd=PostgreSql
+            filtro: --filter-not-trait Sgbd=PostgreSql --filter-not-trait Contentor=Mailpit
           - nome: macos-26-intel
             so: macos-26-intel
-            filtro: --filter-not-trait Sgbd=PostgreSql --filter-not-trait Sgbd=SqlServer
+            filtro: --filter-not-trait Sgbd=PostgreSql --filter-not-trait Sgbd=SqlServer --filter-not-trait Contentor=Mailpit
           - nome: azure
             so: ubuntu-latest
             filtro: ''

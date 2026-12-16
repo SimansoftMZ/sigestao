@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api;
@@ -31,6 +32,7 @@ internal static class DocumentacaoOpenApi
         ["415"] = "O corpo do pedido tem de ser application/json.",
         ["422"] = "O pedido está bem formado, mas os dados não são válidos.",
         ["500"] = "Erro interno do servidor.",
+        ["503"] = "O envio de email não está disponível nesta instalação.",
     };
 
     public static void Configurar(OpenApiOptions opcoes)
@@ -150,6 +152,11 @@ internal static class DocumentacaoOpenApi
             await PorAsync(operacao, contexto, 400, descricao400 ?? Descricoes["400"], ct);
             await PorAsync(operacao, contexto, 401, opcional ? AutenticacaoEndpoints.MensagemRenovacao : "Falta o token ou a sessão terminou.", ct);
             await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.", ct);
+        }
+
+        if (metadados.OfType<ExigenciaEnvioEmail>().Any())
+        {
+            await PorAsync(operacao, contexto, 503, Descricoes["503"], ct);
         }
 
         if (comCorpo)

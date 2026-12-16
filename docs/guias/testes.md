@@ -64,10 +64,10 @@ O job «Compilar e testar» corre em quatro linhas: uma por sistema, com o nome 
 
 | Linha | Runner | Testes | Contentores | SQL Server |
 |---|---|---|---|---|
-| `ubuntu-latest` | `ubuntu-latest` | Todos | Sim (Testcontainers): `postgres:19` e `mssql/server:2025-latest` | Contentor `mssql/server:2025-latest` |
-| `windows-latest` | `windows-latest` | Sem `Sgbd=PostgreSql` | Não | SQL Server LocalDB da imagem (`MSSQLLocalDB`) |
-| `macos-26-intel` | `macos-26-intel` (x64) | Sem `Sgbd=PostgreSql` nem `Sgbd=SqlServer` | Não | Não |
-| `azure` | `ubuntu-latest` | Todos | Sim: `postgres:18` e o contentor do Azure SQL Database, por digest | Contentor do Azure SQL Database |
+| `ubuntu-latest` | `ubuntu-latest` | Todos | Sim (Testcontainers): `postgres:19`, `mssql/server:2025-latest` e Mailpit | Contentor `mssql/server:2025-latest` |
+| `windows-latest` | `windows-latest` | Sem `Sgbd=PostgreSql` nem `Contentor=Mailpit` | Não | SQL Server LocalDB da imagem (`MSSQLLocalDB`) |
+| `macos-26-intel` | `macos-26-intel` (x64) | Sem `Sgbd=PostgreSql`, `Sgbd=SqlServer` nem `Contentor=Mailpit` | Não | Não |
+| `azure` | `ubuntu-latest` | Todos | Sim: `postgres:18`, o contentor do Azure SQL Database, por digest, e Mailpit | Contentor do Azure SQL Database |
 
 O runner de macOS é `macos-26-intel` porque o `macos-latest` (arm64) não arrancou por falta de capacidade ([ADR 0027](../adr/0027-ci-multiplataforma.md)). Volta-se ao `macos-latest` quando a capacidade normalizar; até lá, o macOS em arm64 não tem prova no CI.
 
@@ -82,8 +82,10 @@ No Windows, o LocalDB prova a ligação do `Microsoft.Data.SqlClient` pela sua D
 Para reproduzir localmente o alcance de macOS (sem contentores nem SQL Server), usa-se o filtro da tabela:
 
 ```
-dotnet test --no-build --filter-not-trait "Sgbd=PostgreSql" --filter-not-trait "Sgbd=SqlServer"
+dotnet test --no-build --filter-not-trait "Sgbd=PostgreSql" --filter-not-trait "Sgbd=SqlServer" --filter-not-trait "Contentor=Mailpit"
 ```
+
+Os testes com o trait `Contentor=Mailpit` precisam de Docker, por isso saem também do Windows e do macOS (ver a secção do Mailpit abaixo).
 
 ## Instância externa de SQL Server
 
@@ -120,6 +122,10 @@ var opcoes = contentor.Configurar(new DbContextOptionsBuilder<MeuContexto>(), co
 await using var contexto = new MeuContexto(opcoes.Options);
 await contexto.Database.EnsureCreatedAsync(ct);
 ```
+
+**Mailpit** (`Contentores/ContentorMailpit`) é o servidor SMTP de teste, fixture de assembly como o `ContentoresSgbd` (`[assembly: AssemblyFixture(typeof(ContentorMailpit))]`). Usa a imagem `axllent/mailpit` numa etiqueta fixa (`v1.35.1`, multi-arquitectura). `IniciarAsync(ct)` arranca-o no primeiro pedido; `Servidor` e `PortaSmtp` dão o endereço SMTP do contentor, e `LerMensagensAsync(ct)` devolve as mensagens recebidas (`MensagemMailpit`: remetente, destinatários, assunto, texto e HTML) pela API HTTP do Mailpit.
+
+Os testes que o usam têm o trait `Contentor=Mailpit`, na classe. Correm no `ubuntu-latest` e no `azure`, e saem do `windows-latest` e do `macos-26-intel` pelos filtros do CI (ver [matriz do CI](#matriz-do-ci)).
 
 **Dados** (`Dados/VerificadorModelo`): `Verificar(IModel)` devolve uma mensagem por violação das regras abaixo, que vêm do ADR 0028 (que substitui o 0004); não verifica as outras regras do ADR, como as datas em UTC, que se aplicam por convenção no `SiGestaoDbContext`). Lista vazia quer dizer modelo conforme. Passa-se o modelo de desenho, porque o `DbContext.Model` de execução pode não ter anotações como `HasDefaultValueSql`:
 
@@ -190,6 +196,7 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
 - **`RelogioAjustavel`:** um `TimeProvider` cujo `Agora` o teste ajusta, e que começa na hora actual. É o relógio que a validade dos tokens usa (o handler bearer e o `renovar` lêem o `TimeProvider` do contentor). O `RelogioFixo` do kit não serve, porque não avança. Os testes do bloqueio comparam com o relógio real, que o `RelogioAjustavel` não altera.
 - **`LogsCapturados`:** um `ILoggerProvider` com nível `Trace`, que guarda a mensagem formatada e a excepção de cada registo. O teste do fluxo completo exige que haja registos, para não passar com a captura desligada, e confere que nenhuma palavra-passe, token ou hash aparece neles.
 - **Interruptor do JSON:** o `.csproj` tem `JsonSerializerIsReflectionEnabledByDefault=false`. Se o servidor serializar um tipo sem source generator, falha já em JIT, e não só em AOT. Os pedidos enviam-se com `JsonContent.Create(pedido, SiGestaoJsonContext.Default.PedidoEntrar)`, o que confirma também os nomes em camelCase.
+- **Envio de email:** `EnviadorEmailMemoria` (raiz de `Api.Tests`) é o `IEnviadorEmail` de teste: guarda as mensagens em `Mensagens`, e `EsperarAsync(ct)` espera pela próxima. As fases seguintes reutilizam-no. Os testes de `Email/` não têm trait e correm sem Docker.
 - **Unitários no mesmo projecto:** `SiGestaoExtensionsTests` não tem trait `Sgbd`, por isso corre também em `windows-latest` e `macos-26-intel`.
 
 O `tests/Simansoft.SiGestao.Api.Contracts.Tests` tem o mesmo interruptor do JSON e testa a ida e volta de cada DTO pelo `SiGestaoJsonContext`, com as propriedades em camelCase.

@@ -3,10 +3,12 @@ using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
@@ -64,6 +66,12 @@ public static class SiGestaoExtensions
         servicos.AddAuthorization();
         servicos.AddPermissoes();
         servicos.AddScoped<AcessoActual>();
+
+        // Decidido em tempo de execução, com a configuração viva: sem servidor SMTP a fábrica devolve o enviador indisponível e a distro pode registar o seu enviador.
+        servicos.TryAddSingleton(sp => OpcoesEmail.Ler(sp.GetService<IConfiguration>()));
+        servicos.TryAddSingleton<IEnviadorEmail>(sp => sp.GetRequiredService<OpcoesEmail>() is { Servidor: not null } o ? new EnviadorEmailSmtp(o) : new EnviadorEmailIndisponivel());
+        servicos.TryAddSingleton<FilaEmail>();
+        servicos.AddHostedService<ServicoEnvioEmail>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
 
         // PostConfigure para ganhar ao valor do ambiente: o código gerado dos endpoints lança em vez de responder 400 sozinho.

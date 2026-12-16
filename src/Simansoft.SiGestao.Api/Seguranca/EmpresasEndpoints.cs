@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -16,6 +17,8 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Endpoints das empresas da instalação, só para o administrador da instalação.</summary>
 internal static class EmpresasEndpoints
 {
+    private const string MensagemVersao = "A empresa foi alterada entretanto; leia-a de novo.";
+
     public static void MapEmpresas(this RouteGroupBuilder v1)
     {
         var grupo = v1.MapGroup("/seguranca/empresas").ExigeAdministradorInstalacao().WithTags("Segurança — Empresas");
@@ -29,7 +32,59 @@ internal static class EmpresasEndpoints
             .Produces<RespostaEmpresa>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        var actual = v1.MapGroup("/seguranca/empresas/actual").ExigeEmpresa().WithTags("Segurança — Empresas");
+        actual.MapGet(string.Empty, LerActualAsync)
+            .WithSummary("Ver a empresa actual")
+            .WithDescription("Devolve a empresa do cabeçalho X-Empresa.")
+            .Produces<RespostaEmpresa>(StatusCodes.Status200OK);
+        actual.MapPut(string.Empty, AlterarActualAsync)
+            .ExigePermissao(PermissoesBase.EmpresaAlterar.Codigo)
+            .WithSummary("Alterar a empresa actual")
+            .WithDescription("Altera o nome e o fuso da empresa; a versão tem de ser a lida.")
+            .Produces<RespostaEmpresa>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict);
     }
+
+    private static async Task<IResult> LerActualAsync([FromServices] EmpresaActual actual, SiGestaoDbContext contexto, CancellationToken ct) =>
+        TypedResults.Ok(Resposta(await contexto.Set<Empresa>().AsNoTracking().SingleAsync(e => e.Id == actual.Id, ct)));
+
+    private static async Task<IResult> AlterarActualAsync(PedidoAlterarEmpresa pedido, [FromServices] EmpresaActual actual, SiGestaoDbContext contexto, CancellationToken ct)
+    {
+        if (pedido.Nome is null || pedido.Fuso is null)
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique o nome e o fuso.");
+        }
+
+        var empresa = await contexto.Set<Empresa>().AsTracking().SingleAsync(e => e.Id == actual.Id, ct);
+        if (empresa.Versao != pedido.Versao)
+        {
+            return Recusar(StatusCodes.Status409Conflict, MensagemVersao);
+        }
+
+        try
+        {
+            empresa.Nome = pedido.Nome;
+            empresa.Fuso = pedido.Fuso;
+        }
+        catch (ArgumentException e) when (e.ParamName is "nome" or "fuso")
+        {
+            return Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
+        }
+
+        try
+        {
+            await contexto.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Recusar(StatusCodes.Status409Conflict, MensagemVersao);
+        }
+
+        return TypedResults.Ok(Resposta(empresa));
+    }
+
+    private static RespostaEmpresa Resposta(Empresa e) => new(e.Id, e.Nome, e.Pais, e.NumeroFiscal, e.Fuso, e.Versao);
 
     private static async Task<IResult> ListarAsync(SiGestaoDbContext contexto, CancellationToken ct)
     {

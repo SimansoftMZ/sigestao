@@ -87,7 +87,7 @@ internal static class AcessosEndpoints
         }
 
         var autorId = Autor(quem, utilizadores);
-        return await EscreverAsync(contexto, async ct =>
+        return await EscreverAsync(contexto, MensagemVersao, async ct =>
         {
             var acesso = await GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId.Value, pedido.PerfilId, ct);
             return TypedResults.Created((string?)null, await Consulta(contexto, acesso.Id).SingleAsync(ct));
@@ -97,7 +97,7 @@ internal static class AcessosEndpoints
     private static async Task<IResult> MudarAsync(Guid id, PedidoMudarAcesso pedido, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {
         var autorId = Autor(quem, utilizadores);
-        return await EscreverAsync(contexto, async ct =>
+        return await EscreverAsync(contexto, MensagemVersao, async ct =>
         {
             var acesso = await GestorAcessos.MudarAcessoAsync(contexto, autorId, id, pedido.Versao, pedido.PerfilId, ct);
             return TypedResults.Ok(await Consulta(contexto, acesso.Id).SingleAsync(ct));
@@ -107,7 +107,7 @@ internal static class AcessosEndpoints
     private static async Task<IResult> RetirarAsync(Guid id, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {
         var autorId = Autor(quem, utilizadores);
-        return await EscreverAsync(contexto, async ct =>
+        return await EscreverAsync(contexto, MensagemVersao, async ct =>
         {
             await GestorAcessos.RetirarAcessoAsync(contexto, autorId, id, ct);
             return TypedResults.NoContent();
@@ -178,11 +178,11 @@ internal static class AcessosEndpoints
     private static Task<Guid?> ProcurarAsync(SiGestaoDbContext contexto, string? emailNormalizado, CancellationToken ct) =>
         contexto.Set<Utilizador>().AsNoTracking().Where(u => u.EmailNormalizado == emailNormalizado).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
 
-    private static Guid Autor(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores) =>
+    internal static Guid Autor(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores) =>
         Guid.TryParse(utilizadores.GetUserId(quem), out var id) ? id : Guid.Empty;
 
     // Estratégia, transacção, operação e commit; os catch só traduzem as recusas do GestorAcessos, o resto sobe (500).
-    private static Task<IResult> EscreverAsync(SiGestaoDbContext contexto, Func<CancellationToken, Task<IResult>> operacao, CancellationToken ct) =>
+    internal static Task<IResult> EscreverAsync(SiGestaoDbContext contexto, string mensagemVersao, Func<CancellationToken, Task<IResult>> operacao, CancellationToken ct) =>
         contexto.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
             await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
@@ -220,9 +220,21 @@ internal static class AcessosEndpoints
             {
                 return Recusar(StatusCodes.Status409Conflict, e.Message);
             }
+            catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemPerfilAdministrador)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O perfil Administrador não se altera nem se apaga.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemPerfilComAcessos)
+            {
+                return Recusar(StatusCodes.Status409Conflict, PerfisEndpoints.MensagemEmUso);
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemPerfilComConvites)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O perfil tem convites pendentes: cancele-os antes de o apagar.");
+            }
             catch (DbUpdateConcurrencyException)
             {
-                return Recusar(StatusCodes.Status409Conflict, MensagemVersao);
+                return Recusar(StatusCodes.Status409Conflict, mensagemVersao);
             }
         }, ct);
 

@@ -47,8 +47,9 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
         return false;
     }
 
-    // Confirma que a segunda tarefa não acaba com a transacção da primeira aberta; depois do commit da primeira, devolve a excepção com que acaba.
-    private static async Task<Exception> EsperarRecusaAsync(Task segunda, CancellationTokenSource cancelamento, IDbContextTransaction transaccao1)
+    // Confirma que a segunda tarefa não acaba com a transacção da primeira aberta; depois do commit da primeira, devolve a excepção com que acaba
+    // (nula se acaba sem erro).
+    internal static async Task<Exception?> EsperarAposCommitAsync(Task segunda, CancellationTokenSource cancelamento, IDbContextTransaction transaccao1)
     {
         if (await Task.WhenAny(segunda, Task.Delay(TimeSpan.FromSeconds(2), Ct)) == segunda)
         {
@@ -65,8 +66,12 @@ public class GestorAcessosConcorrenciaTests(ContentoresSgbd contentores)
             Assert.Fail("A segunda operação não terminou em 10 s depois do commit da primeira.");
         }
 
-        return Assert.IsAssignableFrom<Exception>(ex);
+        return ex;
     }
+
+    // Como EsperarAposCommitAsync, mas a segunda operação tem de acabar com uma excepção.
+    internal static async Task<Exception> EsperarRecusaAsync(Task segunda, CancellationTokenSource cancelamento, IDbContextTransaction transaccao1) =>
+        Assert.IsAssignableFrom<Exception>(await EsperarAposCommitAsync(segunda, cancelamento, transaccao1));
 
     // O prazo cobre o arranque do contentor; a parte concorrente demora segundos.
     [Theory(Timeout = 300_000)]

@@ -1,6 +1,9 @@
+using System.Security.Claims;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +20,7 @@ internal static class PerfisEndpoints
     private const string MensagemNaoCabe = "O perfil não cabe nas suas permissões.";
     private const string MensagemNomeRepetido = "Já existe um perfil com este nome nesta empresa.";
     private const string MensagemVersao = "O perfil foi alterado entretanto; leia-o de novo.";
-    private const string MensagemEmUso = "O perfil está em uso: mude ou retire os acessos que o usam antes de o apagar.";
+    internal const string MensagemEmUso = "O perfil está em uso: mude ou retire os acessos que o usam antes de o apagar.";
 
     public static void MapPerfis(this RouteGroupBuilder v1)
     {
@@ -45,7 +48,7 @@ internal static class PerfisEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
         grupo.MapDelete("/{id:guid}", ApagarAsync)
             .WithSummary("Apagar um perfil")
-            .WithDescription("Apaga o perfil e as suas permissões, se não tiver acessos e couber nas permissões do autor.")
+            .WithDescription("Apaga o perfil e as suas permissões, se não tiver acessos nem convites pendentes e couber nas permissões do autor.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -197,40 +200,14 @@ internal static class PerfisEndpoints
         return TypedResults.Ok(Resposta(perfil));
     }
 
-    private static async Task<IResult> ApagarAsync(Guid id, SiGestaoDbContext contexto, AcessoActual acesso, CancellationToken ct)
+    private static async Task<IResult> ApagarAsync(Guid id, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {
-        var perfil = await LerAsync(contexto, id, ct);
-        if (Recusado(perfil, acesso) is { } recusa)
+        var autorId = AcessosEndpoints.Autor(quem, utilizadores);
+        return await AcessosEndpoints.EscreverAsync(contexto, MensagemVersao, async ct =>
         {
-            return recusa;
-        }
-
-        if (await EmUso(contexto, id, ct))
-        {
-            return Recusar(StatusCodes.Status409Conflict, MensagemEmUso);
-        }
-
-        contexto.Remove(perfil!);
-        try
-        {
-            await contexto.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Recusar(StatusCodes.Status409Conflict, MensagemVersao);
-        }
-        catch (DbUpdateException)
-        {
-            contexto.ChangeTracker.Clear();
-            if (await EmUso(contexto, id, ct))
-            {
-                return Recusar(StatusCodes.Status409Conflict, MensagemEmUso);
-            }
-
-            throw;
-        }
-
-        return TypedResults.NoContent();
+            await GestorAcessos.ApagarPerfilAsync(contexto, autorId, id, ct);
+            return TypedResults.NoContent();
+        }, ct);
     }
 
     private static Task<Perfil?> LerAsync(SiGestaoDbContext contexto, Guid id, CancellationToken ct) =>
@@ -249,9 +226,6 @@ internal static class PerfisEndpoints
 
     private static Task<bool> NomeUsado(SiGestaoDbContext contexto, Guid? excepto, string nome, CancellationToken ct) =>
         contexto.Set<Perfil>().AsNoTracking().AnyAsync(p => p.Nome == nome && p.Id != excepto, ct);
-
-    private static Task<bool> EmUso(SiGestaoDbContext contexto, Guid id, CancellationToken ct) =>
-        contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.PerfilId == id, ct);
 
     private static RespostaPerfil Resposta(Perfil p) =>
         new(p.Id, p.Nome, p.Administrador, [.. p.Permissoes.Select(l => l.Permissao).Order(StringComparer.Ordinal)], p.Versao);

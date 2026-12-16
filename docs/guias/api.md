@@ -356,7 +356,7 @@ As quatro rotas de perfis exigem a permissão `Perfis.Gerir`. DTO (camelCase):
 - `GET /v1/seguranca/perfis` devolve os perfis da empresa, por nome, também os que não cabem nas permissões de quem pede (a listagem não aplica o «sem escalada»). O perfil Administrador traz `administrador: true` e todos os códigos do catálogo, porque é o que o perfil permite; não tem linhas de permissões.
 - `POST /v1/seguranca/perfis` cria o perfil e responde `201` com `RespostaPerfil`.
 - `PUT /v1/seguranca/perfis/{id}` altera o nome e as permissões, com a `versao` lida, e responde `200` com `RespostaPerfil`. Substitui o conjunto de permissões inteiro.
-- `DELETE /v1/seguranca/perfis/{id}` apaga o perfil e as suas permissões e responde `204`, sem corpo. Um perfil com acessos não se apaga.
+- `DELETE /v1/seguranca/perfis/{id}` apaga o perfil e as suas permissões e responde `204`, sem corpo. Um perfil com acessos ou com convites pendentes não se apaga; os convites aceites e cancelados ficam sem perfil.
 
 Um perfil de outra empresa responde 404, como um que não existe: a API não distingue os dois casos.
 
@@ -365,7 +365,7 @@ Um perfil de outra empresa responde 404, como um que não existe: a API não dis
 **Ordem das recusas.** Cada pedido confere a ordem abaixo e para na primeira que se aplica. No `POST`, o código desconhecido é 400 antes do «não cabe», porque o catálogo valida-se ao construir o perfil.
 
 - `PUT`: corpo (400) → existência (404) → Administrador (409) → não cabe antes (403) → `versao` (409) → dados (400) → não cabe depois (403) → nome repetido (409).
-- `DELETE`: existência (404) → Administrador (409) → não cabe (403) → em uso (409). Não tem corpo nem `versao`; se o perfil mudar entre a leitura e o apagamento, responde 409 «O perfil foi alterado entretanto; leia-o de novo.».
+- `DELETE`: existência (404) → Administrador (409) → não cabe (403) → em uso, com acessos ou convites pendentes (409). Não tem corpo nem `versao`; se o perfil mudar entre a leitura e o apagamento, responde 409 «O perfil foi alterado entretanto; leia-o de novo.».
 - `POST`: corpo (400) → dados (400) → não cabe (403) → nome repetido (409).
 
 | Rota | Estado | Quando | `detail` |
@@ -382,6 +382,7 @@ Um perfil de outra empresa responde 404, como um que não existe: a API não dis
 | `PUT perfis/{id}`, `DELETE perfis/{id}` | 403 | o perfil não cabe nas permissões do autor; no `PUT`, também depois da mudança | O perfil não cabe nas suas permissões. |
 | `PUT perfis/{id}` | 409 | `versao` diferente da actual, ou o perfil mudou entre a leitura e a gravação | O perfil foi alterado entretanto; leia-o de novo. |
 | `DELETE perfis/{id}` | 409 | o perfil tem acessos | O perfil está em uso: mude ou retire os acessos que o usam antes de o apagar. |
+| `DELETE perfis/{id}` | 409 | o perfil tem convites pendentes, também expirados | O perfil tem convites pendentes: cancele-os antes de o apagar. |
 | `DELETE perfis/{id}` | 409 | o perfil mudou entre a leitura e o apagamento | O perfil foi alterado entretanto; leia-o de novo. |
 
 Um corpo que não se consegue ler, ou sem `versao` no `PUT`, responde como em [Erros](#erros).

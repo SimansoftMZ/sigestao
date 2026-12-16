@@ -22,6 +22,9 @@ public static class GestorAcessos
     internal const string MensagemSemAcesso = "O autor não tem acesso à empresa activa.";
     internal const string MensagemJaTemAcesso = "O utilizador já tem acesso à empresa activa.";
     internal const string MensagemUltimoAdministrador = "A empresa tem de ficar com pelo menos um acesso com o perfil Administrador.";
+    internal const string MensagemPerfilAdministrador = "O perfil Administrador não se apaga.";
+    internal const string MensagemPerfilComAcessos = "O perfil tem acessos.";
+    internal const string MensagemPerfilComConvites = "O perfil tem convites pendentes.";
 
     /// <summary>Cria o perfil Administrador da empresa activa e o acesso do utilizador a ele.</summary>
     /// <param name="contexto">Contexto com transacção activa, sem alterações pendentes e com empresa activa.</param>
@@ -77,20 +80,125 @@ public static class GestorAcessos
             throw NaoCabe();
         }
 
-        if (!await contexto.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.Id == utilizadorId, ct).ConfigureAwait(false))
-        {
-            throw new ArgumentException("O utilizador não existe.", nameof(utilizadorId));
-        }
+        var email = await contexto.Set<Utilizador>().AsNoTracking()
+            .Where(u => u.Id == utilizadorId)
+            .Select(u => u.EmailNormalizado)
+            .SingleOrDefaultAsync(ct)
+            .ConfigureAwait(false)
+            ?? throw new ArgumentException("O utilizador não existe.", nameof(utilizadorId));
 
-        if (await contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == utilizadorId, ct).ConfigureAwait(false))
-        {
-            throw new InvalidOperationException(MensagemJaTemAcesso);
-        }
+        return await ConcederAsync(contexto, autor, utilizadorId, email!, perfilId, aceite: null, ct).ConfigureAwait(false);
+    }
 
-        var acesso = new Acesso(utilizadorId, perfilId);
-        contexto.Add(acesso);
-        await GravarAsync(contexto, [acesso], ct).ConfigureAwait(false);
-        return acesso;
+    // Chamado depois do bloqueio: cancela os convites pendentes do email, dá o acesso e, se houver, marca o convite aceite, num só SaveChanges.
+    internal static async Task<Acesso> ConcederAsync(
+        SiGestaoDbContext contexto,
+        (bool Administrador, HashSet<string> Codigos)? autor,
+        Guid utilizadorId,
+        string emailNormalizado,
+        Guid perfilId,
+        Convite? aceite,
+        CancellationToken ct)
+    {
+        List<Convite> pendentes = [];
+        Acesso? acesso = null;
+        try
+        {
+            if (await contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == utilizadorId, ct).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException(MensagemJaTemAcesso);
+            }
+
+            var aceiteId = aceite?.Id;
+            pendentes = await contexto.Set<Convite>().AsTracking()
+                .Where(c => c.Estado == EstadoConvite.Pendente && c.EmailNormalizado == emailNormalizado && c.Id != aceiteId)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var pendente in pendentes)
+            {
+                if (autor is { } a && !(await LerPermissoesAsync(contexto, pendente.PerfilId ?? Guid.Empty, ct).ConfigureAwait(false) is { } p && Cabe(p, a)))
+                {
+                    throw NaoCabe();
+                }
+
+                pendente.Estado = EstadoConvite.Cancelado;
+            }
+
+            acesso = new Acesso(utilizadorId, perfilId);
+            contexto.Add(acesso);
+            if (aceite is not null)
+            {
+                aceite.Estado = EstadoConvite.Aceite;
+            }
+
+            await contexto.SaveChangesAsync(ct).ConfigureAwait(false);
+            return acesso;
+        }
+        catch
+        {
+            Largar(contexto, pendentes);
+            if (acesso is not null)
+            {
+                contexto.Entry(acesso).State = EntityState.Detached;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Apaga um perfil da empresa activa que não seja o Administrador, não tenha acessos nem convites pendentes e caiba nas permissões do autor.</summary>
+    /// <param name="contexto">Contexto com transacção activa, sem alterações pendentes e com empresa activa.</param>
+    /// <param name="autorId">Utilizador que pede.</param>
+    /// <param name="perfilId">Perfil a apagar.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <exception cref="InvalidOperationException">O contexto é inválido, a empresa não tem Administrador ou o perfil é o Administrador, tem acessos ou tem convites pendentes.</exception>
+    /// <exception cref="ArgumentException">O perfil não existe.</exception>
+    /// <exception cref="UnauthorizedAccessException">O autor não tem acesso à empresa activa ou o perfil não cabe nas suas permissões.</exception>
+    /// <exception cref="DbUpdateConcurrencyException">O perfil foi alterado entretanto.</exception>
+    [CLSCompliant(false)]
+    public static async Task ApagarPerfilAsync(SiGestaoDbContext contexto, Guid autorId, Guid perfilId, CancellationToken ct)
+    {
+        ValidarContexto(contexto, exigeEmpresa: true);
+        await BloquearAdministradorAsync(contexto, ct).ConfigureAwait(false);
+
+        var autor = await LerAutorAsync(contexto, autorId, ct).ConfigureAwait(false);
+        Largar<Perfil>(contexto, perfilId);
+        var perfil = await contexto.Set<Perfil>().AsTracking().Include(p => p.Permissoes)
+            .SingleOrDefaultAsync(p => p.Id == perfilId, ct)
+            .ConfigureAwait(false)
+            ?? throw new ArgumentException("O perfil não existe na empresa activa.", nameof(perfilId));
+        List<Convite> convites = [];
+        try
+        {
+            if (perfil.Administrador)
+            {
+                throw new InvalidOperationException(MensagemPerfilAdministrador);
+            }
+
+            if (!Cabe((false, new HashSet<string>(perfil.Permissoes.Select(p => p.Permissao), StringComparer.Ordinal)), autor))
+            {
+                throw NaoCabe();
+            }
+
+            if (await contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.PerfilId == perfilId, ct).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException(MensagemPerfilComAcessos);
+            }
+
+            convites = await contexto.Set<Convite>().AsTracking().Where(c => c.PerfilId == perfilId).ToListAsync(ct).ConfigureAwait(false);
+            if (convites.Any(c => c.Estado == EstadoConvite.Pendente))
+            {
+                throw new InvalidOperationException(MensagemPerfilComConvites);
+            }
+
+            contexto.Remove(perfil);
+            await contexto.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            Largar(contexto, [.. convites, .. perfil.Permissoes, perfil]);
+            throw;
+        }
     }
 
     /// <summary>Muda o perfil de um acesso da empresa activa; o perfil actual e o novo têm de caber nas permissões do autor.</summary>
@@ -255,19 +363,19 @@ public static class GestorAcessos
         return utilizador;
     }
 
-    private static void ValidarContexto(SiGestaoDbContext contexto, bool exigeEmpresa)
+    internal static void ValidarContexto(SiGestaoDbContext contexto, bool exigeEmpresa, string gestor = nameof(GestorAcessos))
     {
         ArgumentNullException.ThrowIfNull(contexto);
 
         if (contexto.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("O GestorAcessos exige uma transacção activa.");
+            throw new InvalidOperationException($"O {gestor} exige uma transacção activa.");
         }
 
         contexto.ChangeTracker.DetectChanges();
         if (contexto.ChangeTracker.HasChanges())
         {
-            throw new InvalidOperationException("O GestorAcessos exige um contexto sem alterações pendentes.");
+            throw new InvalidOperationException($"O {gestor} exige um contexto sem alterações pendentes.");
         }
 
         if (exigeEmpresa && contexto.EmpresaActualId is null)
@@ -277,7 +385,7 @@ public static class GestorAcessos
     }
 
     // Procura pelo nome para o SQL Server usar a igualdade completa do índice único e só tocar na linha desta empresa.
-    private static async Task BloquearAdministradorAsync(SiGestaoDbContext contexto, CancellationToken ct)
+    internal static async Task BloquearAdministradorAsync(SiGestaoDbContext contexto, CancellationToken ct)
     {
         var linhas = await contexto.Set<Perfil>()
             .Where(p => p.Administrador && p.Nome == Perfil.NomeAdministrador)
@@ -289,7 +397,7 @@ public static class GestorAcessos
         }
     }
 
-    private static async Task<(bool Administrador, HashSet<string> Codigos)?> LerPermissoesAsync(SiGestaoDbContext contexto, Guid perfilId, CancellationToken ct)
+    internal static async Task<(bool Administrador, HashSet<string> Codigos)?> LerPermissoesAsync(SiGestaoDbContext contexto, Guid perfilId, CancellationToken ct)
     {
         var administrador = await contexto.Set<Perfil>().AsNoTracking()
             .Where(p => p.Id == perfilId)
@@ -309,7 +417,7 @@ public static class GestorAcessos
         return (administrador.Value, new HashSet<string>(codigos, StringComparer.Ordinal));
     }
 
-    private static async Task<(bool Administrador, HashSet<string> Codigos)> LerAutorAsync(SiGestaoDbContext contexto, Guid autorId, CancellationToken ct)
+    internal static async Task<(bool Administrador, HashSet<string> Codigos)> LerAutorAsync(SiGestaoDbContext contexto, Guid autorId, CancellationToken ct)
     {
         var perfilId = await contexto.Set<Acesso>().AsNoTracking()
             .Where(a => a.UtilizadorId == autorId)
@@ -347,16 +455,24 @@ public static class GestorAcessos
     internal static bool Cabe((bool Administrador, HashSet<string> Codigos) perfil, (bool Administrador, HashSet<string> Codigos) autor) =>
         autor.Administrador || (!perfil.Administrador && perfil.Codigos.IsSubsetOf(autor.Codigos));
 
-    private static UnauthorizedAccessException NaoCabe() => new(MensagemNaoCabe);
+    internal static UnauthorizedAccessException NaoCabe() => new(MensagemNaoCabe);
 
     private static UnauthorizedAccessException SemAcesso() => new(MensagemSemAcesso);
 
-    private static void Largar<T>(SiGestaoDbContext contexto, Guid id)
+    internal static void Largar<T>(SiGestaoDbContext contexto, Guid id)
         where T : Entidade
     {
         foreach (var entrada in contexto.ChangeTracker.Entries<T>().Where(e => e.Entity.Id == id).ToList())
         {
             entrada.State = EntityState.Detached;
+        }
+    }
+
+    private static void Largar(SiGestaoDbContext contexto, IEnumerable<object> entidades)
+    {
+        foreach (var entidade in entidades)
+        {
+            contexto.Entry(entidade).State = EntityState.Detached;
         }
     }
 

@@ -99,3 +99,15 @@ Testador. Sem infra-estrutura nova: `HostApi` (corpos novos como os da fase 8) e
 5. **Quem regista o catálogo.** Sem registo, na Comunidade o `GET permissoes` e o `POST perfis` dariam 500. **Recomendação:** o `AddSiGestao` chama `AddPermissoes()`, sem mexer na Comunidade. Alternativa: a distro chama-o, o que muda o `Comandos.cs` e o `criar-uma-distro.md`, ambos da fase 12.
 6. **Guias fora do âmbito.** Continuam desactualizados a introdução e «Ainda não existe» do `api.md` (dúvida 5 da fase 8). O `testes.md` não ganha nada novo (sem infra-estrutura nova). O `convencoes.md` podia dizer que as permissões de um perfil mudam só por `DefinirPermissoes`. **Recomendação:** tudo no pull request curto de documentação depois das fases 9 e 12. Alternativa: o documentador desta fase acerta o `api.md` inteiro.
 7. **Tamanho.** São 9 ficheiros de produção (5 deles DTO) e 106 casos de integração, perto da fase 8; o plano passa das 60 linhas pela tabela. **Recomendação:** não dividir. Se o responsável preferir: 9a = empresa actual, catálogo e `AddPermissoes()`; 9b = perfis, `Perfil.cs` e o 204.
+
+## Primeiro regresso ao código
+
+- **Achado.** As linhas novas de `PerfilPermissao` seguiam como `Modified` em vez de `Added`, porque o `Id` preenchido no cliente tinha chave `ValueGeneratedOnAdd` por convenção: o EF tentava um `UPDATE` em vez de um `INSERT`.
+- **Correcção.** `ValueGeneratedNever()` no `Id` em `ModeloExtensions.EntidadeDeEmpresa<T>`, que cobre todas as entidades de empresa. `Empresa` e `Utilizador` já o tinham no `SiGestaoDbContext`. Sem migração: a próxima migração gerada reescreve os snapshots com `ValueGeneratedNever`, sem DDL.
+- **Testes novos.** `PerfilRastreioTests`, `ModeloIdTests`, `AlterarPerfil_NomeGravadoPorRivalAntesDaGravacao_Responde409` e `ApagarPerfil_AlteradoEntretanto_Responde409`.
+- **Desvios do codificador.** `[FromServices]` em `EmpresaActual` nos dois endpoints da empresa actual; o `GET permissoes` devolve `Ok<IReadOnlyList<RespostaPermissao>>` por CA1859 (tipo concreto em vez de `IResult`).
+- **Pendente para o PR curto de documentação:** uma linha em `docs/guias/convencoes.md` a dizer que o `Id` de toda a entidade de empresa tem `ValueGeneratedNever`, porque é o cliente que o gera. Não foi escrita nesta fase, por estar fora do âmbito autorizado (`convencoes.md`).
+- **N3 para issue:**
+  1. Regra no `VerificadorModelo` que exija `Id` com `ValueGeneratedNever` em toda a entidade derivada de `Entidade`, para cobrir as distros.
+  2. `PUT` a um perfil apagado por um rival responde 409 em vez de 404.
+  3. `GET /v1/seguranca/perfis` mostra perfis que não cabem nas permissões de quem pede (coerente com a dúvida 1). Documentado em `docs/guias/api.md`.

@@ -14,13 +14,19 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
+| `GET /v1/seguranca/empresas/actual` | Autenticado, com `X-Empresa` |
+| `PUT /v1/seguranca/empresas/actual` | Com `X-Empresa` e a permissão `Empresa.Alterar` |
+| `GET /v1/seguranca/permissoes` | Autenticado, com `X-Empresa` |
+| `GET /v1/seguranca/perfis` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
+| `POST /v1/seguranca/perfis` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
+| `PUT /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
+| `DELETE /v1/seguranca/perfis/{id}` | Com `X-Empresa` e a permissão `Perfis.Gerir` |
 
 As rotas seguintes estão previstas pelo [plano da identidade](../planos/2026-12-10-identidade.md). Nenhuma existe ainda:
 
 | Fase | Rotas previstas |
 |---|---|
 | 8 | `GET` e `POST /v1/seguranca/empresas`; `GET` e `POST /v1/seguranca/utilizadores`; `PUT /v1/seguranca/utilizadores/{id}`; `PUT /v1/seguranca/utilizadores/{id}/palavra-passe` |
-| 9 | `GET` e `PUT /v1/seguranca/empresas/actual`; `GET /v1/seguranca/permissoes`; `GET` e `POST /v1/seguranca/perfis`; `PUT` e `DELETE /v1/seguranca/perfis/{id}` |
 | 10 | `GET` e `POST /v1/seguranca/acessos`; `PUT` e `DELETE /v1/seguranca/acessos/{id}`; `PUT /v1/seguranca/acessos/{id}/palavra-passe` |
 
 ## Registo numa distro
@@ -43,6 +49,7 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
 - a autorização, o `AcessoActual` (âmbito de pedido) e as respostas 401 e 403 em `ProblemDetails`;
+- o catálogo de permissões (`CatalogoPermissoes`), com `AddPermissoes()`: a base e as permissões que a distro registar com `AddPermissoes(...)`, antes ou depois deste registo. Um `CatalogoPermissoes` registado à mão antes é substituído;
 - a recusa do corpo que não se consegue ler, por `ThrowOnBadRequest`;
 - o JSON por source generator e os `ProblemDetails`;
 - o OpenAPI `v1` (`AddOpenApi`), com o esquema bearer, o `X-Empresa` e as respostas (ver [OpenAPI](#openapi)).
@@ -308,6 +315,68 @@ Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da
 - O utilizador entra com a palavra-passe temporária (`entrar` responde 200) e só usa as rotas de `eu` até a mudar. A palavra-passe antiga deixa de entrar.
 - A API não envia a palavra-passe temporária a ninguém. Quem a define comunica-a ao utilizador por outro canal.
 
+## Empresa actual, permissões e perfis
+
+Sete rotas, todas da empresa do cabeçalho `X-Empresa`. Sem o cabeçalho respondem 400, e sem acesso à empresa 403 (passos 3 e 5 do [tratamento do pedido](#tratamento-do-pedido)).
+
+### Empresa actual
+
+- `GET /v1/seguranca/empresas/actual` exige só `X-Empresa`: qualquer acesso à empresa serve. Resposta `200` com `RespostaEmpresa`.
+- `PUT /v1/seguranca/empresas/actual` exige a permissão `Empresa.Alterar`. Pedido (`PedidoAlterarEmpresa`): `nome`, `fuso` e `versao`, a versão lida no `GET`. Muda só o nome e o fuso; o país e o número fiscal não mudam. Resposta `200` com `RespostaEmpresa`, com a `versao` nova.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 400 | `nome` ou `fuso` nulo | Indique o nome e o fuso. |
+| 400 | nome ou fuso recusado pela `Empresa` | a mensagem da `Empresa`, sem o nome do parâmetro |
+| 403 | sem a permissão `Empresa.Alterar` | O seu perfil nesta empresa não tem a permissão «Empresa.Alterar». |
+| 409 | `versao` diferente da actual, ou a empresa mudou entre a leitura e a gravação | A empresa foi alterada entretanto; leia-a de novo. |
+
+### Permissões
+
+`GET /v1/seguranca/permissoes` exige só `X-Empresa`. Resposta `200` com a lista de `RespostaPermissao` (`codigo` e `descricao`), pela ordem do catálogo.
+
+### Perfis
+
+As quatro rotas de perfis exigem a permissão `Perfis.Gerir`. DTO (camelCase):
+
+- `PedidoCriarPerfil`: `nome` e `permissoes`, a lista de códigos.
+- `PedidoAlterarPerfil`: `nome`, `permissoes` e `versao`, a versão lida no `GET`.
+- `RespostaPerfil`: `id`, `nome`, `administrador`, `permissoes` (códigos por ordem ordinal) e `versao`.
+
+`versao` começa em 1 e sobe em cada alteração do perfil, também quando só mudam as permissões.
+
+- `GET /v1/seguranca/perfis` devolve os perfis da empresa, por nome, também os que não cabem nas permissões de quem pede (a listagem não aplica o «sem escalada»). O perfil Administrador traz `administrador: true` e todos os códigos do catálogo, porque é o que o perfil permite; não tem linhas de permissões.
+- `POST /v1/seguranca/perfis` cria o perfil e responde `201` com `RespostaPerfil`.
+- `PUT /v1/seguranca/perfis/{id}` altera o nome e as permissões, com a `versao` lida, e responde `200` com `RespostaPerfil`. Substitui o conjunto de permissões inteiro.
+- `DELETE /v1/seguranca/perfis/{id}` apaga o perfil e as suas permissões e responde `204`, sem corpo. Um perfil com acessos não se apaga.
+
+Um perfil de outra empresa responde 404, como um que não existe: a API não distingue os dois casos.
+
+**Sem escalada.** Quem pede só cria, altera ou apaga um perfil se as permissões dele couberem nas permissões de quem pede. Para a alteração, confere-se o perfil antes e depois da mudança. A recusa é 403 «O perfil não cabe nas suas permissões.». Exemplo: um autor com `Perfis.Gerir` e `Empresa.Alterar` pode criar um perfil com as suas duas permissões, mas não com `Acessos.Gerir`. Também não acrescenta `Acessos.Gerir` a um perfil, e não altera um perfil que já a tem, mesmo que a retire na mesma alteração. Um perfil que cabe no autor pode ficar com menos permissões, por exemplo sem `Empresa.Alterar`.
+
+**Ordem das recusas.** Cada pedido confere a ordem abaixo e para na primeira que se aplica. No `POST`, o código desconhecido é 400 antes do «não cabe», porque o catálogo valida-se ao construir o perfil.
+
+- `PUT` e `DELETE`: corpo (400) → existência (404) → Administrador (409) → não cabe antes (403) → `versao` (409) → dados (400) → não cabe depois (403) → nome repetido (409).
+- `POST`: corpo (400) → dados (400) → não cabe (403) → nome repetido (409).
+
+| Rota | Estado | Quando | `detail` |
+|---|---|---|---|
+| `GET perfis`, `POST perfis`, `PUT perfis/{id}`, `DELETE perfis/{id}` | 403 | sem `Perfis.Gerir` | O seu perfil nesta empresa não tem a permissão «Perfis.Gerir». |
+| `POST perfis` | 400 | `nome` ou `permissoes` nulo | Indique o nome e as permissões. |
+| `POST perfis`, `PUT perfis/{id}` | 400 | nome recusado pelo `Perfil` (vazio, com mais de 100 caracteres, com espaço no início ou no fim, com U+0000, ou «Administrador») | a mensagem do `Perfil`, sem o nome do parâmetro |
+| `POST perfis`, `PUT perfis/{id}` | 400 | código fora do catálogo ou repetido | a mensagem do `Perfil` com o código enviado (por exemplo, «A permissão «X» não existe no catálogo.») |
+| `POST perfis` | 403 | o perfil não cabe nas permissões do autor | O perfil não cabe nas suas permissões. |
+| `POST perfis`, `PUT perfis/{id}` | 409 | nome já usado noutro perfil da empresa (a comparação segue a colação do SGBD) | Já existe um perfil com este nome nesta empresa. |
+| `PUT perfis/{id}` | 400 | `nome` ou `permissoes` nulo | Indique o nome e as permissões. |
+| `PUT perfis/{id}`, `DELETE perfis/{id}` | 404 | o perfil não existe ou é de outra empresa | O perfil não existe. |
+| `PUT perfis/{id}`, `DELETE perfis/{id}` | 409 | o perfil é o Administrador | O perfil Administrador não se altera nem se apaga. |
+| `PUT perfis/{id}`, `DELETE perfis/{id}` | 403 | o perfil não cabe nas permissões do autor; no `PUT`, também depois da mudança | O perfil não cabe nas suas permissões. |
+| `PUT perfis/{id}` | 409 | `versao` diferente da actual, ou o perfil mudou entre a leitura e a gravação | O perfil foi alterado entretanto; leia-o de novo. |
+| `DELETE perfis/{id}` | 409 | o perfil tem acessos | O perfil está em uso: mude ou retire os acessos que o usam antes de o apagar. |
+| `DELETE perfis/{id}` | 409 | o perfil mudou entre a leitura e o apagamento | O perfil foi alterado entretanto; leia-o de novo. |
+
+Um corpo que não se consegue ler, ou sem `versao` no `PUT`, responde como em [Erros](#erros).
+
 ## Erros
 
 Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Content-Type` `application/problem+json`, `status` e `detail` com a mensagem em português. As mensagens nunca trazem email, palavra-passe, token nem hash.
@@ -363,7 +432,7 @@ O documento traz:
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
-As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
+As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
 
 ## Versionamento
 

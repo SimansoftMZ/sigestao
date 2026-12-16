@@ -67,9 +67,9 @@ public static class SiGestaoExtensions
         servicos.AddPermissoes();
         servicos.AddScoped<AcessoActual>();
 
-        // Decidido em tempo de execução, com a configuração viva: sem servidor SMTP a fábrica devolve nulo e a distro pode registar o seu enviador.
+        // Decidido em tempo de execução, com a configuração viva: sem servidor SMTP a fábrica devolve o enviador indisponível e a distro pode registar o seu enviador.
         servicos.TryAddSingleton(sp => OpcoesEmail.Ler(sp.GetService<IConfiguration>()));
-        servicos.TryAddSingleton<IEnviadorEmail>(sp => sp.GetRequiredService<OpcoesEmail>() is { Servidor: not null } o ? new EnviadorEmailSmtp(o) : null!);
+        servicos.TryAddSingleton<IEnviadorEmail>(sp => sp.GetRequiredService<OpcoesEmail>() is { Servidor: not null } o ? new EnviadorEmailSmtp(o) : new EnviadorEmailIndisponivel());
         servicos.TryAddSingleton<FilaEmail>();
         servicos.AddHostedService<ServicoEnvioEmail>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();

@@ -18,7 +18,8 @@ internal sealed partial class FilaEmail
     public FilaEmail(ILogger<FilaEmail> logger, IServiceProvider servicos)
     {
         _logger = logger;
-        Disponivel = servicos.GetService<IEnviadorEmail>() is not null;
+        using var ambito = servicos.CreateScope();
+        Disponivel = ambito.ServiceProvider.GetService<IEnviadorEmail>() is not (null or EnviadorEmailIndisponivel);
     }
 
     public bool Disponivel { get; }

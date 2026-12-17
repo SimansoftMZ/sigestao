@@ -71,6 +71,12 @@ public class GestorConvitesTests(ContentoresSgbd contentores)
         OutroEmail,
     }
 
+    public enum SemDireito
+    {
+        SemAcesso,
+        PerfilJaNaoCabe,
+    }
+
     public enum Metodo
     {
         Convidar,
@@ -107,6 +113,8 @@ public class GestorConvitesTests(ContentoresSgbd contentores)
         Sgbds.Com(NaoAceitavel.Cancelado, NaoAceitavel.Aceite, NaoAceitavel.Expirado, NaoAceitavel.PerfilApagado);
 
     public static IEnumerable<TheoryDataRow<string, Utilizadores>> CasosUtilizador => Sgbds.Com(Utilizadores.Inexistente, Utilizadores.OutroEmail);
+
+    public static IEnumerable<TheoryDataRow<string, SemDireito>> CasosSemDireito => Sgbds.Com(SemDireito.SemAcesso, SemDireito.PerfilJaNaoCabe);
 
     public static IEnumerable<TheoryDataRow<string, Metodo>> CasosMetodo => Sgbds.Com(Metodo.Convidar, Metodo.Cancelar, Metodo.Reenviar, Metodo.Aceitar);
 
@@ -422,6 +430,30 @@ public class GestorConvitesTests(ContentoresSgbd contentores)
         Assert.Equal(MensagemEmailPorConfirmar, ex.Message);
         Assert.Equal((EstadoConvite.Pendente, 1), Estado(await LerAsync<Convite>(bd), convite.Id));
         Assert.DoesNotContain(await LerAsync<Acesso>(bd), a => a.UtilizadorId == conta.Id);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosSemDireito))]
+    public async Task AceitarAsync_ConvidanteSemDireito_LancaInvalidOperationException(string sgbd, SemDireito caso)
+    {
+        var bd = await BaseTeste.CriarAsync(contentores, sgbd);
+        var cen = await CriarCenarioAsync(bd, bd.A);
+        var conta = await GravarUtilizadorAsync(bd, "Conta", emailConfirmado: true);
+        var convidante = await GravarUtilizadorAsync(bd, "Convidante");
+        if (caso == SemDireito.PerfilJaNaoCabe)
+        {
+            await GravarAcessoAsync(bd, bd.A, convidante.Id, cen.PerfilIt);
+        }
+
+        // O perfil Administrador não cabe nas permissões do «IT».
+        var convite = await GravarConviteAsync(bd, bd.A, conta.Email, cen.PerfilAdministrador, convidante.Id);
+
+        var ex = await RecusarAsync<InvalidOperationException>(
+            bd, bd.A, c => GestorConvites.AceitarAsync(c, convite.Id, 1, conta.Id, Relogio, Ct));
+
+        Assert.Equal(GestorConvites.MensagemConvidante, ex.Message);
+        Assert.DoesNotContain(await LerAsync<Acesso>(bd), a => a.UtilizadorId == conta.Id);
+        Assert.Equal((EstadoConvite.Pendente, 1), Estado(await LerAsync<Convite>(bd), convite.Id));
     }
 
     [Theory]

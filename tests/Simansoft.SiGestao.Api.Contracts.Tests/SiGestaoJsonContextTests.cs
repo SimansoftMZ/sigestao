@@ -469,4 +469,19 @@ public class SiGestaoJsonContextTests
     [Fact]
     public void Desserializar_PedidoConvidarSemPerfil_LancaJsonException() =>
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize("{\"email\":\"ana@exemplo.test\"}", SiGestaoJsonContext.Default.PedidoConvidar));
+
+    [Fact]
+    public void IdaEVolta_PedidoAceitarConvite_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAceitarConvite("token-do-link", "Ana", "palavra-passe-123");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAceitarConvite);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(3, documento.RootElement.EnumerateObject().Count());
+        Assert.Equal("token-do-link", documento.RootElement.GetProperty("token").GetString());
+        Assert.Equal("Ana", documento.RootElement.GetProperty("nome").GetString());
+        Assert.Equal("palavra-passe-123", documento.RootElement.GetProperty("palavraPasse").GetString());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAceitarConvite));
+    }
 }

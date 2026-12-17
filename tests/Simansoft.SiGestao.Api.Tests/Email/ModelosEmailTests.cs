@@ -23,6 +23,18 @@ public class ModelosEmailTests
     }
 
     [Fact]
+    public void PalavraPasseRedefinida_AutorComHtml_Codifica()
+    {
+        var mensagem = ModelosEmail.PalavraPasseRedefinida("ana@exemplo.test", "Ana", "<b>X</b>");
+
+        Assert.Equal("palavra-passe-redefinida", mensagem.Tipo);
+        Assert.Equal("ana@exemplo.test", mensagem.Destinatario);
+        Assert.Contains("&lt;b&gt;", mensagem.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>X", mensagem.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("http", mensagem.Texto, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Link_UrlComBarraFinal_JuntaSemBarraDupla()
     {
         var configuracao = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Email:UrlCliente"] = "https://a.test/" }).Build();

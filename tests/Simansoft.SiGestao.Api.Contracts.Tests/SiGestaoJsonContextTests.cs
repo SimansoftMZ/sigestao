@@ -48,6 +48,25 @@ public class SiGestaoJsonContextTests
     }
 
     [Fact]
+    public void IdaEVolta_PedidosRecuperacao_MantemValoresEmCamelCase()
+    {
+        var recuperar = new PedidoRecuperarPalavraPasse("ana@exemplo.test");
+        var concluir = new PedidoConcluirRecuperacao(Guid.NewGuid(), "token-de-teste", "palavra-passe-nova");
+
+        var jsonRecuperar = JsonSerializer.Serialize(recuperar, SiGestaoJsonContext.Default.PedidoRecuperarPalavraPasse);
+        var jsonConcluir = JsonSerializer.Serialize(concluir, SiGestaoJsonContext.Default.PedidoConcluirRecuperacao);
+
+        using var documentoRecuperar = JsonDocument.Parse(jsonRecuperar);
+        using var documentoConcluir = JsonDocument.Parse(jsonConcluir);
+        Assert.Equal("ana@exemplo.test", documentoRecuperar.RootElement.GetProperty("email").GetString());
+        Assert.Equal(concluir.UtilizadorId, documentoConcluir.RootElement.GetProperty("utilizadorId").GetGuid());
+        Assert.Equal("token-de-teste", documentoConcluir.RootElement.GetProperty("token").GetString());
+        Assert.Equal("palavra-passe-nova", documentoConcluir.RootElement.GetProperty("palavraPasse").GetString());
+        Assert.Equal(recuperar, JsonSerializer.Deserialize(jsonRecuperar, SiGestaoJsonContext.Default.PedidoRecuperarPalavraPasse));
+        Assert.Equal(concluir, JsonSerializer.Deserialize(jsonConcluir, SiGestaoJsonContext.Default.PedidoConcluirRecuperacao));
+    }
+
+    [Fact]
     public void IdaEVolta_PedidoMudarPalavraPasse_MantemValoresEmCamelCase()
     {
         var pedido = new PedidoMudarPalavraPasse("palavra-passe-actual", "palavra-passe-nova");

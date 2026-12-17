@@ -165,10 +165,10 @@ public sealed class HostApi : IAsyncDisposable
         Assert.Equal(detalhe, documento.RootElement.GetProperty("detail").GetString());
     }
 
-    /// <summary>Cria um utilizador com email único, pelo <see cref="UserManager{TUser}"/>; sem palavra-passe indicada usa a <see cref="PalavraPasseDeTeste"/>.</summary>
-    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null, bool administradorInstalacao = false)
+    /// <summary>Cria um utilizador com email único, pelo <see cref="UserManager{TUser}"/>; sem palavra-passe indicada usa a <see cref="PalavraPasseDeTeste"/>, e sem nome «Utilizador de teste».</summary>
+    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null, bool administradorInstalacao = false, string? nome = null)
     {
-        var utilizador = NovoUtilizador(administradorInstalacao);
+        var utilizador = NovoUtilizador(administradorInstalacao, nome);
         await using var ambito = Servicos.CreateAsyncScope();
         var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
         var resultado = await gestor.CreateAsync(utilizador, palavraPasse ?? PalavraPasseDeTeste);
@@ -311,6 +311,15 @@ public sealed class HostApi : IAsyncDisposable
         await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
             .Where(u => u.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.MudarPalavraPasse, true), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Marca o email como confirmado directo na base, sem mexer no carimbo.</summary>
+    public async Task ConfirmarEmailAsync(Guid id)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmado, true), TestContext.Current.CancellationToken);
     }
 
     /// <summary>Grava o hash da palavra-passe de teste no formato antigo do Identity (V2), que o hasher actual aceita mas manda refazer.</summary>
@@ -513,8 +522,8 @@ public sealed class HostApi : IAsyncDisposable
         await _aplicacao.DisposeAsync();
     }
 
-    private static Utilizador NovoUtilizador(bool administradorInstalacao = false) =>
-        new("Utilizador de teste", $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
+    private static Utilizador NovoUtilizador(bool administradorInstalacao = false, string? nome = null) =>
+        new(nome ?? "Utilizador de teste", $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
 
     private static async Task<string> CriarBaseAsync(ContentorSgbd contentor)
     {

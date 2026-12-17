@@ -9,7 +9,9 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
+using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
@@ -58,7 +60,7 @@ internal static class AcessosEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
-    private static IQueryable<RespostaAcesso> Consulta(SiGestaoDbContext contexto, Guid? acessoId = null) =>
+    internal static IQueryable<RespostaAcesso> Consulta(SiGestaoDbContext contexto, Guid? acessoId = null) =>
         from a in contexto.Set<Acesso>().AsNoTracking()
         where acessoId == null || a.Id == acessoId
         join u in contexto.Set<Utilizador>() on a.UtilizadorId equals u.Id
@@ -72,27 +74,66 @@ internal static class AcessosEndpoints
         return TypedResults.Ok(acessos);
     }
 
-    private static async Task<IResult> DarAsync(PedidoDarAcesso pedido, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
+    private static async Task<IResult> DarAsync(
+        PedidoDarAcesso pedido,
+        ClaimsPrincipal quem,
+        SiGestaoDbContext contexto,
+        UserManager<Utilizador> utilizadores,
+        EmpresaActual empresa,
+        LimitesPedidos limites,
+        FilaEmail fila,
+        CancellationToken ct)
     {
         if (pedido.Email is null)
         {
             return Recusar(StatusCodes.Status400BadRequest, "Indique o email e o perfil.");
         }
 
-        var utilizadorId = AutenticacaoEndpoints.PodePesquisar(utilizadores, pedido.Email)
+        var conta = AutenticacaoEndpoints.PodePesquisar(utilizadores, pedido.Email)
             ? await ProcurarAsync(contexto, utilizadores.NormalizeEmail(pedido.Email), ct)
             : null;
-        if (utilizadorId is null)
+        if (conta is null)
         {
             return Recusar(StatusCodes.Status404NotFound, MensagemEmail);
         }
 
+        // Só se gasta o limite quando o aviso é possível: com envio e conta confirmada.
+        var avisa = fila.Disponivel && conta.EmailConfirmado;
+        var podeEnviar = avisa && limites.TentarEnvioAutenticado($"{empresa.Id:N}:{conta.EmailNormalizado}", out _);
         var autorId = Autor(quem, utilizadores);
-        return await EscreverAsync(contexto, MensagemVersao, async ct =>
+        RespostaAcesso? criado = null;
+        var resultado = await EscreverSemCorridaAsync(
+            contexto,
+            MensagemVersao,
+            async ct =>
+            {
+                criado = null;
+                var acesso = await GestorAcessos.DarAcessoAsync(contexto, autorId, conta.Id, pedido.PerfilId, ct);
+                var resposta = await Consulta(contexto, acesso.Id).SingleAsync(ct);
+                criado = resposta;
+                return TypedResults.Created((string?)null, resposta);
+            },
+            ct2 => contexto.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == conta.Id, ct2),
+            ct);
+        if (avisa && criado is not null && resultado is IStatusCodeHttpResult { StatusCode: < 400 })
         {
-            var acesso = await GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId.Value, pedido.PerfilId, ct);
-            return TypedResults.Created((string?)null, await Consulta(contexto, acesso.Id).SingleAsync(ct));
-        }, ct);
+            await AvisarAcessoAsync(contexto, fila, empresa, podeEnviar, criado, ct);
+        }
+
+        return resultado;
+    }
+
+    // Depois do commit: o aviso de acesso recebido, ou o registo de que o limite o impediu.
+    internal static async Task AvisarAcessoAsync(SiGestaoDbContext contexto, FilaEmail fila, EmpresaActual empresa, bool podeEnviar, RespostaAcesso acesso, CancellationToken ct)
+    {
+        if (!podeEnviar)
+        {
+            fila.AvisoLimitado("acesso-recebido");
+            return;
+        }
+
+        var nomeEmpresa = await contexto.Set<Empresa>().AsNoTracking().Where(e => e.Id == empresa.Id).Select(e => e.Nome).SingleAsync(ct);
+        fila.Enfileirar(ModelosEmail.AcessoRecebido(acesso.Email, acesso.Nome, nomeEmpresa, acesso.Perfil));
     }
 
     private static async Task<IResult> MudarAsync(Guid id, PedidoMudarAcesso pedido, ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
@@ -177,22 +218,56 @@ internal static class AcessosEndpoints
             g => (g.First().Administrador, new HashSet<string>(g.Where(l => l.Permissao is not null).Select(l => l.Permissao!), StringComparer.Ordinal)));
     }
 
-    private static Task<Guid?> ProcurarAsync(SiGestaoDbContext contexto, string? emailNormalizado, CancellationToken ct) =>
-        contexto.Set<Utilizador>().AsNoTracking().Where(u => u.EmailNormalizado == emailNormalizado).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+    private static Task<Conta?> ProcurarAsync(SiGestaoDbContext contexto, string? emailNormalizado, CancellationToken ct) =>
+        contexto.Set<Utilizador>().AsNoTracking().Where(u => u.EmailNormalizado == emailNormalizado).Select(u => new Conta(u.Id, u.EmailConfirmado, u.EmailNormalizado)).FirstOrDefaultAsync(ct);
+
+    private sealed record Conta(Guid Id, bool EmailConfirmado, string EmailNormalizado);
 
     internal static Guid Autor(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores) =>
         Guid.TryParse(utilizadores.GetUserId(quem), out var id) ? id : Guid.Empty;
 
-    // Estratégia, transacção, operação e commit; os catch só traduzem as recusas do GestorAcessos, o resto sobe (500).
+    // Corrida contra o índice único (um utilizador, um acesso): com a transacção já desfeita relê; se o utilizador tem acesso responde 409, senão a excepção sobe (500).
+    internal static async Task<IResult> EscreverSemCorridaAsync(SiGestaoDbContext contexto, string mensagemVersao, Func<CancellationToken, Task<IResult>> operacao, Func<CancellationToken, Task<bool>> jaTemAcesso, CancellationToken ct)
+    {
+        try
+        {
+            return await EscreverAsync(contexto, mensagemVersao, operacao, ct);
+        }
+        catch (DbUpdateException e) when (e is not DbUpdateConcurrencyException)
+        {
+            if (await jaTemAcesso(ct))
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O utilizador já tem acesso a esta empresa.");
+            }
+
+            throw;
+        }
+    }
+
+    // Estratégia, transacção, operação e commit; os catch só traduzem as recusas, o resto sobe (500).
+    // Cada tentativa começa com o contexto limpo (#108) e só confirma se o resultado não for um erro.
     internal static Task<IResult> EscreverAsync(SiGestaoDbContext contexto, string mensagemVersao, Func<CancellationToken, Task<IResult>> operacao, CancellationToken ct) =>
         contexto.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
+            contexto.ChangeTracker.Clear();
             await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
             try
             {
                 var resultado = await operacao(ct);
-                await transaccao.CommitAsync(ct);
+                if (resultado is not IStatusCodeHttpResult { StatusCode: >= 400 })
+                {
+                    await transaccao.CommitAsync(ct);
+                }
+
                 return resultado;
+            }
+            catch (ArgumentException e) when (e.ParamName == "conviteId")
+            {
+                return Recusar(StatusCodes.Status404NotFound, "O convite não existe.");
+            }
+            catch (ArgumentException e) when (e.ParamName == "email")
+            {
+                return Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
             }
             catch (ArgumentException e) when (e.ParamName == "perfilId")
             {
@@ -217,6 +292,10 @@ internal static class AcessosEndpoints
             catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemJaTemAcesso)
             {
                 return Recusar(StatusCodes.Status409Conflict, "O utilizador já tem acesso a esta empresa.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemNaoPendente)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O convite não está pendente.");
             }
             catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemUltimoAdministrador)
             {

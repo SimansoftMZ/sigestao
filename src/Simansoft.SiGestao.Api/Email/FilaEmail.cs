@@ -50,6 +50,12 @@ internal sealed partial class FilaEmail
         }
     }
 
+    // Só o tipo: o endereço nunca vai para os logs.
+    public void AvisoLimitado(string tipo) => EnvioLimitado(_logger, tipo);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Limite de envios atingido: mensagem do tipo {Tipo} não enviada.")]
+    private static partial void EnvioLimitado(ILogger logger, string tipo);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fila de email cheia: mensagem do tipo {Tipo} descartada.")]
     private static partial void FilaCheia(ILogger logger, string tipo);
 }

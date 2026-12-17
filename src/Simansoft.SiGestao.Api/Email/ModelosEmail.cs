@@ -26,6 +26,22 @@ internal static class ModelosEmail
     public static MensagemEmail PalavraPasseRedefinida(string destinatario, string nome, string autor) =>
         Aviso("palavra-passe-redefinida", destinatario, "A sua palavra-passe foi redefinida", nome, $"A sua palavra-passe foi redefinida por {autor}.");
 
+    public static MensagemEmail Convite(string destinatario, string empresa, string perfil, string autor, string link) =>
+        new(
+            "convite",
+            destinatario,
+            $"Convite para {empresa}",
+            $"Olá,\n\n{autor} convidou-o para a empresa {empresa}, com o perfil {perfil}.\n\nAceite o convite com este link, válido durante 7 dias:\n{link}\n\nSe não esperava este convite, ignore-o.",
+            $"<p>Olá,</p><p>{CodificacaoHtml.Codificar(autor)} convidou-o para a empresa {CodificacaoHtml.Codificar(empresa)}, com o perfil {CodificacaoHtml.Codificar(perfil)}.</p><p>Aceite o convite com <a href=\"{CodificacaoHtml.Codificar(link)}\">este link</a>, válido durante 7 dias.</p><p>Se não esperava este convite, ignore-o.</p>");
+
+    public static MensagemEmail AcessoRecebido(string destinatario, string nome, string empresa, string perfil) =>
+        new(
+            "acesso-recebido",
+            destinatario,
+            $"Tem acesso a {empresa}",
+            $"Olá {nome},\n\nPassou a ter acesso à empresa {empresa}, com o perfil {perfil}.\n\nSe não esperava este acesso, fale com o administrador.",
+            $"<p>Olá {CodificacaoHtml.Codificar(nome)},</p><p>Passou a ter acesso à empresa {CodificacaoHtml.Codificar(empresa)}, com o perfil {CodificacaoHtml.Codificar(perfil)}.</p><p>Se não esperava este acesso, fale com o administrador.</p>");
+
     private static MensagemEmail Aviso(string tipo, string destinatario, string assunto, string nome, string facto)
     {
         const string Conselho = "Se não foi você, recupere a palavra-passe e fale com o administrador.";

@@ -90,15 +90,7 @@ internal static class UtilizadoresEndpoints
 
         if (!resultado.Succeeded)
         {
-            if (resultado.Errors.Any(e => e.Code.StartsWith("Duplicate", StringComparison.Ordinal)))
-            {
-                return EmailRepetido();
-            }
-
-            // A descrição destes erros traz o email: não se devolve.
-            return resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.InvalidEmail) or nameof(IdentityErrorDescriber.InvalidUserName))
-                ? Recusar(StatusCodes.Status400BadRequest, "O email é inválido.")
-                : Recusar(StatusCodes.Status400BadRequest, Descricoes(resultado));
+            return RecusarCriacao(resultado, "Já existe um utilizador com este email.");
         }
 
         return TypedResults.Created((string?)null, Resposta(utilizador));
@@ -211,6 +203,14 @@ internal static class UtilizadoresEndpoints
         new(u.Id, u.Nome, u.Email, u.Activo, u.AdministradorInstalacao, u.MudarPalavraPasse, u.Versao);
 
     private static string Descricoes(IdentityResult resultado) => string.Join(' ', resultado.Errors.Select(e => e.Description));
+
+    // Traduz a falha do CreateAsync: duplicado 409; email inválido 400 sem o email (a descrição traz-o); o resto 400 com as descrições.
+    internal static ProblemHttpResult RecusarCriacao(IdentityResult resultado, string mensagemDuplicado) =>
+        resultado.Errors.Any(e => e.Code.StartsWith("Duplicate", StringComparison.Ordinal))
+            ? Recusar(StatusCodes.Status409Conflict, mensagemDuplicado)
+            : resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.InvalidEmail) or nameof(IdentityErrorDescriber.InvalidUserName))
+                ? Recusar(StatusCodes.Status400BadRequest, "O email é inválido.")
+                : Recusar(StatusCodes.Status400BadRequest, Descricoes(resultado));
 
     private static ProblemHttpResult EmailRepetido() => Recusar(StatusCodes.Status409Conflict, "Já existe um utilizador com este email.");
 

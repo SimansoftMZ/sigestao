@@ -43,6 +43,10 @@ public class LimitesIpTests
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/confirmar-email", ip,
             JsonContent.Create(new PedidoConfirmarEmail(Guid.NewGuid(), string.Empty), SiGestaoJsonContext.Default.PedidoConfirmarEmail));
 
+    private static Task<HttpResponseMessage> AceitarConviteVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/convites/aceitar", ip,
+            JsonContent.Create(new PedidoAceitarConvite(string.Empty, null, null), SiGestaoJsonContext.Default.PedidoAceitarConvite));
+
     private static Task<HttpResponseMessage> RecuperarVazioAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/recuperar", ip,
             JsonContent.Create(new PedidoRecuperarPalavraPasse(string.Empty), SiGestaoJsonContext.Default.PedidoRecuperarPalavraPasse));
@@ -271,5 +275,41 @@ public class LimitesIpTests
         var convidar = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/convites").GetProperty("post").GetProperty("responses");
         Assert.Contains("RespostaConvite", convidar.GetProperty("201").GetRawText(), StringComparison.Ordinal);
         Assert.Contains("RespostaAcesso", convidar.GetProperty("200").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Publico_AceitarConvite_11oResponde429()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 10; i++)
+        {
+            using var antes = await AceitarConviteVazioAsync(cliente, "203.0.113.40");
+            Assert.True((int)antes.StatusCode is 400 or 503);
+        }
+
+        using var resposta = await AceitarConviteVazioAsync(cliente, "203.0.113.40");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+    }
+
+    [Fact]
+    public async Task Documento_AceitarConvite_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var aceitar = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/convites/aceitar").GetProperty("post");
+        var respostas = aceitar.GetProperty("responses");
+        foreach (var estado in new[] { "200", "400", "409", "429", "503" })
+        {
+            Assert.True(respostas.TryGetProperty(estado, out _), $"Falta o estado {estado}.");
+        }
+
+        Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _));
+        Assert.Contains("AccessTokenResponse", respostas.GetProperty("200").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("Segurança — Convites", aceitar.GetProperty("tags").GetRawText(), StringComparison.Ordinal);
     }
 }

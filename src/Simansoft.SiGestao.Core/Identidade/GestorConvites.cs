@@ -17,6 +17,7 @@ public static class GestorConvites
     internal const string MensagemExpirado = "O convite expirou.";
     internal const string MensagemPerfilApagado = "O perfil do convite foi apagado.";
     internal const string MensagemEmailPorConfirmar = "A conta tem o email por confirmar.";
+    internal const string MensagemConvidante = "Quem enviou o convite já não o pode dar.";
     internal const string MensagemConviteAlterado = "O convite foi alterado entretanto; leia-o de novo.";
 
     /// <summary>Convida um email; se já houver conta confirmada, dá-lhe logo o acesso.</summary>
@@ -124,7 +125,7 @@ public static class GestorConvites
     /// <param name="relogio">Relógio que dá o instante actual.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>O acesso criado.</returns>
-    /// <exception cref="InvalidOperationException">O contexto é inválido, o convite não é aceitável, o email está por confirmar ou o utilizador já tem acesso.</exception>
+    /// <exception cref="InvalidOperationException">O contexto é inválido, o convite não é aceitável, o email está por confirmar, quem convidou já não pode dar o perfil ou o utilizador já tem acesso.</exception>
     /// <exception cref="ArgumentException">O convite ou o utilizador não existe, ou o utilizador não é o do convite.</exception>
     /// <exception cref="DbUpdateConcurrencyException">A versão não é a do convite.</exception>
     [CLSCompliant(false)]
@@ -156,6 +157,20 @@ public static class GestorConvites
                 || !await contexto.Set<Perfil>().AsNoTracking().AnyAsync(p => p.Id == perfilId, ct).ConfigureAwait(false))
             {
                 throw new InvalidOperationException(MensagemPerfilApagado);
+            }
+
+            // #106: quem convidou tem de ter ainda acesso à empresa e o perfil do convite tem de caber no dele.
+            var perfilConvidanteId = await contexto.Set<Acesso>().AsNoTracking()
+                .Where(a => a.UtilizadorId == convite.ConvidadoPorId)
+                .Select(a => (Guid?)a.PerfilId)
+                .SingleOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            if (perfilConvidanteId is null
+                || await GestorAcessos.LerPermissoesAsync(contexto, perfilConvidanteId.Value, ct).ConfigureAwait(false) is not { } convidante
+                || await GestorAcessos.LerPermissoesAsync(contexto, perfilId, ct).ConfigureAwait(false) is not { } doConvite
+                || !GestorAcessos.Cabe(doConvite, convidante))
+            {
+                throw new InvalidOperationException(MensagemConvidante);
             }
 
             var conta = await contexto.Set<Utilizador>().AsNoTracking()

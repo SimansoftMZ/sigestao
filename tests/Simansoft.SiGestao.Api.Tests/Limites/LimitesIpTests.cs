@@ -238,4 +238,38 @@ public class LimitesIpTests
             Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _), $"{caminho}: falta o Retry-After.");
         }
     }
+
+    [Fact]
+    public async Task Documento_Convites_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var casos = new (string Caminho, string Metodo, string[] Estados)[]
+        {
+            ("/v1/seguranca/convites", "post", ["200", "201", "400", "404", "409", "429", "503"]),
+            ("/v1/seguranca/convites", "get", ["200"]),
+            ("/v1/seguranca/convites/{id}", "delete", ["204", "404", "409"]),
+            ("/v1/seguranca/convites/{id}/reenviar", "post", ["200", "404", "409", "429", "503"]),
+        };
+        foreach (var (caminho, metodo, estados) in casos)
+        {
+            var respostas = documento.RootElement.GetProperty("paths").GetProperty(caminho).GetProperty(metodo).GetProperty("responses");
+            foreach (var estado in estados)
+            {
+                Assert.True(respostas.TryGetProperty(estado, out _), $"{metodo} {caminho}: falta o estado {estado}.");
+            }
+
+            if (respostas.TryGetProperty("429", out var r429))
+            {
+                Assert.True(r429.GetProperty("headers").TryGetProperty("Retry-After", out _), $"{metodo} {caminho}: falta o Retry-After.");
+            }
+        }
+
+        var convidar = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/convites").GetProperty("post").GetProperty("responses");
+        Assert.Contains("RespostaConvite", convidar.GetProperty("201").GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("RespostaAcesso", convidar.GetProperty("200").GetRawText(), StringComparison.Ordinal);
+    }
 }

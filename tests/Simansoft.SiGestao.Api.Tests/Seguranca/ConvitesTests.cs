@@ -102,6 +102,14 @@ public partial class ConvitesTests(ContentoresSgbd contentores)
     private static Task<HttpResponseMessage> ConvidarAsync(HostApi host, AcessosTests.Cenario c, string? email) =>
         ConvidarAsync(host, c.Empresa, c.TokenAdministrador, email, c.PerfilConsulta.Id);
 
+    /// <summary>Avança o relógio e renova o token do Administrador, que expiraria com o avanço.</summary>
+    private static async Task<AcessosTests.Cenario> AvancarAsync(HostApi host, AcessosTests.Cenario c, TimeSpan tempo)
+    {
+        host.Relogio.Agora += tempo;
+        var (token, _) = await host.ObterTokensAsync(c.Administrador);
+        return c with { TokenAdministrador = token };
+    }
+
     private static async Task<RespostaConvite> LerConviteAsync(HttpResponseMessage resposta) =>
         JsonSerializer.Deserialize(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), SiGestaoJsonContext.Default.RespostaConvite)!;
 
@@ -362,7 +370,7 @@ public partial class ConvitesTests(ContentoresSgbd contentores)
         Assert.Equal(terceiro.Id, Assert.Single(convites, x => x.Estado == EstadoConvite.Pendente).Id);
         await EsperarTotalAsync(host, 3);
 
-        host.Relogio.Agora = host.Relogio.Agora.AddHours(1).AddSeconds(1);
+        c = await AvancarAsync(host, c, TimeSpan.FromHours(1).Add(TimeSpan.FromSeconds(1)));
         using var depois = await ConvidarAsync(host, c, email);
         Assert.Equal(201, (int)depois.StatusCode);
         await EsperarAsync(host);
@@ -531,7 +539,7 @@ public partial class ConvitesTests(ContentoresSgbd contentores)
         await AceitarAsync(host, c.Empresa, aceite.Id, aceite.Versao, convidado.Id);
 
         using var paraExpirar = await ConvidarAsync(host, c, emails[2]);
-        host.Relogio.Agora = host.Relogio.Agora.AddDays(8);
+        c = await AvancarAsync(host, c, TimeSpan.FromDays(8));
         using var pendente = await ConvidarAsync(host, c, emails[3]);
         using var deOutra = await ConvidarAsync(host, empresaB, c.TokenAdministrador, emails[4], perfilB.Id);
         Assert.All(new[] { paraCancelar, paraAceitar, paraExpirar, pendente, deOutra }, r => Assert.Equal(201, (int)r.StatusCode));
@@ -572,7 +580,7 @@ public partial class ConvitesTests(ContentoresSgbd contentores)
         await EsperarAsync(host);
         if (estado == Estado.Expirado)
         {
-            host.Relogio.Agora = host.Relogio.Agora.AddDays(8);
+            c = await AvancarAsync(host, c, TimeSpan.FromDays(8));
         }
 
         using var resposta = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{convite.Id}", c.TokenAdministrador, c.Empresa.ToString());
@@ -591,7 +599,7 @@ public partial class ConvitesTests(ContentoresSgbd contentores)
         using var criada = await ConvidarAsync(host, c, NovoEmail());
         var convite = await LerConviteAsync(criada);
         var tokenAntigo = LerToken(await EsperarAsync(host));
-        host.Relogio.Agora = host.Relogio.Agora.AddDays(8);
+        c = await AvancarAsync(host, c, TimeSpan.FromDays(8));
 
         using var resposta = await host.PedidoAsync(HttpMethod.Post, $"{Rota}/{convite.Id}/reenviar", c.TokenAdministrador, c.Empresa.ToString());
 

@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -12,8 +12,10 @@ Existem estas rotas:
 |---|---|
 | `POST /v1/seguranca/autenticacao/entrar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
+| `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
+| `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
 | `GET /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `POST /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `GET /v1/seguranca/utilizadores` | Administrador da instalação, sem `X-Empresa` |
@@ -55,6 +57,7 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 - `TimeProvider.System`, só se a distro não tiver registado outro;
 - os limites de pedidos por IP (`AddRateLimiter`, com as políticas `publico` e `autenticacao`, e o `LimitesPedidos`, em memória; ver [Limites de pedidos](#limites-de-pedidos));
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;
+- os fornecedores de tokens do Identity para a confirmação de email (24 horas) e a recuperação (1 hora), registados por tipo, sem reflexão (ver [Confirmação do email](#confirmação-do-email));
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
 - a autorização, o `AcessoActual` (âmbito de pedido) e as respostas 401 e 403 em `ProblemDetails`;
 - o catálogo de permissões (`CatalogoPermissoes`), com `AddPermissoes()`: a base e as permissões que a distro registar com `AddPermissoes(...)`, antes ou depois deste registo. Um `CatalogoPermissoes` registado à mão antes é substituído;
@@ -83,7 +86,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 ## Autenticação por omissão
 
-O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). `entrar` e `renovar` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
+O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). `entrar`, `renovar` e `confirmar-email` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
 
 Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
 
@@ -186,6 +189,47 @@ A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pe
 - `entrar` e `renovar` não são afectados.
 
 A criação de utilizadores (`POST utilizadores`) e as redefinições de palavra-passe (`PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe`) ligam-na (ver [Administrador da instalação](#administrador-da-instalação) e [Acessos e redefinição](#acessos-e-redefinição)). `GET eu` mostra o valor em `mudarPalavraPasse`.
+
+## Confirmação do email
+
+Quem tem o email por confirmar confirma-o em dois passos: pede um link, e abre-o com o utilizador e o token que ele traz. Os dois passos usam o Identity (`GenerateEmailConfirmationTokenAsync` e `ConfirmEmailAsync`), com a Data Protection.
+
+**Pedir o link.** `POST /v1/seguranca/eu/email/confirmar`, sem corpo, para o email do utilizador autenticado. Vale também com a palavra-passe temporária, como o resto de `eu`.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 202 | o email segue para a fila de envio; a resposta não traz corpo | — |
+| 409 | o email já está confirmado. Vê-se antes do limite, por isso quem já confirmou não gasta o limite | O email já está confirmado. |
+| 429 | mais de 3 pedidos na última hora, do mesmo utilizador (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+O email tem um link `{Email:UrlCliente}/email/confirmar?utilizador={id}&token={token}`, com o `Email:UrlCliente` sem barra final e o token codificado. O link leva o `Id` do utilizador, nunca o email.
+
+**Confirmar.** `POST /v1/seguranca/autenticacao/confirmar-email`, anónimo, com `PedidoConfirmarEmail` no corpo (`application/json`):
+
+```json
+{
+  "utilizadorId": "<guid>",
+  "token": "<token do link>"
+}
+```
+
+O token vai no corpo, nunca no caminho do pedido.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 204 | o email fica confirmado, e as sessões do utilizador terminam (ver abaixo) | — |
+| 400 | token vazio ou que não confere: utilizador inexistente ou inactivo, token de outro utilizador, alterado, expirado ou já usado | O link de confirmação é inválido ou expirou. |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+| 429 | mais de 10 pedidos no minuto, do mesmo IP (política `publico`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+- **O 400 é sempre o mesmo** para os casos da tabela, para não dizer se o utilizador existe. Uma conta inactiva também responde 400.
+- **Validade.** O link de confirmação vale **24 horas**. O token de recuperação (1 hora) já está registado, para a recuperação da palavra-passe, mas ainda nenhuma rota o usa. A validade mede-se pelo relógio do sistema, não pelo `TimeProvider` do contentor.
+- **Uso único.** Confirmar muda o carimbo de segurança, e o token fica ligado a ele: o mesmo link responde 400 à segunda vez. Qualquer outra mudança da conta também o invalida.
+- **As sessões terminam.** Confirmar o email muda o carimbo de segurança. Os tokens de acesso e de renovação que o utilizador tinha deixam de valer (401, passo 1 do [tratamento do pedido](#tratamento-do-pedido) ou o `renovar`); o utilizador tem de entrar de novo.
+- Os logs não trazem o token, o email nem o link.
 
 ## Entrar
 
@@ -468,13 +512,15 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 | Limite | Onde | Quando conta | Limite |
 |---|---|---|---|
 | `autenticacao` | `entrar` e `renovar` | cada pedido | 60 por minuto, por IP |
+| `publico` | `confirmar-email` | cada pedido | 10 por minuto, por IP |
 | `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
+| envio por utilizador (`TentarEnvioAutenticado`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
 
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
-- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; ainda nenhum a usa.
-- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora), que os endpoints de envio das fases seguintes chamam; ainda nenhum os usa.
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usa-a `confirmar-email`. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). O primeiro uso é `eu/email/confirmar`, com `TentarEnvioAutenticado` e a chave `utilizador:{id:N}`, e responde 429 com `Retry-After` quando passa de 3 por hora. `TentarEnvioPublico` ainda não tem uso.
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva; sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 
@@ -534,7 +580,7 @@ O documento traz:
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
-- um endpoint com limite de pedidos (`entrar` e `renovar`) leva também o 429, em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
+- um endpoint com limite de pedidos (`entrar`, `renovar` e `confirmar-email`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -555,6 +601,7 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **Fase 6 da confirmação e avisos.** A recuperação da palavra-passe por email e os avisos de segurança chegam na fase 6 do auto-registo (ver `docs/planos/2026-12-16-auto-registo.md`). Mudar o email também fica para depois.
 - **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.

@@ -136,7 +136,7 @@
 - Um DTO de pedido tem o prefixo `Pedido` (`PedidoEntrar`, `PedidoRenovar`); uma resposta própria tem o prefixo `Resposta`. As propriedades são em português (`palavraPasse`, `tokenRenovacao`), em camelCase no JSON. A resposta dos tokens é o `AccessTokenResponse` do ASP.NET Core, em inglês, porque é o que o framework escreve.
 - Cada DTO novo entra no `SiGestaoJsonContext`, com `[JsonSerializable]`.
 - Os DTO ficam na raiz de `Simansoft.SiGestao.Api.Contracts`, e não em pastas por módulo, porque uma pasta obrigaria a um namespace diferente do projecto. É a excepção à regra das pastas, aceite no plano da fase 5.
-- Os endpoints de autenticação são os únicos anónimos da API: `entrar` e `renovar` têm `AllowAnonymous()` no grupo `/v1/seguranca/autenticacao`. Os restantes exigem autenticação, por omissão no grupo `/v1` (ver [API HTTP](api.md)).
+- Os endpoints de autenticação são os únicos anónimos da API: `entrar`, `renovar` e `confirmar-email` têm `AllowAnonymous()` no grupo `/v1/seguranca/autenticacao`. Os restantes exigem autenticação, por omissão no grupo `/v1` (ver [API HTTP](api.md)).
 
 ### Exigências e acesso actual
 

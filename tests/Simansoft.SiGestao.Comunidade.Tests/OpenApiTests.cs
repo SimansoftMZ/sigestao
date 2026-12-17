@@ -22,6 +22,11 @@ public partial class OpenApiTests
     private const string Renovar = "/v1/seguranca/autenticacao/renovar";
     private const string Eu = "/v1/seguranca/eu";
     private const string MudarPalavraPasse = "/v1/seguranca/eu/palavra-passe";
+    private const string PedirConfirmacaoEmail = "/v1/seguranca/eu/email/confirmar";
+    private const string ConfirmarEmail = "/v1/seguranca/autenticacao/confirmar-email";
+
+    private static readonly int[] EstadosPedirConfirmacao = [202, 400, 401, 403, 409, 429, 503];
+    private static readonly int[] EstadosConfirmarEmail = [204, 400, 409, 429, 503];
 
     private static void MapearExtras(WebApplication app)
     {
@@ -97,6 +102,26 @@ public partial class OpenApiTests
         Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Renovar, "post")));
         Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, Eu, "get")));
         Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "post")));
+    }
+
+    [Fact]
+    public async Task Documento_ConfirmacaoEmail_TemEstadosEHeaderRetryAfter()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
+        var pedir = Operacao(documento, PedirConfirmacaoEmail, "post");
+        var confirmar = Operacao(documento, ConfirmarEmail, "post");
+        Assert.All(EstadosPedirConfirmacao, e => Assert.Contains(e, Estados(pedir)));
+        Assert.All(EstadosConfirmarEmail, e => Assert.Contains(e, Estados(confirmar)));
+        Assert.True(pedir.TryGetProperty("security", out _));
+        Assert.False(confirmar.TryGetProperty("security", out _));
+        foreach (var operacao in new[] { pedir, confirmar })
+        {
+            Assert.True(operacao.GetProperty("responses").GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _));
+        }
     }
 
     [Fact]

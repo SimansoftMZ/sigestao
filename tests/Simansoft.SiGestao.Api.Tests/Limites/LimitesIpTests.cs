@@ -39,6 +39,10 @@ public class LimitesIpTests
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/renovar", ip,
             JsonContent.Create(new PedidoRenovar(string.Empty), SiGestaoJsonContext.Default.PedidoRenovar));
 
+    private static Task<HttpResponseMessage> ConfirmarEmailVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/confirmar-email", ip,
+            JsonContent.Create(new PedidoConfirmarEmail(Guid.NewGuid(), string.Empty), SiGestaoJsonContext.Default.PedidoConfirmarEmail));
+
     private static Task<HttpResponseMessage> EntrarAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
             JsonContent.Create(new PedidoEntrar("ana@exemplo.test", "qualquer"), SiGestaoJsonContext.Default.PedidoEntrar));
@@ -140,5 +144,47 @@ public class LimitesIpTests
         var r429 = documento.RootElement.GetProperty("paths").GetProperty($"/v1/seguranca/autenticacao/{endpoint}").GetProperty("post").GetProperty("responses").GetProperty("429");
         Assert.True(r429.GetProperty("content").TryGetProperty("application/problem+json", out _));
         Assert.True(r429.GetProperty("headers").TryGetProperty("Retry-After", out _));
+    }
+
+    [Fact]
+    public async Task Publico_ConfirmarEmail_11oResponde429ENaoGastaAutenticacao()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 10; i++)
+        {
+            using var antes = await ConfirmarEmailVazioAsync(cliente, "203.0.113.20");
+            Assert.True((int)antes.StatusCode is 400 or 503);
+        }
+
+        using var resposta = await ConfirmarEmailVazioAsync(cliente, "203.0.113.20");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+        Assert.Equal(400, await EstadoRenovarAsync(cliente, "203.0.113.20"));
+    }
+
+    [Fact]
+    public async Task Documento_ConfirmacaoEmail_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var casos = new (string Caminho, string[] Estados)[]
+        {
+            ("/v1/seguranca/eu/email/confirmar", ["202", "409", "429", "503"]),
+            ("/v1/seguranca/autenticacao/confirmar-email", ["204", "400", "409", "429", "503"]),
+        };
+        foreach (var (caminho, estados) in casos)
+        {
+            var respostas = documento.RootElement.GetProperty("paths").GetProperty(caminho).GetProperty("post").GetProperty("responses");
+            foreach (var estado in estados)
+            {
+                Assert.True(respostas.TryGetProperty(estado, out _), $"{caminho}: falta o estado {estado}.");
+            }
+
+            Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _), $"{caminho}: falta o Retry-After.");
+        }
     }
 }

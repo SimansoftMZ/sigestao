@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -39,13 +41,14 @@ public sealed class HostApi : IAsyncDisposable
 
     private readonly WebApplication _aplicacao;
 
-    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs, ContadorComandos comandos)
+    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs, ContadorComandos comandos, EnviadorEmailMemoria? email)
     {
         _aplicacao = aplicacao;
         Cliente = cliente;
         Relogio = relogio;
         Logs = logs;
         Comandos = comandos;
+        Email = email;
     }
 
     public HttpClient Cliente { get; }
@@ -56,6 +59,9 @@ public sealed class HostApi : IAsyncDisposable
 
     public ContadorComandos Comandos { get; }
 
+    /// <summary>Enviador em memória; só existe quando o host se criou com <c>email</c>.</summary>
+    public EnviadorEmailMemoria? Email { get; }
+
     public IServiceProvider Servicos => _aplicacao.Services;
 
     /// <summary>Cria o host.</summary>
@@ -64,7 +70,8 @@ public sealed class HostApi : IAsyncDisposable
     /// <param name="configurar">Regista serviços a mais; os <see cref="IInterceptor"/> registados juntam-se às opções do contexto.</param>
     /// <param name="repeticao">Liga a repetição automática (<c>EnableRetryOnFailure</c>) no provedor, como numa distro de produção.</param>
     /// <param name="baseNova">Usa uma base só deste host, em vez da partilhada.</param>
-    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null, bool repeticao = false, bool baseNova = false)
+    /// <param name="email">Liga o envio de email: junta o remetente e o <c>Email:UrlCliente</c> (<c>https://app.exemplo.test</c>) à configuração e regista um <see cref="EnviadorEmailMemoria"/>, exposto em <see cref="Email"/>.</param>
+    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null, bool repeticao = false, bool baseNova = false, bool email = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
@@ -80,6 +87,18 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Logging.ClearProviders();
         construtor.Logging.SetMinimumLevel(LogLevel.Trace);
         construtor.Services.AddSingleton<ILoggerProvider>(logs);
+        EnviadorEmailMemoria? enviador = null;
+        if (email)
+        {
+            enviador = new EnviadorEmailMemoria();
+            construtor.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Email:Remetente:Endereco"] = "no-reply@exemplo.test",
+                ["Email:UrlCliente"] = "https://app.exemplo.test",
+            });
+            construtor.Services.AddSingleton<IEnviadorEmail>(enviador);
+        }
+
         construtor.Services.AddScoped<EmpresaActual>();
         construtor.Services.AddDbContext<ContextoApiTeste>((sp, o) =>
         {
@@ -130,7 +149,7 @@ public sealed class HostApi : IAsyncDisposable
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 
         await aplicacao.StartAsync(ct);
-        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs, comandos);
+        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs, comandos, enviador);
     }
 
     /// <summary>Lê o corpo da resposta como JSON.</summary>

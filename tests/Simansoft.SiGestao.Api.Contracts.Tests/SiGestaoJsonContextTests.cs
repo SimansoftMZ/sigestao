@@ -34,6 +34,20 @@ public class SiGestaoJsonContextTests
     }
 
     [Fact]
+    public void IdaEVolta_PedidoConfirmarEmail_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoConfirmarEmail(Guid.NewGuid(), "token-de-teste");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoConfirmarEmail);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoConfirmarEmail);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(pedido.UtilizadorId, documento.RootElement.GetProperty("utilizadorId").GetGuid());
+        Assert.Equal("token-de-teste", documento.RootElement.GetProperty("token").GetString());
+        Assert.Equal(pedido, lido);
+    }
+
+    [Fact]
     public void IdaEVolta_PedidoMudarPalavraPasse_MantemValoresEmCamelCase()
     {
         var pedido = new PedidoMudarPalavraPasse("palavra-passe-actual", "palavra-passe-nova");

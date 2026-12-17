@@ -47,6 +47,8 @@ public partial class ConvitesTests
         TokenAlterado,
         OutroProposito,
         SemNome,
+        NomeEmBranco,
+        NomeLongo,
         PalavraPasseCurta,
     }
 
@@ -60,6 +62,7 @@ public partial class ConvitesTests
     private const string MensagemAlterado = "O convite foi alterado entretanto; abra o link mais recente.";
     private const string MensagemCorrida = "A conta mudou entretanto; abra o link de novo.";
     private const string MensagemTokenInvalido = "O link do convite é inválido ou expirou.";
+    private const string MensagemNomeInvalido = "O nome deve ter entre 1 e 200 caracteres.";
 
     public static IEnumerable<TheoryDataRow<string, NaoAceitavel>> CasosNaoAceitavel =>
         Sgbds.Com(NaoAceitavel.Cancelado, NaoAceitavel.Aceite, NaoAceitavel.Expirado, NaoAceitavel.PerfilApagado);
@@ -71,7 +74,7 @@ public partial class ConvitesTests
     public static IEnumerable<TheoryDataRow<string, CorridaAceitar>> CasosCorridaAceitar => Sgbds.Com(CorridaAceitar.Email, CorridaAceitar.Acesso);
 
     public static IEnumerable<TheoryDataRow<string, PedidoMau>> CasosPedidoMau =>
-        Sgbds.Com(PedidoMau.SemToken, PedidoMau.TokenAlterado, PedidoMau.OutroProposito, PedidoMau.SemNome, PedidoMau.PalavraPasseCurta);
+        Sgbds.Com(PedidoMau.SemToken, PedidoMau.TokenAlterado, PedidoMau.OutroProposito, PedidoMau.SemNome, PedidoMau.NomeEmBranco, PedidoMau.NomeLongo, PedidoMau.PalavraPasseCurta);
 
     private static Task<HttpResponseMessage> AceitarLinkAsync(HostApi host, string? token, string? nome = "Ana Nova", string? palavraPasse = PalavraPasseNova) =>
         host.Cliente.PostAsync(
@@ -419,6 +422,8 @@ public partial class ConvitesTests
             PedidoMau.TokenAlterado => (token[..10] + (token[10] == 'A' ? 'B' : 'A') + token[11..], "Ana Nova", PalavraPasseNova, MensagemTokenInvalido),
             PedidoMau.OutroProposito => (outroProtector.Protect(convite.Id.ToString("N"), DateTimeOffset.UtcNow.AddDays(1)), "Ana Nova", PalavraPasseNova, MensagemTokenInvalido),
             PedidoMau.SemNome => (token, null, PalavraPasseNova, "Indique o nome e a palavra-passe."),
+            PedidoMau.NomeEmBranco => (token, "   ", PalavraPasseNova, MensagemNomeInvalido),
+            PedidoMau.NomeLongo => (token, new string('a', 201), PalavraPasseNova, MensagemNomeInvalido),
             _ => (token, "Ana Nova", "curta", string.Empty),
         };
 

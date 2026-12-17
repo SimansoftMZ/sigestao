@@ -3,6 +3,8 @@ using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
+using Simansoft.SiGestao.Core.Identidade;
+
 namespace Simansoft.SiGestao.Api.Email;
 
 internal sealed partial class FilaEmail
@@ -37,6 +39,15 @@ internal sealed partial class FilaEmail
 
         FilaCheia(_logger, mensagem.Tipo);
         return false;
+    }
+
+    // Só avisa emails confirmados, e sem envio não avisa.
+    public void Avisar(Utilizador utilizador, Func<string, MensagemEmail> modelo)
+    {
+        if (Disponivel && utilizador is { EmailConfirmado: true, Email: { } email })
+        {
+            Enfileirar(modelo(email));
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Fila de email cheia: mensagem do tipo {Tipo} descartada.")]

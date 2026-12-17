@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -121,6 +122,7 @@ internal static class AcessosEndpoints
         SiGestaoDbContext contexto,
         UserManager<Utilizador> utilizadores,
         IUserStore<Utilizador> loja,
+        FilaEmail fila,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.PalavraPasse))
@@ -156,7 +158,7 @@ internal static class AcessosEndpoints
             return Recusar(StatusCodes.Status403Forbidden, "Não pode redefinir a palavra-passe deste utilizador.");
         }
 
-        return (IResult?)await UtilizadoresEndpoints.RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, ct) ?? TypedResults.NoContent();
+        return (IResult?)await UtilizadoresEndpoints.RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? TypedResults.NoContent();
     }
 
     // Todas as empresas do utilizador, sem o filtro da empresa actual: o perfil de cada uma, com as permissões.

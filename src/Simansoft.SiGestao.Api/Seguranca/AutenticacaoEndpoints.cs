@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -48,6 +49,85 @@ internal static class AutenticacaoEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Publico)
             .ExigeEnvioEmail();
+        grupo.MapPost("/recuperar", RecuperarAsync)
+            .WithSummary("Pedir a recuperação da palavra-passe")
+            .WithDescription("Envia o link de recuperação se o email for de uma conta activa e confirmada; responde sempre 202, para não revelar que contas existem. No máximo 3 por hora por email.")
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Publico)
+            .ComCaptcha()
+            .ExigeEnvioEmail();
+        grupo.MapPost("/redefinir", RedefinirAsync)
+            .WithSummary("Redefinir a palavra-passe com o link")
+            .WithDescription("Define a palavra-passe nova com o utilizador e o token do link, desbloqueia a conta e termina todas as sessões.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Publico)
+            .ExigeEnvioEmail();
+    }
+
+    private static async Task<IResult> RecuperarAsync(PedidoRecuperarPalavraPasse pedido, UserManager<Utilizador> utilizadores, LimitesPedidos limites, FilaEmail fila, OpcoesEmail opcoes, HttpContext contexto)
+    {
+        if (string.IsNullOrEmpty(pedido.Email))
+        {
+            return TypedResults.Problem("Indique o email.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!PodePesquisar(utilizadores, pedido.Email))
+        {
+            return TypedResults.Accepted((string?)null);
+        }
+
+        // Antes de procurar, e também para emails sem conta: o 429 não revela nada.
+        if (!limites.TentarEnvioPublico($"email:{utilizadores.NormalizeEmail(pedido.Email)}", out var esperar))
+        {
+            return LimitesPedidos.Recusar(contexto, esperar);
+        }
+
+        if (await utilizadores.FindByEmailAsync(pedido.Email) is { Activo: true, EmailConfirmado: true, Email: { } email } utilizador)
+        {
+            var token = await utilizadores.GeneratePasswordResetTokenAsync(utilizador);
+            var link = ModelosEmail.Link(opcoes, "/palavra-passe/redefinir", ("utilizador", utilizador.Id.ToString()), ("token", token));
+            fila.Enfileirar(ModelosEmail.Recuperacao(email, utilizador.Nome, link));
+        }
+
+        return TypedResults.Accepted((string?)null);
+    }
+
+    private static async Task<IResult> RedefinirAsync(PedidoConcluirRecuperacao pedido, UserManager<Utilizador> utilizadores, IUserStore<Utilizador> loja, FilaEmail fila, CancellationToken ct)
+    {
+        // Sempre a mesma resposta, para não dizer se o utilizador existe.
+        var invalido = TypedResults.Problem("O link de recuperação é inválido ou expirou.", statusCode: StatusCodes.Status400BadRequest);
+        if (string.IsNullOrEmpty(pedido.Token)
+            || string.IsNullOrEmpty(pedido.PalavraPasse)
+            || await utilizadores.FindByIdAsync(pedido.UtilizadorId.ToString()) is not { Activo: true } utilizador)
+        {
+            return invalido;
+        }
+
+        // Em memória (o store não grava); o ResetPasswordAsync grava tudo num só SaveChanges.
+        var bloqueio = (IUserLockoutStore<Utilizador>)loja;
+        await bloqueio.ResetAccessFailedCountAsync(utilizador, ct);
+        await bloqueio.SetLockoutEndDateAsync(utilizador, null, ct);
+        utilizador.MudarPalavraPasse = false;
+        var resultado = await utilizadores.ResetPasswordAsync(utilizador, pedido.Token, pedido.PalavraPasse);
+        if (!resultado.Succeeded)
+        {
+            if (resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+            {
+                return TypedResults.Problem("A conta foi alterada entretanto. Tente de novo.", statusCode: StatusCodes.Status409Conflict);
+            }
+
+            return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.InvalidToken))
+                ? invalido
+                : TypedResults.Problem(string.Join(' ', resultado.Errors.Select(e => e.Description)), statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        fila.Avisar(utilizador, e => ModelosEmail.PalavraPasseMudada(e, utilizador.Nome));
+        return TypedResults.NoContent();
     }
 
     private static async Task<IResult> ConfirmarEmailAsync(PedidoConfirmarEmail pedido, UserManager<Utilizador> utilizadores)

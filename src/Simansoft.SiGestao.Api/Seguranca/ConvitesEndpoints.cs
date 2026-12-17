@@ -130,6 +130,8 @@ internal static class ConvitesEndpoints
             async ct =>
             {
                 criada = null;
+                contaNova = false;
+                existente = null;
                 var contaId = await contextoEmpresa.Set<Utilizador>().AsNoTracking()
                     .Where(u => u.EmailNormalizado == convite.EmailNormalizado)
                     .Select(u => (Guid?)u.Id)
@@ -152,6 +154,8 @@ internal static class ConvitesEndpoints
                     }
 
                     // Antes do bloqueio do Administrador, que o GestorConvites toma a seguir.
+                    // A corrida no índice do email rebenta dentro do CreateAsync: contaNova tem de estar já marcada.
+                    contaNova = true;
                     var criacao = await utilizadores.CreateAsync(nova, pedido.PalavraPasse);
                     if (!criacao.Succeeded)
                     {
@@ -160,11 +164,9 @@ internal static class ConvitesEndpoints
 
                     criada = nova;
                     contaId = nova.Id;
-                    contaNova = true;
                 }
                 else
                 {
-                    contaNova = false;
                     existente = contaId;
                 }
 

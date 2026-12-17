@@ -45,7 +45,8 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Gestor de convites | `GestorConvites` | Classe do `Core` que convida, cancela, reenvia e aceita convites, dentro da transacção do chamador e com o mesmo bloqueio do `GestorAcessos`; a conta já confirmada recebe o acesso logo |
 | Email confirmado | `EmailConfirmado` | Email cuja posse o utilizador provou ao abrir um link enviado para ele; só esses recebem a recuperação da palavra-passe |
 | Token de confirmação de email | `FornecedorTokenConfirmacaoEmail` | Token do Identity que prova a posse do email; vai no link de `eu/email/confirmar`, vale 24 horas e deixa de valer quando muda o carimbo de segurança (o link usado uma vez responde 400 à segunda) |
-| Token de recuperação | `FornecedorTokenRecuperacao` | Token do Identity da redefinição da palavra-passe por email; vale 1 hora. Registado na fase 5 do auto-registo, e só a fase 6 o usa |
+| Token de recuperação | `FornecedorTokenRecuperacao` | Token do Identity da redefinição da palavra-passe por email; vale 1 hora. Vai no link de `recuperar` e é usado por `redefinir`; não confirma email nem serve para outra finalidade |
+| Aviso de segurança | — | Email que avisa a conta de uma mudança da sua palavra-passe, feita por ela, pela administração ou pelo link de recuperação: `palavra-passe-mudada` ou `palavra-passe-redefinida`. Só vai para email confirmado e nunca traz link nem token |
 | Envio disponível | `IEnviadorEmail` | Instalação com um enviador de email registado (o SMTP da base ou o da distro); sem ele, os endpoints com `ExigeEnvioEmail` respondem 503 |
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
@@ -65,4 +66,4 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Chave IP | `ChaveIp` | IP do pedido que conta para um limite: o endereço em IPv4 e o prefixo /64 em IPv6 |
 | Falha de entrada | — | Entrada com email ou palavra-passe errados; conta para o limite de 20 falhas por hora e IP |
 | Proxy confiável | `ProxiesConfiaveis` | Endereço de um proxy cujo `X-Forwarded-For` a Comunidade aceita; sem proxies, o cabeçalho ignora-se |
-| Filtro de CAPTCHA | `IFiltroCaptcha` | Ponto de extensão onde a distro regista a verificação CAPTCHA; `entrar` passa por ele antes do corpo |
+| Filtro de CAPTCHA | `IFiltroCaptcha` | Ponto de extensão onde a distro regista a verificação CAPTCHA; `entrar` e `recuperar` passam por ele antes do corpo |

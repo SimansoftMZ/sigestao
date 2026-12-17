@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -13,6 +13,8 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/entrar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
+| `POST /v1/seguranca/autenticacao/recuperar` | Anónimo |
+| `POST /v1/seguranca/autenticacao/redefinir` | Anónimo |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
@@ -86,7 +88,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 ## Autenticação por omissão
 
-O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). `entrar`, `renovar` e `confirmar-email` têm `AllowAnonymous()` no seu subgrupo, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
+O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). O grupo `/v1/seguranca/autenticacao` (`entrar`, `renovar`, `confirmar-email`, `recuperar` e `redefinir`) tem `AllowAnonymous()`, e essa marcação ganha. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
 
 Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
 
@@ -178,6 +180,7 @@ Pedido (`application/json`):
 - Uma recusa que não seja a da palavra-passe actual não grava nada: a palavra-passe actual confere-se sem gravar, mesmo quando o hash dela está num formato antigo.
 - Com sucesso, a contagem de tentativas falhadas volta a zero, na mesma gravação da mudança.
 - Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo formato do `entrar`. A marca `MudarPalavraPasse` fica desligada.
+- **Aviso.** Com sucesso, o email confirmado recebe o aviso `palavra-passe-mudada` (ver [Avisos de segurança](#avisos-de-segurança)).
 - **As outras sessões terminam.** A mudança muda o carimbo de segurança, e todos os tokens anteriores deixam de valer, os de acesso e de renovação desta sessão incluídos. Um pedido com eles responde 401 (passo 1 do tratamento do pedido, ou o `renovar`).
 
 ## Palavra-passe temporária
@@ -222,14 +225,90 @@ O token vai no corpo, nunca no caminho do pedido.
 | 400 | token vazio ou que não confere: utilizador inexistente ou inactivo, token de outro utilizador, alterado, expirado ou já usado | O link de confirmação é inválido ou expirou. |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
-| 429 | mais de 10 pedidos no minuto, do mesmo IP (política `publico`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 429 | mais de 10 pedidos no minuto, do mesmo IP (política `publico`, partilhada com `recuperar` e `redefinir`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **O 400 é sempre o mesmo** para os casos da tabela, para não dizer se o utilizador existe. Uma conta inactiva também responde 400.
-- **Validade.** O link de confirmação vale **24 horas**. O token de recuperação (1 hora) já está registado, para a recuperação da palavra-passe, mas ainda nenhuma rota o usa. A validade mede-se pelo relógio do sistema, não pelo `TimeProvider` do contentor.
+- **Validade.** O link de confirmação vale **24 horas**. O token de recuperação da palavra-passe (1 hora) é outro, e não confirma nada (ver [Recuperação da palavra-passe](#recuperação-da-palavra-passe)). A validade mede-se pelo relógio do sistema, não pelo `TimeProvider` do contentor.
 - **Uso único.** Confirmar muda o carimbo de segurança, e o token fica ligado a ele: o mesmo link responde 400 à segunda vez. Qualquer outra mudança da conta também o invalida.
 - **As sessões terminam.** Confirmar o email muda o carimbo de segurança. Os tokens de acesso e de renovação que o utilizador tinha deixam de valer (401, passo 1 do [tratamento do pedido](#tratamento-do-pedido) ou o `renovar`); o utilizador tem de entrar de novo.
 - Os logs não trazem o token, o email nem o link.
+
+## Recuperação da palavra-passe
+
+Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os dois passos são anónimos. O link usa o token de recuperação do Identity (`GeneratePasswordResetTokenAsync` e `ResetPasswordAsync`), protegido pela Data Protection, e vale **1 hora**.
+
+**Pedir o link.** `POST /v1/seguranca/autenticacao/recuperar`, com `PedidoRecuperarPalavraPasse` no corpo (`application/json`):
+
+```json
+{
+  "email": "<email>"
+}
+```
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 202 | sempre, salvo as recusas abaixo: exista ou não a conta, esteja ou não activa e confirmada | — |
+| 400 | `email` nulo ou vazio | Indique o email. |
+| 429 | mais de 3 pedidos por hora para o mesmo email, ou mais de 10 por minuto do mesmo IP (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+- **Não enumera contas.** A resposta 202 é a mesma, com o mesmo corpo (vazio) e os mesmos cabeçalhos, para qualquer email. Só a conta **activa e com o email confirmado** recebe o link: para as outras não se gera token nem se envia nada.
+- **Limite antes da procura.** O limite conta antes de procurar a conta, também para emails sem conta, por isso o 429 não revela nada. A chave é `email:{normalizado}` (o email em maiúsculas invariantes), no limitador público (`TentarEnvioPublico`). É a mesma chave que o registo público (fase 9 do auto-registo) vai usar: os pedidos dos dois somam-se, no limite de 3 por hora. Não colide com `utilizador:{id:N}` nem com `{empresa:N}:{email}`, que estão noutros contadores.
+- **Email que não se pesquisa** (ver [Entrar](#entrar)) responde 202 sem gastar o limite e sem enviar nada.
+- **Tempo de resposta.** Só as contas válidas geram token e enfileiram o email, em microssegundos e sem rede; a procura na base corre para todos. É a decisão do [ADR 0021](../adr/0021-auto-registo-convites-e-email.md), que só exige que a resposta não espere pelo envio.
+- O link é `{Email:UrlCliente}/palavra-passe/redefinir?utilizador={id}&token={token}`, com o `Email:UrlCliente` sem barra final e o token codificado. O link leva o `Id` do utilizador, nunca o email.
+- O `recuperar` passa pelo CAPTCHA, se a distro registou um (ver [Limites de pedidos](#limites-de-pedidos)), antes do corpo.
+
+**Redefinir.** `POST /v1/seguranca/autenticacao/redefinir`, com `PedidoConcluirRecuperacao` no corpo (`application/json`):
+
+```json
+{
+  "utilizadorId": "<guid>",
+  "token": "<token do link>",
+  "palavraPasse": "<palavra-passe nova>"
+}
+```
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 204 | token válido e palavra-passe aceite | — |
+| 400 | token ou palavra-passe vazios; utilizador inexistente ou inactivo; token de outro utilizador, alterado, expirado ou já usado; token de outra finalidade, como o de confirmação do email | O link de recuperação é inválido ou expirou. |
+| 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)); só chega com token válido | as descrições do Identity, em português |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+| 429 | mais de 10 pedidos por minuto do mesmo IP (política `publico`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+- **Sempre a mesma resposta.** Os casos da primeira linha de 400 têm a mesma mensagem, para não dizer se o utilizador existe. A validação da palavra-passe só corre com um token válido: com token inválido, uma palavra-passe curta responde à mesma mensagem. O token continua a valer depois de uma palavra-passe recusada, e o mesmo link serve com outra palavra-passe.
+- **Com sucesso,** a palavra-passe muda e o hash grava-se com o carimbo de segurança novo, num só `SaveChanges`. Ficam também:
+  - a contagem de tentativas falhadas a zero e o bloqueio acabado: a conta fica desbloqueada;
+  - a marca `mudarPalavraPasse` desligada: o utilizador escolheu a palavra-passe;
+  - **todas as sessões terminadas**: o pedido é anónimo, não há uma sessão «actual» a poupar. Os tokens de acesso e de renovação anteriores respondem 401 (passo 1 do [tratamento do pedido](#tratamento-do-pedido)) ou recusam-se no `renovar`.
+- A resposta 204 não traz tokens. O utilizador entra de novo com `entrar`.
+- **A palavra-passe antiga não é recusada.** Quem a esqueceu pode voltar a escolhê-la. Ao contrário da [redefinição pelo administrador](#recuperação-de-uma-empresa), que a recusa, esta rota não compara com a actual.
+- **Uso único.** O token fica ligado ao carimbo de segurança: depois de uma redefinição, o mesmo link responde 400. Dois pedidos com o mesmo link em simultâneo: um ganha, e o outro responde 400 (pelo carimbo) ou 409 (concorrência).
+- **Validade.** O link vale 1 hora, e a validade mede-se como na [confirmação do email](#confirmação-do-email).
+- **Avisos.** Com sucesso, o email confirmado recebe o aviso `palavra-passe-mudada` (ver [Avisos de segurança](#avisos-de-segurança)).
+- Os logs não trazem o token, o email nem o link.
+
+## Avisos de segurança
+
+Quando a palavra-passe de uma conta muda, o email da conta recebe um aviso. Há três caminhos, e cada um tem o seu aviso:
+
+| Quem muda a palavra-passe | Pelo caminho | Aviso (`tipo`) | Para quem | Diz |
+|---|---|---|---|---|
+| o próprio utilizador | `POST eu/palavra-passe` | `palavra-passe-mudada` | o próprio | «A sua palavra-passe foi mudada.» |
+| quem tem o link | `POST autenticacao/redefinir` | `palavra-passe-mudada` | o utilizador do link | «A sua palavra-passe foi mudada.» |
+| o administrador (da instalação ou de uma empresa) | `PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe` | `palavra-passe-redefinida` | o utilizador redefinido | «A sua palavra-passe foi redefinida por *nome de quem redefiniu*.» |
+
+Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e fale com o administrador.»
+
+- **Só para email confirmado.** Uma conta com o email por confirmar não recebe aviso; a operação corre igual e responde como se o aviso existisse.
+- **Sem envio, não se avisa.** Sem envio de email disponível (ver [criar uma distro](criar-uma-distro.md#email)), a mudança faz-se e nada se envia. Não há recusa por isso.
+- **Sem link nem token.** Os avisos não trazem link, token, palavra-passe nem hash. O nome do utilizador e o de quem redefiniu vão codificados no HTML.
+- **Pela fila de envio.** O aviso entra na fila em memória e só depois sai: a resposta não espera pelo envio. Se a fila estiver cheia, o aviso perde-se e fica um registo de aviso (`Warning`) com o tipo.
+- **Sem limite próprio.** Os avisos não passam por limite de envio; limitá-los fica fora desta fase.
 
 ## Entrar
 
@@ -372,6 +451,7 @@ Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da
 - A gravação muda o carimbo de segurança e faz-se num só `SaveChanges`: as sessões do utilizador terminam, e os tokens anteriores respondem 401 no pedido seguinte.
 - Se a versão do utilizador mudou entretanto, responde 409 «O utilizador foi alterado entretanto; leia-o de novo.», e nada muda.
 - O utilizador entra com a palavra-passe temporária (`entrar` responde 200) e só usa as rotas de `eu` até a mudar. A palavra-passe antiga deixa de entrar.
+- Com sucesso, o email confirmado recebe o aviso `palavra-passe-redefinida`, com o nome de quem redefiniu (ver [Avisos de segurança](#avisos-de-segurança)).
 - A API não envia a palavra-passe temporária a ninguém. Quem a define comunica-a ao utilizador por outro canal.
 
 ## Empresa actual, permissões e perfis
@@ -493,7 +573,7 @@ O 404 do email revela, a quem tem `Acessos.Gerir`, se um utilizador existe; a re
 - **Não a própria conta.** O autor não redefine a sua própria palavra-passe por esta rota. Responde 403 a apontar para `POST /v1/seguranca/eu/palavra-passe`, que pede a palavra-passe actual; assim um token roubado não muda a conta.
 - **Uma só recusa 403.** O alvo administrador da instalação, uma empresa em que o autor não pode redefinir e um perfil que não cabe recebem a mesma mensagem, que não diz porquê, para não revelar empresas que o autor não vê.
 - **Antes da palavra-passe actual.** As recusas 403 vêm antes da comparação com a palavra-passe da conta: quem não pode redefinir não descobre se acertou na actual.
-- Com sucesso valem as regras de [Recuperação de uma empresa](#recuperação-de-uma-empresa): a palavra-passe fica temporária, a conta fica desbloqueada e as sessões do utilizador terminam.
+- Com sucesso valem as regras de [Recuperação de uma empresa](#recuperação-de-uma-empresa): a palavra-passe fica temporária, a conta fica desbloqueada e as sessões do utilizador terminam. O utilizador recebe o aviso `palavra-passe-redefinida` (ver [Avisos de segurança](#avisos-de-segurança)).
 
 | Estado | Quando | `detail` |
 |---|---|---|
@@ -512,16 +592,17 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 | Limite | Onde | Quando conta | Limite |
 |---|---|---|---|
 | `autenticacao` | `entrar` e `renovar` | cada pedido | 60 por minuto, por IP |
-| `publico` | `confirmar-email` | cada pedido | 10 por minuto, por IP |
+| `publico` | `confirmar-email`, `recuperar` e `redefinir`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
 | `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
 | envio por utilizador (`TentarEnvioAutenticado`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
+| envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar`, e o registo público (fase 9) | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
 
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
-- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usa-a `confirmar-email`. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
-- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). O primeiro uso é `eu/email/confirmar`, com `TentarEnvioAutenticado` e a chave `utilizador:{id:N}`, e responde 429 com `Retry-After` quando passa de 3 por hora. `TentarEnvioPublico` ainda não tem uso.
-- **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva; sem filtro registado, não corre nada.
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar` e `redefinir`, com um só contador por IP. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). O primeiro uso é `eu/email/confirmar`, com `TentarEnvioAutenticado` e a chave `utilizador:{id:N}`, e responde 429 com `Retry-After` quando passa de 3 por hora. `TentarEnvioPublico` usa-o `recuperar`, com a chave `email:{normalizado}`, que o registo público (fase 9) partilha; os pedidos dos dois somam-se.
+- **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 
 ## Erros
@@ -550,7 +631,7 @@ Os erros do Identity (`IdentityResult`) chegam ao cliente pela descrição, em p
 
 - Tem **pelo menos 12 caracteres**.
 - **Sem regras de composição**: não se exige maiúscula, minúscula, algarismo nem símbolo.
-- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação, na redefinição pela rota de acessos e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
+- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação, na redefinição pela rota de acessos, na recuperação pelo link (`redefinir`) e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
 
 ## Email
 
@@ -580,7 +661,7 @@ O documento traz:
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
-- um endpoint com limite de pedidos (`entrar`, `renovar` e `confirmar-email`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
+- um endpoint com limite de pedidos (`entrar`, `renovar`, `confirmar-email`, `recuperar` e `redefinir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -593,7 +674,8 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fora deste sub-projecto:** registo público (3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Fora deste sub-projecto:** registo público (fase 9 do auto-registo, sub-projecto 3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos
 
@@ -601,7 +683,6 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
-- **Fase 6 da confirmação e avisos.** A recuperação da palavra-passe por email e os avisos de segurança chegam na fase 6 do auto-registo (ver `docs/planos/2026-12-16-auto-registo.md`). Mudar o email também fica para depois.
 - **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.

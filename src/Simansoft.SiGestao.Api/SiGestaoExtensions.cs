@@ -94,6 +94,7 @@ public static class SiGestaoExtensions
 
         // Decidido em tempo de execução, com a configuração viva: sem servidor SMTP a fábrica devolve o enviador indisponível e a distro pode registar o seu enviador.
         servicos.TryAddSingleton(sp => OpcoesEmail.Ler(sp.GetService<IConfiguration>()));
+        servicos.TryAddSingleton(sp => OpcoesIdentidade.Ler(sp.GetService<IConfiguration>()));
         servicos.TryAddSingleton<IEnviadorEmail>(sp => sp.GetRequiredService<OpcoesEmail>() is { Servidor: not null } o ? new EnviadorEmailSmtp(o) : new EnviadorEmailIndisponivel());
         servicos.TryAddSingleton<FilaEmail>();
         servicos.AddHostedService<ServicoEnvioEmail>();
@@ -158,6 +159,12 @@ public static class SiGestaoExtensions
         v1.MapPerfis();
         v1.MapAcessos();
         v1.MapConvites();
+        // Sem rota, o 404 vem do encaminhamento e o OpenAPI não mostra o registo; a opção lê-se no arranque.
+        if (rotas.ServiceProvider.GetRequiredService<OpcoesIdentidade>().AutoRegisto)
+        {
+            v1.MapRegisto();
+        }
+
         return v1;
     }
 

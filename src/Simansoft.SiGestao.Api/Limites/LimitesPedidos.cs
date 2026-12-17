@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Simansoft.SiGestao.Api.Seguranca;
+
 namespace Simansoft.SiGestao.Api.Limites;
 
 /// <summary>Limites dos pedidos anónimos: o contador de falhas de entrada e os limitadores por email que os endpoints das fases seguintes chamam. Em memória, por instância.</summary>
@@ -16,9 +18,10 @@ internal sealed class LimitesPedidos : IDisposable
     private readonly ContadorReservas _publico;
     private readonly ContadorReservas _autenticado;
 
-    public LimitesPedidos(TimeProvider relogio, ILogger<LimitesPedidos> logger)
+    public LimitesPedidos(TimeProvider relogio, ILogger<LimitesPedidos> logger, OpcoesIdentidade? identidade = null)
     {
         FalhasEntrada = new ContadorReservas("falhas-entrada", 20, TimeSpan.FromHours(1), relogio, logger);
+        RegistosConcluidos = new ContadorReservas("registos-concluidos", identidade?.RegistosPorIpPorDia ?? 5, TimeSpan.FromDays(1), relogio, logger);
         // Sem log: a chave destes contadores é um email, que nunca vai para os logs.
         _publico = new ContadorReservas("envio-publico", 3, TimeSpan.FromHours(1), relogio, NullLogger.Instance);
         _autenticado = new ContadorReservas("envio-autenticado", 3, TimeSpan.FromHours(1), relogio, NullLogger.Instance);
@@ -26,6 +29,9 @@ internal sealed class LimitesPedidos : IDisposable
 
     /// <summary>Falhas de entrada por IP: 20 por hora.</summary>
     public ContadorReservas FalhasEntrada { get; }
+
+    /// <summary>Registos concluídos por IP: 5 por dia, ou o das opções.</summary>
+    public ContadorReservas RegistosConcluidos { get; }
 
     /// <summary>Tenta um envio público (3 por hora por chave).</summary>
     public bool TentarEnvioPublico(string chave, out TimeSpan esperar) => Tentar(_publico, chave, out esperar);

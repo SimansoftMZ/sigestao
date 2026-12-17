@@ -1,5 +1,9 @@
+using System.Net;
+using System.Net.Sockets;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,7 +56,21 @@ public static class Comandos
             protecao.PersistKeysToFileSystem(new DirectoryInfo(pasta));
         }
 
+        // Só se aceita o X-Forwarded-For dos proxies configurados (sem a confiança por omissão no loopback).
+        var proxies = construtor.Configuration.GetSection("ProxiesConfiaveis").GetChildren()
+            .Select(p => IPAddress.TryParse(p.Value, out var ip) && (ip.AddressFamily != AddressFamily.InterNetwork || p.Value.Count(c => c == '.') == 3) ? ip : throw new InvalidOperationException($"O endereço em '{p.Path}' não é válido."))
+            .ToList();
         var app = construtor.Build();
+        // Com listas vazias o middleware confiaria em qualquer origem; sem proxies configurados não se lê o X-Forwarded-For.
+        if (proxies.Count > 0)
+        {
+            var reencaminhados = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor, ForwardLimit = null };
+            reencaminhados.KnownProxies.Clear();
+            reencaminhados.KnownIPNetworks.Clear();
+            proxies.ForEach(reencaminhados.KnownProxies.Add);
+            app.UseForwardedHeaders(reencaminhados);
+        }
+
         app.UseSiGestao();
         app.MapSiGestao();
         app.MapOpenApi().AllowAnonymous();

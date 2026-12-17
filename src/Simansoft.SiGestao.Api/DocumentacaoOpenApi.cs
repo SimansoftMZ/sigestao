@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -31,6 +32,7 @@ internal static class DocumentacaoOpenApi
         ["409"] = "O pedido entra em conflito com o estado actual do recurso.",
         ["415"] = "O corpo do pedido tem de ser application/json.",
         ["422"] = "O pedido está bem formado, mas os dados não são válidos.",
+        ["429"] = "Demasiados pedidos; espere o tempo indicado em Retry-After.",
         ["500"] = "Erro interno do servidor.",
         ["503"] = "O envio de email não está disponível nesta instalação.",
     };
@@ -157,6 +159,20 @@ internal static class DocumentacaoOpenApi
         if (metadados.OfType<ExigenciaEnvioEmail>().Any())
         {
             await PorAsync(operacao, contexto, 503, Descricoes["503"], ct);
+        }
+
+        if (metadados.OfType<EnableRateLimitingAttribute>().Any())
+        {
+            await PorAsync(operacao, contexto, 429, Descricoes["429"], ct);
+            if (operacao.Responses["429"] is OpenApiResponse r429)
+            {
+                r429.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                r429.Headers["Retry-After"] = new OpenApiHeader
+                {
+                    Description = "Segundos até o pedido poder repetir-se.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
+                };
+            }
         }
 
         if (comCorpo)

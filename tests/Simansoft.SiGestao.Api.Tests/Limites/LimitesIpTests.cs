@@ -1,0 +1,144 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+using Simansoft.SiGestao.Api.Contracts;
+
+namespace Simansoft.SiGestao.Api.Tests.Limites;
+
+public class LimitesIpTests
+{
+    private const string Detalhe = "Demasiados pedidos. Tente de novo mais tarde.";
+
+    // Host «sem base»: o contexto aponta para uma base fictícia e nunca é aberto.
+    private static async Task<WebApplication> ConstruirAsync()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Logging.ClearProviders();
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        var aplicacao = construtor.Build();
+        IpTeste.Usar(aplicacao);
+        aplicacao.UseSiGestao();
+        var v1 = aplicacao.MapSiGestao();
+        v1.MapGet("/teste/publico", () => "ok").AllowAnonymous().RequireRateLimiting("publico");
+        aplicacao.MapOpenApi().AllowAnonymous();
+        await aplicacao.StartAsync(TestContext.Current.CancellationToken);
+        return aplicacao;
+    }
+
+    private static Task<HttpResponseMessage> RenovarVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/renovar", ip,
+            JsonContent.Create(new PedidoRenovar(string.Empty), SiGestaoJsonContext.Default.PedidoRenovar));
+
+    private static Task<HttpResponseMessage> EntrarAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
+            JsonContent.Create(new PedidoEntrar("ana@exemplo.test", "qualquer"), SiGestaoJsonContext.Default.PedidoEntrar));
+
+    private static Task<HttpResponseMessage> Pedir(HttpClient cliente, HttpMethod metodo, string rota, string? ip, HttpContent? corpo = null)
+    {
+        var pedido = new HttpRequestMessage(metodo, rota) { Content = corpo };
+        if (ip is not null)
+        {
+            pedido.Headers.Add(IpTeste.Cabecalho, ip);
+        }
+
+        return cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task EsgotarAsync(HttpClient cliente, string? ip)
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            using var resposta = await RenovarVazioAsync(cliente, ip);
+            Assert.Equal(400, (int)resposta.StatusCode);
+        }
+    }
+
+    private static async Task<int> EstadoRenovarAsync(HttpClient cliente, string? ip)
+    {
+        using var resposta = await RenovarVazioAsync(cliente, ip);
+        return (int)resposta.StatusCode;
+    }
+
+    [Theory]
+    [InlineData("renovar")]
+    [InlineData("entrar")]
+    public async Task Autenticacao_61PedidosNoMinuto_Responde429ComRetryAfter(string endpoint)
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        await EsgotarAsync(cliente, "203.0.113.1");
+
+        using var resposta = endpoint == "renovar"
+            ? await RenovarVazioAsync(cliente, "203.0.113.1")
+            : await EntrarAsync(cliente, "203.0.113.1");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+        var espera = resposta.Headers.RetryAfter?.Delta;
+        Assert.NotNull(espera);
+        Assert.InRange(espera.Value.TotalSeconds, 1, 60);
+    }
+
+    [Fact]
+    public async Task Autenticacao_ChaveIp_PartilhaOuSepara()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+
+        // Mesmo /64.
+        await EsgotarAsync(cliente, "2001:db8:1:2::1");
+        Assert.Equal(429, await EstadoRenovarAsync(cliente, "2001:db8:1:2:ffff::9"));
+
+        // IPv4 mapeado em IPv6.
+        await EsgotarAsync(cliente, "203.0.113.7");
+        Assert.Equal(429, await EstadoRenovarAsync(cliente, "::ffff:203.0.113.7"));
+
+        // Sem IP: uma partição única.
+        await EsgotarAsync(cliente, null);
+        Assert.Equal(429, await EstadoRenovarAsync(cliente, null));
+
+        // Outros endereços não são afectados.
+        Assert.Equal(400, await EstadoRenovarAsync(cliente, "198.51.100.1"));
+        Assert.Equal(400, await EstadoRenovarAsync(cliente, "2001:db8:1:3::1"));
+    }
+
+    [Fact]
+    public async Task Publico_11PedidosNoMinuto_Responde429()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 10; i++)
+        {
+            using var ok = await Pedir(cliente, HttpMethod.Get, "/v1/teste/publico", "203.0.113.2");
+            Assert.Equal(200, (int)ok.StatusCode);
+        }
+
+        using var resposta = await Pedir(cliente, HttpMethod.Get, "/v1/teste/publico", "203.0.113.2");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+    }
+
+    [Theory]
+    [InlineData("entrar")]
+    [InlineData("renovar")]
+    public async Task Documento_EntrarERenovar_Documentam429(string endpoint)
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var r429 = documento.RootElement.GetProperty("paths").GetProperty($"/v1/seguranca/autenticacao/{endpoint}").GetProperty("post").GetProperty("responses").GetProperty("429");
+        Assert.True(r429.GetProperty("content").TryGetProperty("application/problem+json", out _));
+        Assert.True(r429.GetProperty("headers").TryGetProperty("Retry-After", out _));
+    }
+}

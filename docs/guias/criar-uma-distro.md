@@ -165,6 +165,29 @@ Uma distro própria faz o mesmo com o seu contexto. O host sem argumentos arranc
   - com cópia de segurança: perder as chaves termina todas as sessões.
 - **Sem cifra em repouso.** As chaves ficam sem cifra; a protecção é a das permissões e a cópia de segurança.
 
+### Proxy e limites de pedidos
+
+Os limites de pedidos por IP (ver [API HTTP](api.md#limites-de-pedidos)) usam o IP da ligação. Atrás de um proxy, esse IP é o do proxy: todos os clientes contam como um só, e os 60 pedidos de autenticação por minuto e as 20 falhas de entrada por hora passam a valer para a instalação inteira. Por isso, uma distro atrás de um proxy:
+
+- chama `UseForwardedHeaders` **antes** do `UseSiGestao()`, para o IP do pedido ser o do cliente;
+- aceita o `X-Forwarded-For` só dos proxies que controla. Com a lista vazia, o middleware confiaria em qualquer origem, por isso **sem proxies configurados não se chama `UseForwardedHeaders`**;
+- limpa `KnownProxies` e `KnownIPNetworks`, para não ficar a confiança por omissão no loopback, e põe `ForwardLimit` a `null`.
+
+```csharp
+var encaminhados = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor, ForwardLimit = null };
+encaminhados.KnownProxies.Clear();
+encaminhados.KnownIPNetworks.Clear();
+encaminhados.KnownProxies.Add(IPAddress.Parse("10.0.0.5"));   // só os proxies que controla
+app.UseForwardedHeaders(encaminhados);
+app.UseSiGestao();
+```
+
+A Comunidade faz isto com `ProxiesConfiaveis`: uma entrada por endereço IPv4 ou IPv6, sem redes CIDR, por exemplo `ProxiesConfiaveis:0=10.0.0.5` (ou `ProxiesConfiaveis__0=10.0.0.5` por variável de ambiente). Um endereço inválido impede o arranque, com a chave na mensagem. Sem a chave, o `X-Forwarded-For` ignora-se.
+
+**CAPTCHA.** A distro regista a sua verificação como `IFiltroCaptcha` (um `IEndpointFilter`), por exemplo com `builder.Services.AddScoped<IFiltroCaptcha, MeuFiltroCaptcha>()`. `entrar` passa por ele antes do corpo do endpoint, e a sua recusa é a resposta do filtro. Sem filtro registado, não corre nada.
+
+**Limites em memória.** Os contadores vivem em cada instância: uma distro com várias instâncias atrás de um balanceador tem limites por instância, e os contadores perdem-se num reinício.
+
 ## Aplicar as migrações: `migrar`
 
 ```

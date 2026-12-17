@@ -93,8 +93,8 @@ public partial class OpenApiTests
         using var documento = await host.LerDocumentoAsync();
 
         Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
-        Assert.Equal([200, 400, 401, 415], Estados(Operacao(documento, Entrar, "post")));
-        Assert.Equal([200, 400, 401, 415], Estados(Operacao(documento, Renovar, "post")));
+        Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Entrar, "post")));
+        Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Renovar, "post")));
         Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, Eu, "get")));
         Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "post")));
     }

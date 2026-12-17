@@ -1,7 +1,11 @@
+using System.Threading.RateLimiting;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,8 +13,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Dados;
+using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api;
@@ -21,7 +27,7 @@ public static class SiGestaoExtensions
     private const string MarcaUseSiGestao = "SiGestao:UseSiGestao";
 
     /// <summary>Regista a autenticação (Identity e tokens bearer) e o JSON da API.
-    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>) e a <c>EmpresaActual</c>.</summary>
+    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>); regista-se uma <c>EmpresaActual</c> por omissão se a distro não o tiver feito.</summary>
     /// <typeparam name="TContexto">Contexto de dados da distro.</typeparam>
     /// <param name="servicos">Colecção de serviços.</param>
     /// <returns>A mesma colecção.</returns>
@@ -30,6 +36,8 @@ public static class SiGestaoExtensions
         where TContexto : SiGestaoDbContext
     {
         ArgumentNullException.ThrowIfNull(servicos);
+        // O contexto precisa dela para ser construído; a distro pode registar a sua antes.
+        servicos.TryAddScoped<EmpresaActual>();
         servicos.AddScoped<SiGestaoDbContext>(sp => sp.GetRequiredService<TContexto>());
         servicos.TryAddSingleton(TimeProvider.System);
         servicos.AddAuthentication(IdentityConstants.BearerScheme)
@@ -74,12 +82,26 @@ public static class SiGestaoExtensions
         servicos.AddHostedService<ServicoEnvioEmail>();
         servicos.AddSingleton<IAuthorizationMiddlewareResultHandler, ResultadoAutorizacao>();
 
+        // Limites em memória, por instância; a chave é o IP (ou o /64), que a distro atrás de um proxy tem de resolver com UseForwardedHeaders.
+        servicos.TryAddSingleton<LimitesPedidos>();
+        servicos.AddRateLimiter(o =>
+        {
+            o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            o.OnRejected = (contexto, _) =>
+            {
+                var esperar = contexto.Lease.TryGetMetadata(MetadataName.RetryAfter, out var tempo) ? tempo : TimeSpan.FromMinutes(1);
+                return new ValueTask(LimitesPedidos.Recusar(contexto.HttpContext, esperar).ExecuteAsync(contexto.HttpContext));
+            };
+            o.AddPolicy(LimitesPedidos.Publico, contexto => PorIp(contexto, 10));
+            o.AddPolicy(LimitesPedidos.Autenticacao, contexto => PorIp(contexto, 60));
+        });
+
         // PostConfigure para ganhar ao valor do ambiente: o código gerado dos endpoints lança em vez de responder 400 sozinho.
         servicos.PostConfigure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         return servicos;
     }
 
-    /// <summary>Põe no pipeline, por ordem, a recusa do corpo ilegível, a autenticação, o tratamento do pedido (utilizador, empresa e exigências) e a autorização.
+    /// <summary>Põe no pipeline, por ordem, a recusa do corpo ilegível, os limites de pedidos por IP, a autenticação, o tratamento do pedido (utilizador, empresa e exigências) e a autorização.
     /// Chama-se antes de <see cref="MapSiGestao"/>.</summary>
     /// <param name="aplicacao">Construtor do pipeline.</param>
     /// <returns>O mesmo construtor.</returns>
@@ -90,6 +112,8 @@ public static class SiGestaoExtensions
         aplicacao.Properties[MarcaUseSiGestao] = true;
         return aplicacao
             .Use(PedidoMiddleware.RecusarCorpoIlegivelAsync)
+            // O UseForwardedHeaders da distro, se a houver, tem de vir antes: a chave é o IP do pedido.
+            .UseRateLimiter()
             .UseAuthentication()
             .Use(PedidoMiddleware.TratarAsync)
             .UseAuthorization();
@@ -118,6 +142,9 @@ public static class SiGestaoExtensions
         v1.MapAcessos();
         return v1;
     }
+
+    private static RateLimitPartition<string> PorIp(HttpContext contexto, int limite) =>
+        RateLimitPartition.GetFixedWindowLimiter(ChaveIp.De(contexto.Connection.RemoteIpAddress), _ => new FixedWindowRateLimiterOptions { PermitLimit = limite, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
 
     private sealed class ExigeAutenticacao : IAuthorizationRequirementData
     {

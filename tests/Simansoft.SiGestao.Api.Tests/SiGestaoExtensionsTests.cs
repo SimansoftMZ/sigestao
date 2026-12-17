@@ -312,6 +312,7 @@ public class SiGestaoExtensionsTests
         var construtor = WebApplication.CreateSlimBuilder();
         construtor.Services.AddAuthentication();
         construtor.Services.AddAuthorization();
+        construtor.Services.AddRateLimiter(_ => { });
         await using var aplicacao = construtor.Build();
         aplicacao.UseSiGestao();
 

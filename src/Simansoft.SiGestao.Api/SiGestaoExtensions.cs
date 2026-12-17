@@ -159,8 +159,8 @@ public static class SiGestaoExtensions
         v1.MapPerfis();
         v1.MapAcessos();
         v1.MapConvites();
-        // Sem rota, o 404 vem do encaminhamento e o OpenAPI não mostra o registo; a opção lê-se no arranque.
-        if (rotas.ServiceProvider.GetRequiredService<OpcoesIdentidade>().AutoRegisto)
+        // Sem rota, o 404 vem do encaminhamento e o OpenAPI não mostra o registo; a opção lê-se no arranque (da configuração, se o host não chamou AddSiGestao).
+        if ((rotas.ServiceProvider.GetService<OpcoesIdentidade>() ?? OpcoesIdentidade.Ler(rotas.ServiceProvider.GetService<IConfiguration>())).AutoRegisto)
         {
             v1.MapRegisto();
         }

@@ -40,7 +40,7 @@ internal static class RegistoEndpoints
             .ExigeEnvioEmail();
         grupo.MapPost("/concluir", ConcluirAsync)
             .WithSummary("Concluir o registo")
-            .WithDescription("Com o token do link, cria numa transacção a conta (já confirmada), a empresa, o perfil Administrador e o acesso, e devolve os tokens. No máximo 5 registos concluídos por IP e por dia.")
+            .WithDescription("Com o token do link, cria numa transacção a conta (já confirmada), a empresa, o perfil Administrador e o acesso, e devolve os tokens. No máximo 5 registos concluídos por IP e por dia, por omissão (Identidade:RegistosPorIpPorDia).")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)

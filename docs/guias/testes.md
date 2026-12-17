@@ -171,10 +171,11 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
 
 - **`Sgbds`:** as linhas de `Theory` por SGBD, como no `Core.Tests`. `Sgbds.Todos` dá PostgreSQL e SQL Server; `Sgbds.Com(...)` cruza-as com outros valores. As linhas levam o trait `Sgbd`. A fixture `ContentoresSgbd` declara-se no próprio `Sgbds.cs`.
 - **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções e a `EmpresaActual`.
-- **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd, configurar?, repeticao = false, baseNova = false)` monta-o com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`, e arranca-o. Regista a permissão de teste `Teste.Ler` (`AddPermissoes`) e o `ContadorComandos`.
+- **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd, configurar?, repeticao = false, baseNova = false, email = false)` monta-o com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`, e arranca-o. Regista a permissão de teste `Teste.Ler` (`AddPermissoes`) e o `ContadorComandos`.
   - `configurar` regista serviços a mais. Os `IInterceptor` registados nele juntam-se às opções do contexto: é assim que um teste arma o `AntesDeGravar` ou o `FalhaGravacao`.
   - `repeticao` liga `EnableRetryOnFailure` no provedor, como o `AbrirComRepeticao` do `SemearTests`. Sem ele, o contexto configura-se com `ContentorSgbd.Configurar`.
   - `baseNova` usa uma base só deste host, em vez da partilhada. Serve a um teste que conta administradores activos (o bloqueio do último administrador).
+  - `email` liga o envio em memória: junta à configuração `Email:Remetente:Endereco` (`no-reply@exemplo.test`) e `Email:UrlCliente` (`https://app.exemplo.test`), regista um `EnviadorEmailMemoria` como `IEnviadorEmail` e expõe-no em `Email`. Sem ele, `Email` é nulo e os endpoints com `.ExigeEnvioEmail()` respondem 503.
   Expõe:
   - `Cliente`, o `HttpClient` do `TestServer`; `Servicos`, para resolver serviços; `Relogio`, `Logs` e `Comandos`;
   - `CriarUtilizadorAsync(palavraPasse?, administradorInstalacao = false)`, pelo `UserManager`, com email único `<guid>@exemplo.test`; sem palavra-passe indicada, usa `PalavraPasseDeTeste`;

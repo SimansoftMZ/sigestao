@@ -98,6 +98,7 @@ internal static class EuEndpoints
         SignInManager<Utilizador> sessoes,
         IPasswordHasher<Utilizador> cifrador,
         IUserStore<Utilizador> loja,
+        FilaEmail fila,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.PalavraPasseActual) || string.IsNullOrEmpty(pedido.PalavraPasseNova))
@@ -139,6 +140,7 @@ internal static class EuEndpoints
                 : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
         }
 
+        fila.Avisar(utilizador, e => ModelosEmail.PalavraPasseMudada(e, utilizador.Nome));
         return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
     }
 

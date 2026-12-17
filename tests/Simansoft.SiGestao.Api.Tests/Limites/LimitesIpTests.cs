@@ -43,6 +43,14 @@ public class LimitesIpTests
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/confirmar-email", ip,
             JsonContent.Create(new PedidoConfirmarEmail(Guid.NewGuid(), string.Empty), SiGestaoJsonContext.Default.PedidoConfirmarEmail));
 
+    private static Task<HttpResponseMessage> RecuperarVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/recuperar", ip,
+            JsonContent.Create(new PedidoRecuperarPalavraPasse(string.Empty), SiGestaoJsonContext.Default.PedidoRecuperarPalavraPasse));
+
+    private static Task<HttpResponseMessage> RedefinirVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/redefinir", ip,
+            JsonContent.Create(new PedidoConcluirRecuperacao(Guid.NewGuid(), string.Empty, string.Empty), SiGestaoJsonContext.Default.PedidoConcluirRecuperacao));
+
     private static Task<HttpResponseMessage> EntrarAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
             JsonContent.Create(new PedidoEntrar("ana@exemplo.test", "qualquer"), SiGestaoJsonContext.Default.PedidoEntrar));
@@ -175,6 +183,49 @@ public class LimitesIpTests
         {
             ("/v1/seguranca/eu/email/confirmar", ["202", "409", "429", "503"]),
             ("/v1/seguranca/autenticacao/confirmar-email", ["204", "400", "409", "429", "503"]),
+        };
+        foreach (var (caminho, estados) in casos)
+        {
+            var respostas = documento.RootElement.GetProperty("paths").GetProperty(caminho).GetProperty("post").GetProperty("responses");
+            foreach (var estado in estados)
+            {
+                Assert.True(respostas.TryGetProperty(estado, out _), $"{caminho}: falta o estado {estado}.");
+            }
+
+            Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _), $"{caminho}: falta o Retry-After.");
+        }
+    }
+
+    [Fact]
+    public async Task Publico_RecuperarERedefinir_PartilhamLimite()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 5; i++)
+        {
+            using var recuperar = await RecuperarVazioAsync(cliente, "203.0.113.30");
+            Assert.True((int)recuperar.StatusCode is 400 or 503);
+            using var redefinir = await RedefinirVazioAsync(cliente, "203.0.113.30");
+            Assert.True((int)redefinir.StatusCode is 400 or 503);
+        }
+
+        using var resposta = await RecuperarVazioAsync(cliente, "203.0.113.30");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+    }
+
+    [Fact]
+    public async Task Documento_Recuperacao_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var casos = new (string Caminho, string[] Estados)[]
+        {
+            ("/v1/seguranca/autenticacao/recuperar", ["202", "400", "429", "503"]),
+            ("/v1/seguranca/autenticacao/redefinir", ["204", "400", "409", "429", "503"]),
         };
         foreach (var (caminho, estados) in casos)
         {

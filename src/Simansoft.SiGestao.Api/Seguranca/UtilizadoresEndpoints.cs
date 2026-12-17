@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -6,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -139,8 +142,10 @@ internal static class UtilizadoresEndpoints
     private static async Task<IResult> RedefinirPalavraPasseAsync(
         Guid id,
         PedidoRedefinirPalavraPasse pedido,
+        ClaimsPrincipal quem,
         UserManager<Utilizador> utilizadores,
         IUserStore<Utilizador> loja,
+        FilaEmail fila,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.PalavraPasse))
@@ -153,7 +158,7 @@ internal static class UtilizadoresEndpoints
             return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
         }
 
-        return await RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, ct) ?? (IResult)TypedResults.Ok(Resposta(utilizador));
+        return await RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? (IResult)TypedResults.Ok(Resposta(utilizador));
     }
 
     /// <summary>Redefine a palavra-passe como temporária, desbloqueia a conta e termina as sessões; devolve a recusa, ou nulo se correu bem.</summary>
@@ -162,6 +167,8 @@ internal static class UtilizadoresEndpoints
         string palavraPasse,
         UserManager<Utilizador> utilizadores,
         IUserStore<Utilizador> loja,
+        FilaEmail fila,
+        string autor,
         CancellationToken ct)
     {
         // Confere-se sem gravar nem tocar no bloqueio.
@@ -196,6 +203,7 @@ internal static class UtilizadoresEndpoints
                 : Recusar(StatusCodes.Status400BadRequest, Descricoes(resultado));
         }
 
+        fila.Avisar(utilizador, e => ModelosEmail.PalavraPasseRedefinida(e, utilizador.Nome, autor));
         return null;
     }
 

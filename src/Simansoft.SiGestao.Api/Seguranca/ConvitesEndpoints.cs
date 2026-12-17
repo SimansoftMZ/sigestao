@@ -1,5 +1,7 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 
+using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -7,6 +9,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
@@ -26,6 +29,8 @@ internal static class ConvitesEndpoints
     private const string Rota = "/seguranca/convites";
     private const string MensagemVersao = "O convite foi alterado entretanto; leia-o de novo.";
     private const string MensagemNaoExiste = "O convite não existe.";
+    private const string MensagemCorridaConta = "A conta mudou entretanto; abra o link de novo.";
+    private const string MensagemTokenInvalido = "O link do convite é inválido ou expirou.";
 
     public static void MapConvites(this RouteGroupBuilder v1)
     {
@@ -61,6 +66,117 @@ internal static class ConvitesEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ExigeEnvioEmail();
+
+        v1.MapGroup(Rota).AllowAnonymous().WithTags("Segurança — Convites")
+            .MapPost("/aceitar", AceitarAsync)
+            .WithSummary("Aceitar um convite")
+            .WithDescription("Aceita o convite com o token do link. Se o email não tem conta, cria-a (com o nome e a palavra-passe do pedido, já confirmada) e devolve os tokens; se a conta já existe e está confirmada, dá o acesso e responde 200 sem corpo, sem mudar nada na conta.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Publico)
+            .ExigeEnvioEmail();
+    }
+
+    private static async Task<IResult> AceitarAsync(
+        PedidoAceitarConvite pedido,
+        SiGestaoDbContext contexto,
+        IServiceScopeFactory ambitos,
+        IDataProtectionProvider protecao,
+        SignInManager<Utilizador> sessoes,
+        TimeProvider relogio,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(pedido.Token))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique o token.");
+        }
+
+        Guid id;
+        try
+        {
+            var texto = protecao.CreateProtector(PropositoToken).ToTimeLimitedDataProtector().Unprotect(pedido.Token);
+            if (!Guid.TryParseExact(texto, "N", out id))
+            {
+                return Recusar(StatusCodes.Status400BadRequest, MensagemTokenInvalido);
+            }
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException)
+        {
+            return Recusar(StatusCodes.Status400BadRequest, MensagemTokenInvalido);
+        }
+
+        // Anónimo: sem empresa activa, lê-se o convite por cima do filtro para saber a empresa (ADR 0015).
+        var convite = await contexto.Set<Convite>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]).AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => new { c.EmpresaId, c.Email, c.EmailNormalizado, c.Versao })
+            .FirstOrDefaultAsync(ct);
+        if (convite is null)
+        {
+            return Recusar(StatusCodes.Status400BadRequest, MensagemTokenInvalido);
+        }
+
+        await using var ambito = ambitos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(convite.EmpresaId);
+        var contextoEmpresa = ambito.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
+        var utilizadores = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+        Utilizador? criada = null;
+        var resultado = await AcessosEndpoints.EscreverSemCorridaAsync(
+            contextoEmpresa,
+            "O convite foi alterado entretanto; abra o link mais recente.",
+            async ct =>
+            {
+                criada = null;
+                var contaId = await contextoEmpresa.Set<Utilizador>().AsNoTracking()
+                    .Where(u => u.EmailNormalizado == convite.EmailNormalizado)
+                    .Select(u => (Guid?)u.Id)
+                    .FirstOrDefaultAsync(ct);
+                if (contaId is null)
+                {
+                    if (string.IsNullOrEmpty(pedido.Nome) || string.IsNullOrEmpty(pedido.PalavraPasse))
+                    {
+                        return Recusar(StatusCodes.Status400BadRequest, "Indique o nome e a palavra-passe.");
+                    }
+
+                    Utilizador nova;
+                    try
+                    {
+                        nova = new Utilizador(pedido.Nome, convite.Email) { EmailConfirmado = true };
+                    }
+                    catch (ArgumentException e)
+                    {
+                        return Recusar(StatusCodes.Status400BadRequest, Recusa.Mensagem(e));
+                    }
+
+                    // Antes do bloqueio do Administrador, que o GestorConvites toma a seguir.
+                    var criacao = await utilizadores.CreateAsync(nova, pedido.PalavraPasse);
+                    if (!criacao.Succeeded)
+                    {
+                        if (criacao.Errors.Any(e => e.Code.StartsWith("Duplicate", StringComparison.Ordinal)))
+                        {
+                            return Recusar(StatusCodes.Status409Conflict, MensagemCorridaConta);
+                        }
+
+                        // A descrição dos erros do email traz o email: não se devolve.
+                        return criacao.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.InvalidEmail) or nameof(IdentityErrorDescriber.InvalidUserName))
+                            ? Recusar(StatusCodes.Status400BadRequest, "O email é inválido.")
+                            : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', criacao.Errors.Select(e => e.Description)));
+                    }
+
+                    criada = nova;
+                    contaId = nova.Id;
+                }
+
+                await GestorConvites.AceitarAsync(contextoEmpresa, id, convite.Versao, contaId.Value, relogio, ct);
+                return TypedResults.Ok();
+            },
+            ct2 => contextoEmpresa.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado, ct2),
+            ct,
+            MensagemCorridaConta);
+        return criada is not null && resultado is IStatusCodeHttpResult { StatusCode: < 400 }
+            ? TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(criada), authenticationScheme: IdentityConstants.BearerScheme)
+            : resultado;
     }
 
     private static async Task<IResult> ConvidarAsync(

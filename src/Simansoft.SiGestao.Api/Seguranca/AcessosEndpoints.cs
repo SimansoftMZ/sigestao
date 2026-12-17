@@ -227,7 +227,7 @@ internal static class AcessosEndpoints
         Guid.TryParse(utilizadores.GetUserId(quem), out var id) ? id : Guid.Empty;
 
     // Corrida contra o índice único (um utilizador, um acesso): com a transacção já desfeita relê; se o utilizador tem acesso responde 409, senão a excepção sobe (500).
-    internal static async Task<IResult> EscreverSemCorridaAsync(SiGestaoDbContext contexto, string mensagemVersao, Func<CancellationToken, Task<IResult>> operacao, Func<CancellationToken, Task<bool>> jaTemAcesso, CancellationToken ct)
+    internal static async Task<IResult> EscreverSemCorridaAsync(SiGestaoDbContext contexto, string mensagemVersao, Func<CancellationToken, Task<IResult>> operacao, Func<CancellationToken, Task<bool>> jaTemAcesso, CancellationToken ct, string mensagemCorrida = "O utilizador já tem acesso a esta empresa.")
     {
         try
         {
@@ -237,7 +237,7 @@ internal static class AcessosEndpoints
         {
             if (await jaTemAcesso(ct))
             {
-                return Recusar(StatusCodes.Status409Conflict, "O utilizador já tem acesso a esta empresa.");
+                return Recusar(StatusCodes.Status409Conflict, mensagemCorrida);
             }
 
             throw;
@@ -296,6 +296,22 @@ internal static class AcessosEndpoints
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemNaoPendente)
             {
                 return Recusar(StatusCodes.Status409Conflict, "O convite não está pendente.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemExpirado)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O convite expirou.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemPerfilApagado)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "O perfil do convite foi apagado.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemEmailPorConfirmar)
+            {
+                return Recusar(StatusCodes.Status409Conflict, "Esta conta tem o email por confirmar: entre, confirme o email (POST /v1/seguranca/eu/email/confirmar) e volte a abrir o link.");
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemConvidante)
+            {
+                return Recusar(StatusCodes.Status409Conflict, e.Message);
             }
             catch (InvalidOperationException e) when (e.Message == GestorAcessos.MensagemUltimoAdministrador)
             {

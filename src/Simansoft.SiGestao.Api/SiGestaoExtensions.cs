@@ -60,7 +60,24 @@ public static class SiGestaoExtensions
             o.SignIn.RequireConfirmedAccount = true;
             o.User.RequireUniqueEmail = true;
             o.User.AllowedUserNameCharacters = string.Empty;
+            // Registados à mão, por tipo: o registo genérico do Identity usaria reflexão.
+            o.Tokens.ProviderMap[NomesFornecedoresTokens.ConfirmacaoEmail] = new TokenProviderDescriptor(typeof(FornecedorTokenConfirmacaoEmail));
+            o.Tokens.ProviderMap[NomesFornecedoresTokens.Recuperacao] = new TokenProviderDescriptor(typeof(FornecedorTokenRecuperacao));
+            o.Tokens.EmailConfirmationTokenProvider = NomesFornecedoresTokens.ConfirmacaoEmail;
+            o.Tokens.PasswordResetTokenProvider = NomesFornecedoresTokens.Recuperacao;
         }).AddSignInManager();
+        servicos.TryAddTransient<FornecedorTokenConfirmacaoEmail>();
+        servicos.TryAddTransient<FornecedorTokenRecuperacao>();
+        servicos.Configure<OpcoesTokenConfirmacaoEmail>(o =>
+        {
+            o.Name = NomesFornecedoresTokens.ConfirmacaoEmail;
+            o.TokenLifespan = TimeSpan.FromHours(24);
+        });
+        servicos.Configure<OpcoesTokenRecuperacao>(o =>
+        {
+            o.Name = NomesFornecedoresTokens.Recuperacao;
+            o.TokenLifespan = TimeSpan.FromHours(1);
+        });
 
         // Registados à mão, depois dos do Identity, para ganharem; o IdentityBuilder usaria reflexão.
         servicos.AddScoped<IUserStore<Utilizador>, UtilizadorStore>();

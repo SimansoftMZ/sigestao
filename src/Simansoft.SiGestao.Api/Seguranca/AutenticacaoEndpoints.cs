@@ -25,18 +25,50 @@ internal static class AutenticacaoEndpoints
 
     public static void MapAutenticacao(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().RequireRateLimiting(LimitesPedidos.Autenticacao).WithTags("Segurança — Autenticação");
+        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().WithTags("Segurança — Autenticação");
         grupo.MapPost("/entrar", EntrarAsync)
             .WithSummary("Entrar")
             .WithDescription("Autentica com o email e a palavra-passe e devolve o token de acesso e o de renovação.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao)
             .ComCaptcha();
         grupo.MapPost("/renovar", RenovarAsync)
             .WithSummary("Renovar a sessão")
             .WithDescription("Troca o token de renovação por um novo par de tokens, se a sessão ainda for válida.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+        grupo.MapPost("/confirmar-email", ConfirmarEmailAsync)
+            .WithSummary("Confirmar o email")
+            .WithDescription("Confirma o email com o utilizador e o token do link recebido. Termina as sessões abertas do utilizador.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Publico)
+            .ExigeEnvioEmail();
+    }
+
+    private static async Task<IResult> ConfirmarEmailAsync(PedidoConfirmarEmail pedido, UserManager<Utilizador> utilizadores)
+    {
+        // Sempre a mesma resposta, para não dizer se o utilizador existe.
+        var invalido = TypedResults.Problem("O link de confirmação é inválido ou expirou.", statusCode: StatusCodes.Status400BadRequest);
+        if (string.IsNullOrEmpty(pedido.Token)
+            || await utilizadores.FindByIdAsync(pedido.UtilizadorId.ToString()) is not { Activo: true } utilizador)
+        {
+            return invalido;
+        }
+
+        var resultado = await utilizadores.ConfirmEmailAsync(utilizador, pedido.Token);
+        if (resultado.Succeeded)
+        {
+            return TypedResults.NoContent();
+        }
+
+        return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
+            ? TypedResults.Problem("A conta foi alterada entretanto. Tente de novo.", statusCode: StatusCodes.Status409Conflict)
+            : invalido;
     }
 
     private static async Task<IResult> EntrarAsync(

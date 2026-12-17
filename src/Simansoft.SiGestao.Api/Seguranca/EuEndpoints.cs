@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -31,6 +33,37 @@ internal static class EuEndpoints
             .WithDescription("Muda a palavra-passe do utilizador autenticado e devolve um novo par de tokens.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status409Conflict);
+        grupo.MapPost("/email/confirmar", PedirConfirmacaoEmailAsync)
+            .WithSummary("Pedir o link de confirmação do email")
+            .WithDescription("Envia para o email do utilizador autenticado um link de confirmação; no máximo 3 por hora.")
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ExigeEnvioEmail();
+    }
+
+    private static async Task<IResult> PedirConfirmacaoEmailAsync(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores, LimitesPedidos limites, FilaEmail fila, OpcoesEmail opcoes, HttpContext contexto)
+    {
+        if (await utilizadores.GetUserAsync(quem) is not { Email: { } email } utilizador)
+        {
+            return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
+        }
+
+        // Antes do limitador: quem já confirmou não gasta o limite.
+        if (utilizador.EmailConfirmado)
+        {
+            return Recusar(StatusCodes.Status409Conflict, "O email já está confirmado.");
+        }
+
+        if (!limites.TentarEnvioAutenticado($"utilizador:{utilizador.Id:N}", out var esperar))
+        {
+            return LimitesPedidos.Recusar(contexto, esperar);
+        }
+
+        var token = await utilizadores.GenerateEmailConfirmationTokenAsync(utilizador);
+        var link = ModelosEmail.Link(opcoes, "/email/confirmar", ("utilizador", utilizador.Id.ToString()), ("token", token));
+        fila.Enfileirar(ModelosEmail.ConfirmacaoEmail(email, utilizador.Nome, link));
+        return TypedResults.Accepted((string?)null);
     }
 
     private static async Task<IResult> ObterAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)

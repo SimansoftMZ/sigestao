@@ -6,6 +6,7 @@ namespace Simansoft.SiGestao.Api.Contracts;
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(PedidoEntrar))]
 [JsonSerializable(typeof(PedidoRenovar))]
+[JsonSerializable(typeof(PedidoConfirmarEmail))]
 [JsonSerializable(typeof(PedidoMudarPalavraPasse))]
 [JsonSerializable(typeof(RespostaEu))]
 [JsonSerializable(typeof(PedidoCriarEmpresa))]

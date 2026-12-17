@@ -24,6 +24,7 @@ internal static class DocumentacaoOpenApi
     {
         ["200"] = "Pedido concluído; o corpo traz o resultado.",
         ["201"] = "Recurso criado; o corpo traz o resultado.",
+        ["202"] = "Pedido aceite; o email segue em segundo plano, sem corpo na resposta.",
         ["204"] = "Pedido concluído, sem corpo na resposta.",
         ["400"] = "O pedido está mal feito.",
         ["401"] = "Falta o token, a sessão terminou ou as credenciais estão erradas.",
@@ -164,15 +165,17 @@ internal static class DocumentacaoOpenApi
         if (metadados.OfType<EnableRateLimitingAttribute>().Any())
         {
             await PorAsync(operacao, contexto, 429, Descricoes["429"], ct);
-            if (operacao.Responses["429"] is OpenApiResponse r429)
+        }
+
+        // Também na 429 declarada pelo endpoint (limite por utilizador).
+        if (operacao.Responses.TryGetValue("429", out var resposta429) && resposta429 is OpenApiResponse r429)
+        {
+            r429.Headers ??= new Dictionary<string, IOpenApiHeader>();
+            r429.Headers["Retry-After"] = new OpenApiHeader
             {
-                r429.Headers ??= new Dictionary<string, IOpenApiHeader>();
-                r429.Headers["Retry-After"] = new OpenApiHeader
-                {
-                    Description = "Segundos até o pedido poder repetir-se.",
-                    Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
-                };
-            }
+                Description = "Segundos até o pedido poder repetir-se.",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
+            };
         }
 
         if (comCorpo)

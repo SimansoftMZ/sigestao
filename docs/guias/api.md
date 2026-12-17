@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos e da redefinição da palavra-passe por acesso; o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites (ver [Convites](#convites)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -35,9 +35,13 @@ Existem estas rotas:
 | `POST /v1/seguranca/acessos` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
 | `PUT /v1/seguranca/acessos/{id}` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
 | `DELETE /v1/seguranca/acessos/{id}` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `GET /v1/seguranca/convites` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `POST /v1/seguranca/convites` | Com `X-Empresa`, a permissão `Acessos.Gerir` e envio de email |
+| `DELETE /v1/seguranca/convites/{id}` | Com `X-Empresa` e a permissão `Acessos.Gerir` |
+| `POST /v1/seguranca/convites/{id}/reenviar` | Com `X-Empresa`, a permissão `Acessos.Gerir` e envio de email |
 | `PUT /v1/seguranca/acessos/{id}/palavra-passe` | Com `X-Empresa` e a permissão `Utilizadores.RedefinirPalavraPasse` |
 
-Os acessos e a redefinição da palavra-passe por acesso estão em [Acessos e redefinição](#acessos-e-redefinição).
+Os acessos e a redefinição da palavra-passe por acesso estão em [Acessos e redefinição](#acessos-e-redefinição), e os convites em [Convites](#convites).
 
 ## Registo numa distro
 
@@ -308,7 +312,7 @@ Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e f
 - **Sem envio, não se avisa.** Sem envio de email disponível (ver [criar uma distro](criar-uma-distro.md#email)), a mudança faz-se e nada se envia. Não há recusa por isso.
 - **Sem link nem token.** Os avisos não trazem link, token, palavra-passe nem hash. O nome do utilizador e o de quem redefiniu vão codificados no HTML.
 - **Pela fila de envio.** O aviso entra na fila em memória e só depois sai: a resposta não espera pelo envio. Se a fila estiver cheia, o aviso perde-se e fica um registo de aviso (`Warning`) com o tipo.
-- **Sem limite próprio.** Os avisos não passam por limite de envio; limitá-los fica fora desta fase.
+- **Limite.** Os avisos de palavra-passe não passam por limite de envio. O aviso de acesso recebido (`acesso-recebido`, ver [Convites](#convites)) passa, pelo limite do email da empresa.
 
 ## Entrar
 
@@ -525,7 +529,7 @@ Cinco rotas, todas da empresa do cabeçalho `X-Empresa`. As quatro de acessos ex
 ### Acessos
 
 - `GET /v1/seguranca/acessos` devolve os acessos da empresa, por nome do utilizador, com o perfil de cada um. Traz todos, também os que não cabem nas permissões de quem pede (como o `GET perfis`). Exige `Acessos.Gerir`: quem só tem `Utilizadores.RedefinirPalavraPasse` não lista os acessos, e é daqui que vem o `id` que a redefinição pede. Por isso um perfil «IT» tem as duas permissões.
-- `POST /v1/seguranca/acessos` dá a um utilizador, pelo email, acesso à empresa com um perfil. Responde 201 com `RespostaAcesso`, sem `Location`.
+- `POST /v1/seguranca/acessos` dá a um utilizador, pelo email, acesso à empresa com um perfil. Responde 201 com `RespostaAcesso`, sem `Location`. Com envio de email e conta com o email confirmado, envia o aviso `acesso-recebido` depois de gravar (ver [Convites](#convites)); com o limite do email esgotado, dá o acesso na mesma e só regista o aviso em falta, sem recusar.
 - `PUT /v1/seguranca/acessos/{id}` muda o perfil do acesso, com a `versao` lida. Responde 200 com `RespostaAcesso`.
 - `DELETE /v1/seguranca/acessos/{id}` retira o acesso. Responde 204, sem corpo.
 
@@ -557,7 +561,7 @@ Um corpo sem `perfilId`, ou sem `versao` no `PUT`, responde 400 como em [Erros](
 | `POST` | 403 | o autor deixou de ter acesso à empresa entre o pedido e a gravação | Não tem acesso a esta empresa. |
 | `POST`, `PUT {id}` | 404 | o perfil não existe nesta empresa, também se for de outra | O perfil não existe. |
 | `POST`, `PUT {id}`, `DELETE {id}` | 403 | o perfil não cabe nas permissões do autor; no `PUT`, o actual e o novo | O perfil não cabe nas suas permissões. |
-| `POST` | 409 | o utilizador já tem acesso à empresa | O utilizador já tem acesso a esta empresa. |
+| `POST` | 409 | o utilizador já tem acesso à empresa; também quando outro pedido o dá na mesma altura (índice único, depois de reler) | O utilizador já tem acesso a esta empresa. |
 | `PUT {id}`, `DELETE {id}` | 404 | o acesso não existe nesta empresa, também se for de outra | O acesso não existe. |
 | `PUT {id}`, `DELETE {id}` | 409 | o acesso é o do último Administrador da empresa | A empresa tem de ficar com pelo menos um acesso com o perfil Administrador. |
 | `PUT {id}` | 409 | `versao` diferente da actual, ou o acesso mudou entre a leitura e a gravação | O acesso foi alterado entretanto; leia-o de novo. |
@@ -585,6 +589,101 @@ O 404 do email revela, a quem tem `Acessos.Gerir`, se um utilizador existe; a re
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
 | 409 | a conta mudou entretanto (concorrência) | O utilizador foi alterado entretanto; leia-o de novo. |
 
+## Convites
+
+Quem tem `Acessos.Gerir` convida, pelo email, alguém a entrar na empresa com um perfil. Quem não tem conta, ou a tem com o email por confirmar, recebe um convite por email com um link, válido 7 dias. Quem já tem a conta com o email confirmado recebe o acesso logo, sem convite, e um aviso.
+
+Quatro rotas, todas com `X-Empresa` e a permissão `Acessos.Gerir`:
+
+| Método e rota | Faz | Sucesso |
+|---|---|---|
+| `POST /v1/seguranca/convites` | Convida, ou dá o acesso se a conta já tem o email confirmado | 201 `RespostaConvite`, ou 200 `RespostaAcesso` |
+| `GET /v1/seguranca/convites` | Lista os convites da empresa, com o estado calculado | 200, lista de `RespostaConvite` |
+| `DELETE /v1/seguranca/convites/{id}` | Cancela um convite pendente, também o expirado | 204, sem corpo |
+| `POST /v1/seguranca/convites/{id}/reenviar` | Renova a validade do convite e envia o link de novo | 200 `RespostaConvite` |
+
+DTO (camelCase):
+
+- `PedidoConvidar`: `email` e `perfilId`.
+- `RespostaConvite`: `id`, `email`, `perfilId`, `perfil`, `estado`, `expiraEm`, `convidadoPorId`, `convidadoPor` e `versao`. O `perfilId` e o `perfil` vêm nulos nos convites aceites ou cancelados cujo perfil foi apagado.
+- `estado`: `Pendente`, `Expirado` (pendente com a `expiraEm` já passada; calcula-se na leitura, a base guarda `Pendente`), `Aceite` ou `Cancelado`.
+
+`GET` devolve todos os convites da empresa, também os expirados, aceites e cancelados, por `expiraEm` descendente e depois por `id`. Não tem filtros nem paginação.
+
+**Convidar (`POST`).** Pedido (`application/json`):
+
+```json
+{
+  "email": "<email>",
+  "perfilId": "<guid>"
+}
+```
+
+- Conta que não existe ou com o email por confirmar: 201 com o convite, e o link sai por email.
+- Conta com o email confirmado e sem acesso à empresa: 200 com `RespostaAcesso`, sem convite. O acesso dá-se logo e a conta recebe o aviso `acesso-recebido`.
+- Conta que já tem acesso à empresa: 409, confirmada ou não.
+- Um convite pendente para o mesmo email é substituído: o anterior fica `Cancelado`, e o novo sai com outro link.
+- O email entra em qualquer capitalização, como em [Email](#email).
+- Sem escalada: o perfil tem de caber nas permissões do autor, como em [Acessos](#acessos-e-redefinição).
+- **Ordem das recusas:** corpo (400) → email (400) → autor sem acesso (403) → perfil (404) → não cabe (403) → já tem acesso (409) → sem lugar no limite (429, só quando iria sair um convite novo).
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 400 | `email` nulo | Indique o email e o perfil. |
+| 400 | email inválido, por exemplo com espaços | a mensagem do `Utilizador`, sem o nome do parâmetro |
+| 403 | o autor deixou de ter acesso à empresa entre o pedido e a gravação | Não tem acesso a esta empresa. |
+| 403 | o perfil não cabe nas permissões do autor | O perfil não cabe nas suas permissões. |
+| 404 | o perfil não existe nesta empresa, também se for de outra | O perfil não existe. |
+| 409 | a conta já tem acesso à empresa | O utilizador já tem acesso a esta empresa. |
+| 409 | o convite mudou entre a leitura e a gravação (concorrência) | O convite foi alterado entretanto; leia-o de novo. |
+| 429 | iria sair um convite novo e o limite do email está esgotado; nada muda (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+- **O limite gasta-se antes da operação.** Um pedido que acaba em 403, 404 ou 409 também conta um lugar do limite do email (ver [Limites de pedidos](#limites-de-pedidos)).
+- **Com conta confirmada, o limite não recusa.** O acesso dá-se na mesma, sem 429; só o aviso não sai, e fica o registo.
+
+**Listar (`GET`).** Sem limite, sem envio e sem recusas além da permissão.
+
+**Cancelar (`DELETE /{id}`).** Não envia nada e não gasta limite.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 204 | convite cancelado | — |
+| 403 | o perfil não cabe nas permissões do autor | O perfil não cabe nas suas permissões. |
+| 404 | o convite não existe nesta empresa, também se for de outra | O convite não existe. |
+| 409 | o convite já está aceite ou cancelado | O convite não está pendente. |
+| 409 | o convite mudou entre a leitura e a gravação | O convite foi alterado entretanto; leia-o de novo. |
+
+**Reenviar (`POST /{id}/reenviar`).** Sem corpo. Só renova um convite pendente, também o expirado: a validade passa a ser a de sete dias a partir de agora, e o link sai de novo, com um token novo para o mesmo convite.
+
+- **Ordem das recusas:** convite inexistente (404, não gasta limite) → limite do email (429, nada muda) → perfil não cabe (403) → não pendente (409).
+- **O link anterior não é revogado.** O token novo e o antigo apontam para o mesmo convite; a aceitação (fase 8) é que decide o que vale.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 404 | o convite não existe nesta empresa | O convite não existe. |
+| 429 | o limite do email está esgotado; nada muda (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
+| 403 | o perfil não cabe nas permissões do autor | O perfil não cabe nas suas permissões. |
+| 409 | o convite já está aceite ou cancelado | O convite não está pendente. |
+| 409 | o convite mudou entre a leitura e a gravação | O convite foi alterado entretanto; leia-o de novo. |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+**Token e link.** O token é protegido pela Data Protection, com o propósito `Simansoft.SiGestao.Convite`, e vale até à `expiraEm` do convite no momento do envio. Leva o `Id` do convite, nunca o email. O link é `{Email:UrlCliente}/convites/aceitar?token={token}`, com o `Email:UrlCliente` sem barra final e o token codificado. Aceitar o convite e validar o token chegam na fase 8.
+
+**Aviso de acesso recebido.** Sai depois de gravar, pela fila, em `POST convites` (200) e em `POST acessos` (201), com o nome, a empresa e o perfil. Não traz link.
+
+- Só sai com envio disponível e conta com o email confirmado. A conta por confirmar não recebe aviso, e o acesso dá-se na mesma.
+- O limite gasta-se só quando o aviso é possível. Um `POST acessos` a conta por confirmar, ou sem envio, não gasta.
+- Com o limite esgotado, o acesso dá-se igual, e fica um registo de aviso (`Warning`) com o tipo `acesso-recebido`, sem o email.
+
+**Concorrência.**
+
+- Cada tentativa da transacção começa com o contexto limpo, e só confirma se o resultado não for um erro: uma recusa não grava nada.
+- O envio fica depois do commit, fora da repetição da transacção: uma repetição nunca manda o mesmo email duas vezes.
+- Um `POST convites` e um `POST acessos` para o mesmo email em simultâneo não deixam a conta com acesso e convite pendente ao mesmo tempo.
+
+**Logs.** Os logs não trazem o email, o token nem o link.
+
 ## Limites de pedidos
 
 Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por instância. Ao passar um limite, a resposta é **429** em `ProblemDetails` (`application/problem+json`), com o detalhe «Demasiados pedidos. Tente de novo mais tarde.» e o cabeçalho `Retry-After` em segundos inteiros, arredondado para cima.
@@ -594,14 +693,15 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 | `autenticacao` | `entrar` e `renovar` | cada pedido | 60 por minuto, por IP |
 | `publico` | `confirmar-email`, `recuperar` e `redefinir`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
 | `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
-| envio por utilizador (`TentarEnvioAutenticado`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
+| envio por utilizador (`TentarEnvioAutenticado`, chave `utilizador:{id:N}`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
+| envio por destinatário da empresa (`TentarEnvioAutenticado`, chave `{empresa:N}:{email}`) | `POST convites` e `reenviar` (com envio); `POST acessos` com conta confirmada e envio | antes da operação, também quando ela acaba em recusa (403, 404 ou 409); no `reenviar`, não conta o convite inexistente (404) | 3 por hora, por empresa e email, em janela deslizante |
 | envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar`, e o registo público (fase 9) | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
 
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
 - **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar` e `redefinir`, com um só contador por IP. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
-- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). O primeiro uso é `eu/email/confirmar`, com `TentarEnvioAutenticado` e a chave `utilizador:{id:N}`, e responde 429 com `Retry-After` quando passa de 3 por hora. `TentarEnvioPublico` usa-o `recuperar`, com a chave `email:{normalizado}`, que o registo público (fase 9) partilha; os pedidos dos dois somam-se.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar`, com a chave `email:{normalizado}`, que o registo público (fase 9) partilha; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 
@@ -675,6 +775,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
 - **Fora deste sub-projecto:** registo público (fase 9 do auto-registo, sub-projecto 3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Aceitar o convite.** A rota que o link `/convites/aceitar` abre e a validação do token são da fase 8 (ver [Convites](#convites)). O token já sai com o propósito que a fase 8 usa.
 - **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos

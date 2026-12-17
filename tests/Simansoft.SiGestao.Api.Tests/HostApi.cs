@@ -493,6 +493,20 @@ public sealed class HostApi : IAsyncDisposable
         return await EmTransaccaoAsync(contexto, () => GestorAcessos.DarAcessoAsync(contexto, autorId, utilizadorId, perfilId, ct), ct);
     }
 
+    /// <summary>Corpo de <c>POST /v1/seguranca/convites</c>; o email pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoConvidar(string? email, Guid perfilId) =>
+        JsonContent.Create(new PedidoConvidar(email!, perfilId), SiGestaoJsonContext.Default.PedidoConvidar);
+
+    /// <summary>Lê os convites da empresa, num contexto novo e sem tracking, por <c>Id</c>.</summary>
+    public async Task<List<Convite>> LerConvitesAsync(Guid empresaId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresaId);
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var convites = await contexto.Set<Convite>().AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        return [.. convites.OrderBy(c => c.Id)];
+    }
+
     /// <summary>Lê o perfil Administrador da empresa, num contexto novo e sem tracking.</summary>
     public async Task<Perfil> PerfilAdministradorAsync(Guid empresaId) =>
         (await LerPerfisAsync(empresaId)).Single(p => p.Administrador);

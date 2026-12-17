@@ -157,6 +157,7 @@ public static class SiGestaoExtensions
         v1.MapUtilizadores();
         v1.MapPerfis();
         v1.MapAcessos();
+        v1.MapConvites();
         return v1;
     }
 

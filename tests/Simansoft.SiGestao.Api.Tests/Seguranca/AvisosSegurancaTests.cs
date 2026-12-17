@@ -1,7 +1,10 @@
 using System.Net.Http.Json;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
 
@@ -16,6 +19,12 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Utilizadores,
     }
 
+    public enum SemAviso
+    {
+        PorConfirmar,
+        LimiteEsgotado,
+    }
+
     private const string NomeAutor = "Ana Autora";
     private const string PalavraPasseNova = "palavra-passe-nova-1";
 
@@ -24,6 +33,9 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, Via>> CasosTodasAsVias =>
         Sgbds.Com(Via.Mudar, Via.Acessos, Via.Utilizadores);
+
+    public static IEnumerable<TheoryDataRow<string, SemAviso>> CasosSemAviso =>
+        Sgbds.Com(SemAviso.PorConfirmar, SemAviso.LimiteEsgotado);
 
     private static async Task<MensagemEmail> EsperarAsync(HostApi host)
     {
@@ -121,5 +133,62 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         // A fila é assíncrona: dá-lhe tempo para entregar o que lá estiver.
         await Task.Delay(300, TestContext.Current.CancellationToken);
         Assert.Empty(host.Email!.Mensagens);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task DarAcesso_ContaConfirmada_AvisaAcessoRecebido(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        var c = await AcessosTests.PrepararAsync(host);
+        var conta = await host.CriarUtilizadorAsync();
+        await host.ConfirmarEmailAsync(conta.Id);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Post, "/v1/seguranca/acessos", c.TokenAdministrador, c.Empresa.ToString(), HostApi.CorpoDarAcesso(conta.Email, c.PerfilConsulta.Id));
+
+        Assert.Equal(201, (int)resposta.StatusCode);
+        var mensagem = await EsperarAsync(host);
+        Assert.Equal("acesso-recebido", mensagem.Tipo);
+        Assert.Equal(conta.Email, mensagem.Destinatario);
+        Assert.Contains((await host.LerEmpresaAsync(c.Empresa)).Nome, mensagem.Texto, StringComparison.Ordinal);
+        Assert.Contains(c.PerfilConsulta.Nome, mensagem.Texto, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosSemAviso))]
+    public async Task DarAcesso_PorConfirmarOuLimite_DaAcessoSemAviso(string sgbd, SemAviso caso)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        var c = await AcessosTests.PrepararAsync(host);
+        var conta = await host.CriarUtilizadorAsync();
+        var limites = host.Servicos.GetRequiredService<LimitesPedidos>();
+        var chave = $"{c.Empresa:N}:{conta.Email.ToUpperInvariant()}";
+        if (caso == SemAviso.LimiteEsgotado)
+        {
+            await host.ConfirmarEmailAsync(conta.Id);
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.True(limites.TentarEnvioAutenticado(chave, out _));
+            }
+        }
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Post, "/v1/seguranca/acessos", c.TokenAdministrador, c.Empresa.ToString(), HostApi.CorpoDarAcesso(conta.Email, c.PerfilConsulta.Id));
+
+        Assert.Equal(201, (int)resposta.StatusCode);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Empty(host.Email!.Mensagens);
+        if (caso == SemAviso.LimiteEsgotado)
+        {
+            Assert.Contains(host.Logs.Registos, r => r.Mensagem.Contains("acesso-recebido", StringComparison.Ordinal));
+            Assert.All(host.Logs.Registos, r => Assert.DoesNotContain(conta.Email, $"{r.Mensagem} {r.Excepcao}", StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            // Sem aviso possível, o limite não se gasta.
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.True(limites.TentarEnvioAutenticado(chave, out _));
+            }
+        }
     }
 }

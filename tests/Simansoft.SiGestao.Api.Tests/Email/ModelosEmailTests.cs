@@ -43,4 +43,33 @@ public class ModelosEmailTests
 
         Assert.Equal("https://a.test/email/confirmar?utilizador=123&token=a%2Bb%2Fc%3D", link);
     }
+
+    [Fact]
+    public void ConviteEAcessoRecebido_ValoresComHtml_Codificam()
+    {
+        const string link = "https://app.exemplo.test/convites/aceitar?token=a&b";
+
+        var convite = ModelosEmail.Convite("ana@exemplo.test", "<b>E</b>", "<b>P</b>", "<b>A</b>", link);
+        var acesso = ModelosEmail.AcessoRecebido("ana@exemplo.test", "<b>N</b>", "<b>E</b>", "<b>P</b>");
+
+        Assert.Equal("convite", convite.Tipo);
+        Assert.Equal("ana@exemplo.test", convite.Destinatario);
+        Assert.Contains("&lt;b&gt;E", convite.Html, StringComparison.Ordinal);
+        Assert.Contains("&lt;b&gt;P", convite.Html, StringComparison.Ordinal);
+        Assert.Contains("&lt;b&gt;A", convite.Html, StringComparison.Ordinal);
+        Assert.Contains("token=a&amp;b", convite.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>", convite.Html, StringComparison.Ordinal);
+        Assert.Contains(link, convite.Texto, StringComparison.Ordinal);
+        Assert.Contains("7 dias", convite.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("&lt;", convite.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("<p>", convite.Texto, StringComparison.Ordinal);
+        Assert.Equal("acesso-recebido", acesso.Tipo);
+        Assert.Equal("ana@exemplo.test", acesso.Destinatario);
+        Assert.Contains("&lt;b&gt;N", acesso.Html, StringComparison.Ordinal);
+        Assert.Contains("&lt;b&gt;E", acesso.Html, StringComparison.Ordinal);
+        Assert.Contains("&lt;b&gt;P", acesso.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>", acesso.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("&lt;", acesso.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("http", acesso.Texto, StringComparison.Ordinal);
+    }
 }

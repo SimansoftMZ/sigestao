@@ -436,4 +436,37 @@ public class SiGestaoJsonContextTests
     [InlineData("{\"nome\":\"Ana\",\"activo\":true,\"administradorInstalacao\":false}")]
     public void Desserializar_PedidoAlterarUtilizadorSemCampoObrigatorio_LancaJsonException(string json) =>
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAlterarUtilizador));
+
+    [Fact]
+    public void IdaEVolta_Convites_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoConvidar("ana@exemplo.test", Guid.NewGuid());
+        var resposta = new RespostaConvite(Guid.NewGuid(), "ana@exemplo.test", Guid.NewGuid(), "Consulta", "Pendente", new DateTime(2026, 12, 24, 10, 0, 0, DateTimeKind.Utc), Guid.NewGuid(), "Rui", 1);
+        IReadOnlyList<RespostaConvite> lista = [resposta, resposta with { PerfilId = null, Perfil = null, Estado = "Cancelado" }];
+
+        var jsonPedido = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoConvidar);
+        var jsonResposta = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaConvite);
+        var jsonLista = JsonSerializer.Serialize(lista, SiGestaoJsonContext.Default.IReadOnlyListRespostaConvite);
+
+        using var documentoPedido = JsonDocument.Parse(jsonPedido);
+        Assert.Equal("ana@exemplo.test", documentoPedido.RootElement.GetProperty("email").GetString());
+        Assert.Equal(pedido.PerfilId, documentoPedido.RootElement.GetProperty("perfilId").GetGuid());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(jsonPedido, SiGestaoJsonContext.Default.PedidoConvidar));
+        using var documentoResposta = JsonDocument.Parse(jsonResposta);
+        var raiz = documentoResposta.RootElement;
+        Assert.Equal(9, raiz.EnumerateObject().Count());
+        Assert.Equal(resposta.Id, raiz.GetProperty("id").GetGuid());
+        Assert.Equal("Consulta", raiz.GetProperty("perfil").GetString());
+        Assert.Equal("Pendente", raiz.GetProperty("estado").GetString());
+        Assert.Equal(resposta.ExpiraEm, raiz.GetProperty("expiraEm").GetDateTime());
+        Assert.Equal(resposta.ConvidadoPorId, raiz.GetProperty("convidadoPorId").GetGuid());
+        Assert.Equal("Rui", raiz.GetProperty("convidadoPor").GetString());
+        Assert.Equal(1, raiz.GetProperty("versao").GetInt32());
+        Assert.Equal(resposta, JsonSerializer.Deserialize(jsonResposta, SiGestaoJsonContext.Default.RespostaConvite));
+        Assert.Equal(lista, JsonSerializer.Deserialize(jsonLista, SiGestaoJsonContext.Default.IReadOnlyListRespostaConvite));
+    }
+
+    [Fact]
+    public void Desserializar_PedidoConvidarSemPerfil_LancaJsonException() =>
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize("{\"email\":\"ana@exemplo.test\"}", SiGestaoJsonContext.Default.PedidoConvidar));
 }

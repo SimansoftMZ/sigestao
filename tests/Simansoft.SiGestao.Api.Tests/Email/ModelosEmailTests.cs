@@ -72,4 +72,33 @@ public class ModelosEmailTests
         Assert.DoesNotContain("&lt;", acesso.Texto, StringComparison.Ordinal);
         Assert.DoesNotContain("http", acesso.Texto, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Registo_TemLinkE24Horas()
+    {
+        const string link = "https://app.exemplo.test/registo/concluir?token=a&b";
+
+        var mensagem = ModelosEmail.Registo("ana@exemplo.test", link);
+
+        Assert.Equal("registo", mensagem.Tipo);
+        Assert.Equal("ana@exemplo.test", mensagem.Destinatario);
+        Assert.Contains(link, mensagem.Texto, StringComparison.Ordinal);
+        Assert.Contains("24 horas", mensagem.Texto, StringComparison.Ordinal);
+        Assert.Contains("token=a&amp;b", mensagem.Html, StringComparison.Ordinal);
+        Assert.Contains("24 horas", mensagem.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ContaExistente_NomeComHtml_Codificado()
+    {
+        var mensagem = ModelosEmail.ContaExistente("ana@exemplo.test", "<b>Ana</b>");
+
+        Assert.Equal("conta-existente", mensagem.Tipo);
+        Assert.Equal("ana@exemplo.test", mensagem.Destinatario);
+        Assert.Contains("&lt;b&gt;", mensagem.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<b>Ana", mensagem.Html, StringComparison.Ordinal);
+        Assert.Contains("Já tem conta. Se esqueceu a palavra-passe, recupere-a.", mensagem.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("http", mensagem.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain("token", mensagem.Texto, StringComparison.OrdinalIgnoreCase);
+    }
 }

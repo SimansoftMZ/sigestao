@@ -484,4 +484,36 @@ public class SiGestaoJsonContextTests
         Assert.Equal("palavra-passe-123", documento.RootElement.GetProperty("palavraPasse").GetString());
         Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAceitarConvite));
     }
+
+    [Fact]
+    public void IdaEVolta_PedidoRegisto_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoRegisto("ana@exemplo.test");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoRegisto);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Single(documento.RootElement.EnumerateObject());
+        Assert.Equal("ana@exemplo.test", documento.RootElement.GetProperty("email").GetString());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoRegisto));
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoConcluirRegisto_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoConcluirRegisto("token-do-link", "Ana", "palavra-passe-123", "Empresa Nova", "MZ", "400123456", "Africa/Maputo");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoConcluirRegisto);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(7, documento.RootElement.EnumerateObject().Count());
+        Assert.Equal("token-do-link", documento.RootElement.GetProperty("token").GetString());
+        Assert.Equal("Ana", documento.RootElement.GetProperty("nome").GetString());
+        Assert.Equal("palavra-passe-123", documento.RootElement.GetProperty("palavraPasse").GetString());
+        Assert.Equal("Empresa Nova", documento.RootElement.GetProperty("nomeEmpresa").GetString());
+        Assert.Equal("MZ", documento.RootElement.GetProperty("pais").GetString());
+        Assert.Equal("400123456", documento.RootElement.GetProperty("numeroFiscal").GetString());
+        Assert.Equal("Africa/Maputo", documento.RootElement.GetProperty("fuso").GetString());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoConcluirRegisto));
+    }
 }

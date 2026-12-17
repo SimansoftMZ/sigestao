@@ -71,7 +71,8 @@ public sealed class HostApi : IAsyncDisposable
     /// <param name="repeticao">Liga a repetição automática (<c>EnableRetryOnFailure</c>) no provedor, como numa distro de produção.</param>
     /// <param name="baseNova">Usa uma base só deste host, em vez da partilhada.</param>
     /// <param name="email">Liga o envio de email: junta o remetente e o <c>Email:UrlCliente</c> (<c>https://app.exemplo.test</c>) à configuração e regista um <see cref="EnviadorEmailMemoria"/>, exposto em <see cref="Email"/>.</param>
-    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null, bool repeticao = false, bool baseNova = false, bool email = false)
+    /// <param name="configuracao">Chaves de configuração a juntar antes do <c>Build</c> (por exemplo <c>Identidade:AutoRegisto</c>); prevalecem sobre as do <paramref name="email"/>.</param>
+    public static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, Action<IServiceCollection>? configurar = null, bool repeticao = false, bool baseNova = false, bool email = false, IReadOnlyDictionary<string, string?>? configuracao = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
@@ -97,6 +98,11 @@ public sealed class HostApi : IAsyncDisposable
                 ["Email:UrlCliente"] = "https://app.exemplo.test",
             });
             construtor.Services.AddSingleton<IEnviadorEmail>(enviador);
+        }
+
+        if (configuracao is not null)
+        {
+            construtor.Configuration.AddInMemoryCollection(configuracao);
         }
 
         construtor.Services.AddScoped<EmpresaActual>();

@@ -122,6 +122,8 @@ internal static class ConvitesEndpoints
         var contextoEmpresa = ambito.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
         var utilizadores = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
         Utilizador? criada = null;
+        var contaNova = false;
+        Guid? existente = null;
         var resultado = await AcessosEndpoints.EscreverSemCorridaAsync(
             contextoEmpresa,
             "O convite foi alterado entretanto; abra o link mais recente.",
@@ -153,25 +155,26 @@ internal static class ConvitesEndpoints
                     var criacao = await utilizadores.CreateAsync(nova, pedido.PalavraPasse);
                     if (!criacao.Succeeded)
                     {
-                        if (criacao.Errors.Any(e => e.Code.StartsWith("Duplicate", StringComparison.Ordinal)))
-                        {
-                            return Recusar(StatusCodes.Status409Conflict, MensagemCorridaConta);
-                        }
-
-                        // A descrição dos erros do email traz o email: não se devolve.
-                        return criacao.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.InvalidEmail) or nameof(IdentityErrorDescriber.InvalidUserName))
-                            ? Recusar(StatusCodes.Status400BadRequest, "O email é inválido.")
-                            : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', criacao.Errors.Select(e => e.Description)));
+                        return UtilizadoresEndpoints.RecusarCriacao(criacao, MensagemCorridaConta);
                     }
 
                     criada = nova;
                     contaId = nova.Id;
+                    contaNova = true;
+                }
+                else
+                {
+                    contaNova = false;
+                    existente = contaId;
                 }
 
                 await GestorConvites.AceitarAsync(contextoEmpresa, id, convite.Versao, contaId.Value, relogio, ct);
                 return TypedResults.Ok();
             },
-            ct2 => contextoEmpresa.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado, ct2),
+            // Só a corrida real: conta nova (o rollback apagou-a, logo existir é corrida) ou conta existente que já tem acesso nesta empresa.
+            ct2 => contaNova
+                ? contextoEmpresa.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado, ct2)
+                : contextoEmpresa.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == existente, ct2),
             ct,
             MensagemCorridaConta);
         return criada is not null && resultado is IStatusCodeHttpResult { StatusCode: < 400 }

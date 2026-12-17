@@ -80,7 +80,7 @@ public partial class RegistoTests(ContentoresSgbd contentores)
 
     private static string NovoEmail() => $"Ana-{Guid.NewGuid():N}@Exemplo.Test";
 
-    private static IReadOnlyDictionary<string, string?> Configuracao(int? registosPorIpPorDia = null)
+    private static Dictionary<string, string?> Configuracao(int? registosPorIpPorDia = null)
     {
         var chaves = new Dictionary<string, string?> { ["Identidade:AutoRegisto"] = "true" };
         if (registosPorIpPorDia is { } n)

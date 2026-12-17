@@ -99,12 +99,12 @@ Tabela `Convite`.
 
 | Uso | Forma | Validade | Link (sobre `Email:UrlCliente`) |
 |---|---|---|---|
-| Registo | Data Protection (`ITimeLimitedDataProtector`), com o email normalizado | 24 horas | `/registo/concluir?token=…` |
+| Registo | Data Protection (`ITimeLimitedDataProtector`), com o email como foi escrito (não normalizado; a unicidade usa a normalização) | 24 horas | `/registo/concluir?token=…` |
 | Convite | Data Protection, com o `Id` do convite | 7 dias, e o convite tem de estar `Pendente` e por expirar | `/convites/aceitar?token=…` |
 | Recuperação | Token do Identity, ligado ao carimbo de segurança; deixa de valer quando a palavra-passe muda | 1 hora | `/palavra-passe/redefinir?utilizador=…&token=…` |
 | Confirmação de email | Token do Identity | 24 horas | `/email/confirmar?utilizador=…&token=…` |
 
-- Os links levam o `Id` do utilizador, não o email, para não pôr dados pessoais nos URL.
+- Os links levam o `Id` do utilizador, não o email, para não pôr dados pessoais nos URL. A excepção é o token do registo: ainda não há conta, e o email vai dentro do token, protegido pela Data Protection, não em claro no URL.
 - Os tokens nunca se escrevem em logs.
 
 ## 6. Fluxos e endpoints

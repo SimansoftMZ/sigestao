@@ -38,7 +38,7 @@ public static class Semeador
 
         // Antes da transacção: o PBKDF2 não deve segurar bloqueios.
         var utilizadores = ficticios
-            .Select(f => new Utilizador(f.Nome, f.Email, f.AdministradorInstalacao) { HashPalavraPasse = calcularHash!() })
+            .Select(f => new Utilizador(f.Nome, f.Email, f.AdministradorInstalacao) { HashPalavraPasse = calcularHash!(), EmailConfirmado = true })
             .ToList();
 
         await using var raiz = criarContexto(new EmpresaActual());
@@ -63,7 +63,8 @@ public static class Semeador
             var series = cenario.CriarSeries(empresa);
             var perfis = cenario.CriarPerfis(empresa);
             var acessos = cenario.CriarAcessos(empresa);
-            if (series.Count == 0 && perfis.Count == 0 && acessos.Count == 0)
+            var convites = cenario.CriarConvites(empresa);
+            if (series.Count == 0 && perfis.Count == 0 && acessos.Count == 0 && convites.Count == 0)
             {
                 continue;
             }
@@ -76,9 +77,9 @@ public static class Semeador
             contexto.Set<Serie>().AddRange(series.Select(s => new Serie(s.TipoDocumento, s.Codigo, s.UltimoNumero, s.UltimaData)));
             await contexto.SaveChangesAsync(cancelamento);
 
-            if (perfis.Count > 0 || acessos.Count > 0)
+            if (perfis.Count > 0 || acessos.Count > 0 || convites.Count > 0)
             {
-                await SemearAcessosAsync(contexto, empresa, utilizadores, perfis, acessos, catalogo, cancelamento);
+                await SemearAcessosAsync(contexto, empresa, utilizadores, perfis, acessos, convites, catalogo, cancelamento);
             }
         }
 
@@ -91,6 +92,7 @@ public static class Semeador
         List<Utilizador> utilizadores,
         IReadOnlyList<PerfilFicticio> perfis,
         IReadOnlyList<AcessoFicticio> acessos,
+        IReadOnlyList<ConviteFicticio> convites,
         CatalogoPermissoes catalogo,
         CancellationToken cancelamento)
     {
@@ -108,14 +110,24 @@ public static class Semeador
         contexto.Set<Perfil>().AddRange(criados.Values);
         await contexto.SaveChangesAsync(cancelamento);
 
+        Guid ResolverPerfil(string nome) => nome == Perfil.NomeAdministrador
+            ? acessoAdministrador.PerfilId
+            : criados.TryGetValue(nome, out var perfil)
+                ? perfil.Id
+                : throw new InvalidOperationException($"O perfil {nome} do cenário não existe na empresa {empresa.NumeroFiscal}.");
+
         foreach (var acesso in acessos.Where(a => !ReferenceEquals(a, primeiro)))
         {
-            var perfilId = acesso.Perfil == Perfil.NomeAdministrador
-                ? acessoAdministrador.PerfilId
-                : criados.TryGetValue(acesso.Perfil, out var perfil)
-                    ? perfil.Id
-                    : throw new InvalidOperationException($"O perfil {acesso.Perfil} do cenário não existe na empresa {empresa.NumeroFiscal}.");
-            await GestorAcessos.DarAcessoAsync(contexto, autor.Id, Procurar(acesso.Email).Id, perfilId, cancelamento);
+            await GestorAcessos.DarAcessoAsync(contexto, autor.Id, Procurar(acesso.Email).Id, ResolverPerfil(acesso.Perfil), cancelamento);
+        }
+
+        foreach (var convite in convites)
+        {
+            var (_, acesso) = await GestorConvites.ConvidarAsync(contexto, autor.Id, convite.Email, ResolverPerfil(convite.Perfil), TimeProvider.System, cancelamento);
+            if (acesso is not null)
+            {
+                throw new InvalidOperationException($"Um convite do cenário na empresa {empresa.NumeroFiscal} é para uma conta que já existe.");
+            }
         }
     }
 }

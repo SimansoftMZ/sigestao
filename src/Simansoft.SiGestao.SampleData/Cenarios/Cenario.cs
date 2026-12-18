@@ -25,4 +25,8 @@ public abstract class Cenario
     /// <summary>Cria os acessos de uma empresa; o perfil é <c>Administrador</c> ou um nome de <see cref="CriarPerfis"/>; por omissão, nenhum.</summary>
     /// <param name="empresa">Empresa criada por <see cref="CriarEmpresas"/>.</param>
     public virtual IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => [];
+
+    /// <summary>Cria os convites de uma empresa; o perfil é <c>Administrador</c> ou um nome de <see cref="CriarPerfis"/>; por omissão, nenhum.</summary>
+    /// <param name="empresa">Empresa criada por <see cref="CriarEmpresas"/>.</param>
+    public virtual IReadOnlyList<ConviteFicticio> CriarConvites(Empresa empresa) => [];
 }

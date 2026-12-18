@@ -301,6 +301,7 @@ public class SemearTests(ContentoresSgbd contentores)
         {
             Assert.False(string.IsNullOrEmpty(u.HashPalavraPasse));
             Assert.False(u.MudarPalavraPasse);
+            Assert.True(u.EmailConfirmado);
         });
         Assert.Equal(28, utilizadores.Select(u => u.HashPalavraPasse).Distinct().Count());
         var perfis = await contexto.Set<Perfil>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
@@ -462,6 +463,50 @@ public class SemearTests(ContentoresSgbd contentores)
         Assert.Equal(2, await leitura.Set<Acesso>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
     }
 
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ExecutarAsync_SemearDemonstracao_GravaConvitePendente(string sgbd)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var contentor = await contentores.ObterAsync(sgbd, ct);
+        var cadeia = contentor.NovaBase();
+        await MigrarAsync(sgbd, cadeia);
+        using var saida = new StringWriter();
+        using var erro = new StringWriter();
+        var antes = DateTime.UtcNow;
+
+        var codigo = await ExecutarAsync(sgbd, cadeia, saida, erro, "semear", "--cenario", "Demonstracao");
+
+        var depois = DateTime.UtcNow;
+        Assert.True(codigo == 0, erro.ToString());
+        await using var contexto = Abrir(contentor, cadeia, new EmpresaActual());
+        var convite = Assert.Single(await contexto.Set<Convite>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct));
+        var primeira = await contexto.Set<Empresa>().SingleAsync(e => e.NumeroFiscal == "400000001", ct);
+        Assert.Equal(primeira.Id, convite.EmpresaId);
+        Assert.Equal("convidado@exemplo.test", convite.Email);
+        Assert.Equal(EstadoConvite.Pendente, convite.Estado);
+        var consulta = await contexto.Set<Perfil>().IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.EmpresaId == primeira.Id && p.Nome == "Consulta", ct);
+        Assert.Equal(consulta.Id, convite.PerfilId);
+        var admin = await contexto.Set<Utilizador>().SingleAsync(u => u.Email == "admin.400000001@exemplo.test", ct);
+        Assert.Equal(admin.Id, convite.ConvidadoPorId);
+        Assert.InRange(
+            convite.ExpiraEm,
+            antes.AddDays(7).AddSeconds(-1),
+            depois.AddDays(7).AddSeconds(1));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_ConviteParaContaExistente_LancaENaoGrava(string sgbd) =>
+        await AssertAcessoInvalidoAsync(sgbd, new CenarioAcessos(
+            [new AcessoFicticio("rita@exemplo.test", "Administrador")], [new ConviteFicticio("joao@exemplo.test", "Administrador")]));
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task SemearAsync_ConviteComPerfilDesconhecido_LancaENaoGrava(string sgbd) =>
+        await AssertAcessoInvalidoAsync(sgbd, new CenarioAcessos(
+            [new AcessoFicticio("rita@exemplo.test", "Administrador")], [new ConviteFicticio("novo@exemplo.test", "Inexistente")]));
+
     private async Task AssertAcessoInvalidoAsync(string sgbd, Cenario cenario)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -527,7 +572,7 @@ public class SemearTests(ContentoresSgbd contentores)
         public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => [new AcessoFicticio("rita@exemplo.test", "Consulta")];
     }
 
-    private sealed class CenarioAcessos(IReadOnlyList<AcessoFicticio> acessos) : Cenario
+    private sealed class CenarioAcessos(IReadOnlyList<AcessoFicticio> acessos, IReadOnlyList<ConviteFicticio>? convites = null) : Cenario
     {
         public override string Nome => "Acessos";
 
@@ -537,6 +582,8 @@ public class SemearTests(ContentoresSgbd contentores)
             [new UtilizadorFicticio("Rita Gestora", "rita@exemplo.test"), new UtilizadorFicticio("João Operador", "joao@exemplo.test"), new UtilizadorFicticio("João Gestor", "jo\u00e3o@exemplo.test")];
 
         public override IReadOnlyList<AcessoFicticio> CriarAcessos(Empresa empresa) => acessos;
+
+        public override IReadOnlyList<ConviteFicticio> CriarConvites(Empresa empresa) => convites ?? [];
     }
 
     private sealed class CenarioSerieRepetida : Cenario

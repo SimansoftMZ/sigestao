@@ -140,6 +140,23 @@ Os emails podem ir parar ao spam. A distro configura no domínio do remetente (`
 - **DKIM:** o servidor SMTP assina os emails, e a chave pública fica num registo TXT do DNS do domínio. O siGestão não assina.
 - **DMARC:** um registo TXT `_dmarc` com a política. Começa-se com `p=none` para ver os relatórios, e passa-se a `quarantine` ou `reject` quando o envio estiver validado.
 
+### Demonstração com Mailpit
+
+Para ver os emails sem um servidor SMTP, corre-se o Mailpit (`axllent/mailpit`; a versão é a do kit de testes, `v1.35.1`). Porta 1025 para o SMTP e 8025 para a interface web, que lista as mensagens:
+
+```
+docker run -d --name sigestao-mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit:v1.35.1
+$env:Email__Smtp__Servidor = "localhost"
+$env:Email__Smtp__Porta = "1025"
+$env:Email__Smtp__Seguranca = "Nenhuma"
+$env:Email__Remetente__Endereco = "no-reply@exemplo.test"
+$env:Email__UrlCliente = "https://app.exemplo.test"
+```
+
+- **Só para demonstração.** O Mailpit não tem TLS nem autenticação, e as mensagens ficam legíveis por quem chegar à porta 8025. `Seguranca=Nenhuma` nunca vai para produção, onde se usa o SMTP do fornecedor com `StartTls` ou `SslTls`.
+- **Links.** Os links apontam para `Email:UrlCliente`, que a Comunidade não serve; copia-se o token da mensagem.
+- **Teste.** O teste de ponta a ponta do registo (`RegistoMailpitTests`) usa este mesmo contentor; ver [testes](testes.md#mailpit-na-comunidade).
+
 ## Auto-registo
 
 O registo público (ver [API HTTP](api.md#registo-público)) liga-se por configuração, e vem desligado:
@@ -283,16 +300,18 @@ O primeiro acesso faz-se pelo endpoint `entrar` (`POST /v1/seguranca/autenticaca
 
 Um cenário próprio deriva de `Cenario` (namespace `Simansoft.SiGestao.SampleData.Cenarios`). Tem um `Nome` único e cria instâncias novas em cada chamada. As séries são opcionais: `CriarSeries(Empresa)` devolve as séries de uma empresa como `SerieFicticia`, e por omissão não devolve nenhuma.
 
-Os utilizadores, os perfis e os acessos também são opcionais, e por omissão não há nenhum:
+Os utilizadores, os perfis, os acessos e os convites também são opcionais, e por omissão não há nenhum:
 
-- `CriarUtilizadores()` devolve os `UtilizadorFicticio` (nome, email e, se for o caso, `AdministradorInstalacao`). Não têm palavra-passe: o `semear` pede-a e aplica-a a todos.
+- `CriarUtilizadores()` devolve os `UtilizadorFicticio` (nome, email e, se for o caso, `AdministradorInstalacao`). Não têm palavra-passe: o `semear` pede-a e aplica-a a todos. Todos ficam com o email confirmado, porque são contas fictícias.
 - `CriarPerfis(Empresa)` devolve os `PerfilFicticio` (nome e permissões) de uma empresa. O perfil Administrador não entra aqui: cada empresa com acessos tem-no implícito.
 - `CriarAcessos(Empresa)` devolve os `AcessoFicticio` (email e perfil) de uma empresa. O perfil é «Administrador» ou um nome de `CriarPerfis`.
+- `CriarConvites(Empresa)` devolve os `ConviteFicticio` (email e perfil) de uma empresa, com o mesmo perfil dos acessos. O convite fica `Pendente` com validade de 7 dias a partir do `semear`, e o autor é o primeiro Administrador da empresa. O email do convite não pode ser de uma conta que já exista.
 
 Regras que o `semear` aplica, e que recusam o cenário sem gravar nada:
 
 - Cada empresa com acessos tem de ter pelo menos um acesso «Administrador». O primeiro deles é o autor dos restantes; sem ele, lança `InvalidOperationException`.
 - Os emails dos acessos têm de existir em `CriarUtilizadores()`, e os nomes de perfil têm de existir em `CriarPerfis` ou ser «Administrador»; senão, lança `InvalidOperationException`.
+- Os convites usam o `GestorConvites.ConvidarAsync`. Um convite para uma conta confirmada que já existe lança `InvalidOperationException`, com a mensagem «Um convite do cenário na empresa … é para uma conta que já existe.»; um perfil desconhecido também lança `InvalidOperationException`.
 - As permissões dos perfis são validadas contra o catálogo da distro, que o `AddPermissoes()` regista.
 
 ```csharp

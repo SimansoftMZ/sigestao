@@ -84,6 +84,14 @@ public sealed class Demonstracao : Cenario
             : [];
     }
 
+    /// <summary>Um convite «Consulta» para <c>convidado@exemplo.test</c> na primeira empresa fixa; nas outras, nenhum.</summary>
+    /// <param name="empresa">Empresa a que se dão os convites.</param>
+    public override IReadOnlyList<ConviteFicticio> CriarConvites(Empresa empresa)
+    {
+        ArgumentNullException.ThrowIfNull(empresa);
+        return (empresa.Pais, empresa.NumeroFiscal) == ("MZ", "400000001") ? [new ConviteFicticio("convidado@exemplo.test", "Consulta")] : [];
+    }
+
     private static bool Fixa(Empresa empresa) => empresa.Pais == "MZ" && _nuitFixas.Contains(empresa.NumeroFiscal);
 
     private static List<Empresa> GerarEmpresas()

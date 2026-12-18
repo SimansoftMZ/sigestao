@@ -197,4 +197,41 @@ public class DemonstracaoTests
         Assert.All(porEmpresa.Take(3), x => Assert.Contains(
             x.Acessos, a => a.Email.StartsWith("contabilista@", StringComparison.OrdinalIgnoreCase) && a.Perfil == "Consulta"));
     }
+
+    [Fact]
+    public void CriarConvites_PrimeiraFixa_ConvidadoComConsulta()
+    {
+        var cenario = new Demonstracao();
+        var primeira = cenario.CriarEmpresas()[0];
+
+        var convites = cenario.CriarConvites(primeira);
+
+        Assert.Equal("400000001", primeira.NumeroFiscal);
+        Assert.Equal([new ConviteFicticio("convidado@exemplo.test", "Consulta")], convites);
+        Assert.Contains(cenario.CriarPerfis(primeira), p => p.Nome == "Consulta");
+        Assert.DoesNotContain(cenario.CriarUtilizadores(), u => string.Equals(u.Email, "convidado@exemplo.test", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void CriarConvites_OutrasEmpresas_Nenhum()
+    {
+        var cenario = new Demonstracao();
+        var outras = cenario.CriarEmpresas().Skip(1).Append(new Empresa("Empresa PT, Lda", "PT", "400000001", "Europe/Lisbon")).ToList();
+
+        Assert.Equal(23, outras.Count);
+        Assert.All(outras, e => Assert.Empty(cenario.CriarConvites(e)));
+    }
+
+    [Fact]
+    public void CriarConvites_DuasExecucoes_Iguais()
+    {
+        static List<(string, ConviteFicticio)> Sequencia(Demonstracao cenario) =>
+            [.. cenario.CriarEmpresas().SelectMany(e => cenario.CriarConvites(e).Select(c => (e.NumeroFiscal, c)))];
+
+        var a = Sequencia(new Demonstracao());
+        var b = Sequencia(new Demonstracao());
+
+        Assert.Single(a);
+        Assert.Equal(a, b);
+    }
 }

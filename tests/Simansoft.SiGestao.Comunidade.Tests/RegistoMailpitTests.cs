@@ -19,16 +19,23 @@ public partial class RegistoMailpitTests(ContentoresSgbd contentores, ContentorM
     {
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limite.CancelAfter(TimeSpan.FromSeconds(30));
-        while (true)
+        try
         {
-            var mensagens = await mailpit.LerMensagensAsync(limite.Token);
-            var encontrada = mensagens.FirstOrDefault(m => m.Para.Contains(destinatario, StringComparer.OrdinalIgnoreCase));
-            if (encontrada is not null)
+            while (true)
             {
-                return encontrada;
-            }
+                var mensagens = await mailpit.LerMensagensAsync(limite.Token);
+                var encontrada = mensagens.FirstOrDefault(m => m.Para.Contains(destinatario, StringComparer.OrdinalIgnoreCase));
+                if (encontrada is not null)
+                {
+                    return encontrada;
+                }
 
-            await Task.Delay(200, limite.Token);
+                await Task.Delay(200, limite.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new Xunit.Sdk.XunitException("O email do registo não chegou ao Mailpit em 30 s.");
         }
     }
 

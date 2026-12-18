@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Simansoft.SiGestao.Api.Limites;
+using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api.Tests.Limites;
 
@@ -71,5 +72,21 @@ public class LimitesPedidosTests
         }
 
         Assert.True(limites.TentarEnvioAutenticado("X", out _));
+    }
+
+    [Fact]
+    public void RegistosConcluidos_LimiteDasOpcoes_RecusaEDepoisDe24HorasLiberta()
+    {
+        var relogio = new RelogioAjustavel();
+        using var limites = new LimitesPedidos(relogio, NullLogger<LimitesPedidos>.Instance, new OpcoesIdentidade(RegistosPorIpPorDia: 2));
+        limites.RegistosConcluidos.Reservar("203.0.113.1", out _)!.Contar();
+        limites.RegistosConcluidos.Reservar("203.0.113.1", out _)!.Contar();
+
+        var terceira = limites.RegistosConcluidos.Reservar("203.0.113.1", out var esperar);
+
+        Assert.Null(terceira);
+        Assert.True(esperar > TimeSpan.Zero);
+        relogio.Agora = relogio.Agora.AddHours(24).AddSeconds(1);
+        Assert.NotNull(limites.RegistosConcluidos.Reservar("203.0.113.1", out _));
     }
 }

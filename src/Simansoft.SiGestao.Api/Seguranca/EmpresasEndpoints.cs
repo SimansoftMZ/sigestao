@@ -102,12 +102,27 @@ internal static class EmpresasEndpoints
             return Recusar(StatusCodes.Status400BadRequest, "Indique o nome, o país, o número fiscal e o fuso.");
         }
 
-        return await contexto.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async ct =>
+        return await CriarEmpresaAsync(contexto, ambitos, pedido.Nome, pedido.Pais, pedido.NumeroFiscal, pedido.Fuso, (_, _) => Task.FromResult<(Guid, IResult?)>((pedido.AdministradorId, null)), null, ct);
+    }
+
+    /// <summary>Cria a empresa, o perfil Administrador e o acesso numa só transacção. O <paramref name="administrador"/> corre no âmbito sem empresa, depois de gravada a empresa, e dá o administrador (ou recusa).
+    /// Se a gravação ou o <paramref name="administrador"/> rebentar num índice único, <paramref name="outraCorrida"/> (depois do rollback) diz se foi a corrida da conta.</summary>
+    internal static async Task<IResult> CriarEmpresaAsync(
+        SiGestaoDbContext contexto,
+        IServiceScopeFactory ambitos,
+        string nome,
+        string pais,
+        string numeroFiscal,
+        string fuso,
+        Func<IServiceProvider, CancellationToken, Task<(Guid AdministradorId, IResult? Recusa)>> administrador,
+        Func<SiGestaoDbContext, CancellationToken, Task<bool>>? outraCorrida,
+        CancellationToken ct) =>
+        await contexto.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async ct =>
         {
             Empresa empresa;
             try
             {
-                empresa = new Empresa(pedido.Nome, pedido.Pais, pedido.NumeroFiscal, pedido.Fuso);
+                empresa = new Empresa(nome, pais, numeroFiscal, fuso);
             }
             catch (ArgumentException e)
             {
@@ -123,19 +138,32 @@ internal static class EmpresasEndpoints
                 return Repetida();
             }
 
-            contextoA.Add(empresa);
+            Guid administradorId;
             try
             {
+                contextoA.Add(empresa);
                 await contextoA.SaveChangesAsync(ct);
+                var (id, recusa) = await administrador(ambitoA.ServiceProvider, ct);
+                if (recusa is not null)
+                {
+                    return recusa;
+                }
+
+                administradorId = id;
             }
             catch (DbUpdateException e) when (e is not DbUpdateConcurrencyException)
             {
                 // No PostgreSQL a transacção fica abortada: desfaz-se antes de reler.
                 await transaccao.RollbackAsync(ct);
-                contextoA.Entry(empresa).State = EntityState.Detached;
+                contextoA.ChangeTracker.Clear();
                 if (await Existe(contextoA, empresa, ct))
                 {
                     return Repetida();
+                }
+
+                if (outraCorrida is not null && await outraCorrida(contextoA, ct))
+                {
+                    return Recusar(StatusCodes.Status409Conflict, "Já existe uma conta com este email: entre, ou recupere a palavra-passe.");
                 }
 
                 throw;
@@ -149,7 +177,7 @@ internal static class EmpresasEndpoints
             await contextoB.Database.UseTransactionAsync(transaccao.GetDbTransaction(), ct);
             try
             {
-                await GestorAcessos.CriarPerfilAdministradorAsync(contextoB, pedido.AdministradorId, ct);
+                await GestorAcessos.CriarPerfilAdministradorAsync(contextoB, administradorId, ct);
             }
             catch (ArgumentException e) when (e.ParamName == "utilizadorId")
             {
@@ -159,7 +187,6 @@ internal static class EmpresasEndpoints
             await transaccao.CommitAsync(ct);
             return TypedResults.Created((string?)null, new RespostaEmpresa(empresa.Id, empresa.Nome, empresa.Pais, empresa.NumeroFiscal, empresa.Fuso, empresa.Versao));
         }, ct);
-    }
 
     private static Task<bool> Existe(SiGestaoDbContext contexto, Empresa empresa, CancellationToken ct) =>
         contexto.Set<Empresa>().AsNoTracking().AnyAsync(e => e.Pais == empresa.Pais && e.NumeroFiscal == empresa.NumeroFiscal, ct);

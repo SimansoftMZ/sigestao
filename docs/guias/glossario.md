@@ -67,6 +67,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Falha de entrada | — | Entrada com email ou palavra-passe errados; conta para o limite de 20 falhas por hora e IP |
 | Proxy confiável | `ProxiesConfiaveis` | Endereço de um proxy cujo `X-Forwarded-For` a Comunidade aceita; sem proxies, o cabeçalho ignora-se |
 | Filtro de CAPTCHA | `IFiltroCaptcha` | Ponto de extensão onde a distro regista a verificação CAPTCHA; `entrar` e `recuperar` passam por ele antes do corpo |
+| Token de registo | `RegistoEndpoints.PropositoToken` | Token protegido pela Data Protection, com o propósito `Simansoft.SiGestao.Registo`, que vai no link do registo público; vale 24 horas, leva o email como foi escrito e não confirma email nem serve para outra finalidade. `registo/concluir` troca-o pela conta, a empresa e o acesso |
 | Token do convite | `ConvitesEndpoints.PropositoToken` | Token protegido pela Data Protection, com o propósito `Simansoft.SiGestao.Convite`, que vai no link do convite; leva o `Id` do convite, vale até à sua `ExpiraEm` e não leva o email |
 | Convidante | `ConvidadoPorId` | Utilizador que enviou o convite; a aceitação só dá o acesso se ele ainda tiver acesso à empresa e o perfil do convite couber nas suas permissões (#106) |
 | Aviso de acesso recebido | — | Email `acesso-recebido` que diz a uma conta com o email confirmado que passou a ter acesso a uma empresa, com um perfil; sai com `POST convites` e `POST acessos`, sem link, e passa pelo limite do email da empresa |

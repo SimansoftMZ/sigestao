@@ -42,6 +42,22 @@ internal static class ModelosEmail
             $"Olá {nome},\n\nPassou a ter acesso à empresa {empresa}, com o perfil {perfil}.\n\nSe não esperava este acesso, fale com o administrador.",
             $"<p>Olá {CodificacaoHtml.Codificar(nome)},</p><p>Passou a ter acesso à empresa {CodificacaoHtml.Codificar(empresa)}, com o perfil {CodificacaoHtml.Codificar(perfil)}.</p><p>Se não esperava este acesso, fale com o administrador.</p>");
 
+    public static MensagemEmail Registo(string destinatario, string link) =>
+        new(
+            "registo",
+            destinatario,
+            "Conclua o seu registo",
+            $"Olá,\n\nConclua o seu registo com este link, válido durante 24 horas:\n{link}\n\nSe não pediu este registo, ignore esta mensagem.",
+            $"<p>Olá,</p><p>Conclua o seu registo com <a href=\"{CodificacaoHtml.Codificar(link)}\">este link</a>, válido durante 24 horas.</p><p>Se não pediu este registo, ignore esta mensagem.</p>");
+
+    public static MensagemEmail ContaExistente(string destinatario, string nome) =>
+        new(
+            "conta-existente",
+            destinatario,
+            "Já tem conta",
+            $"Olá {nome},\n\nJá tem conta. Se esqueceu a palavra-passe, recupere-a.\n\nSe não pediu um registo, ignore esta mensagem.",
+            $"<p>Olá {CodificacaoHtml.Codificar(nome)},</p><p>Já tem conta. Se esqueceu a palavra-passe, recupere-a.</p><p>Se não pediu um registo, ignore esta mensagem.</p>");
+
     private static MensagemEmail Aviso(string tipo, string destinatario, string assunto, string nome, string facto)
     {
         const string Conselho = "Se não foi você, recupere a palavra-passe e fale com o administrador.";

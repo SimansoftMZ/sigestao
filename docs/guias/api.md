@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar` e `renovar`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -15,6 +15,8 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
 | `POST /v1/seguranca/autenticacao/recuperar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/redefinir` | Anónimo |
+| `POST /v1/seguranca/registo` | Anónimo, com envio de email; só com `Identidade:AutoRegisto` |
+| `POST /v1/seguranca/registo/concluir` | Anónimo; só com `Identidade:AutoRegisto` |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
@@ -42,7 +44,7 @@ Existem estas rotas:
 | `POST /v1/seguranca/convites/aceitar` | Anónimo, com envio de email |
 | `PUT /v1/seguranca/acessos/{id}/palavra-passe` | Com `X-Empresa` e a permissão `Utilizadores.RedefinirPalavraPasse` |
 
-Os acessos e a redefinição da palavra-passe por acesso estão em [Acessos e redefinição](#acessos-e-redefinição), e os convites em [Convites](#convites).
+Os acessos e a redefinição da palavra-passe por acesso estão em [Acessos e redefinição](#acessos-e-redefinição), os convites em [Convites](#convites) e o registo público em [Registo público](#registo-público). As rotas de registo só existem com `Identidade:AutoRegisto` ligado; sem ela, respondem 404.
 
 ## Registo numa distro
 
@@ -259,7 +261,7 @@ Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os 
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Não enumera contas.** A resposta 202 é a mesma, com o mesmo corpo (vazio) e os mesmos cabeçalhos, para qualquer email. Só a conta **activa e com o email confirmado** recebe o link: para as outras não se gera token nem se envia nada.
-- **Limite antes da procura.** O limite conta antes de procurar a conta, também para emails sem conta, por isso o 429 não revela nada. A chave é `email:{normalizado}` (o email em maiúsculas invariantes), no limitador público (`TentarEnvioPublico`). É a mesma chave que o registo público (fase 9 do auto-registo) vai usar: os pedidos dos dois somam-se, no limite de 3 por hora. Não colide com `utilizador:{id:N}` nem com `{empresa:N}:{email}`, que estão noutros contadores.
+- **Limite antes da procura.** O limite conta antes de procurar a conta, também para emails sem conta, por isso o 429 não revela nada. A chave é `email:{normalizado}` (o email em maiúsculas invariantes), no limitador público (`TentarEnvioPublico`). É a mesma chave que o registo público usa: os pedidos dos dois somam-se, no limite de 3 por hora. Não colide com `utilizador:{id:N}` nem com `{empresa:N}:{email}`, que estão noutros contadores.
 - **Email que não se pesquisa** (ver [Entrar](#entrar)) responde 202 sem gastar o limite e sem enviar nada.
 - **Tempo de resposta.** Só as contas válidas geram token e enfileiram o email, em microssegundos e sem rede; a procura na base corre para todos. É a decisão do [ADR 0021](../adr/0021-auto-registo-convites-e-email.md), que só exige que a resposta não espere pelo envio.
 - O link é `{Email:UrlCliente}/palavra-passe/redefinir?utilizador={id}&token={token}`, com o `Email:UrlCliente` sem barra final e o token codificado. O link leva o `Id` do utilizador, nunca o email.
@@ -734,6 +736,68 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 
 **Logs.** Os logs não trazem o email, o token nem o link.
 
+## Registo público
+
+Quem não tem conta cria a conta, a empresa e o acesso em dois passos, sem um administrador. As rotas só existem com `Identidade:AutoRegisto=true` (ver [criar uma distro](criar-uma-distro.md#auto-registo)). Desligado, `registo` e `registo/concluir` respondem 404, vindo do encaminhamento, e não aparecem no OpenAPI.
+
+**Pedir o registo.** `POST /v1/seguranca/registo`, com `PedidoRegisto` no corpo (`application/json`):
+
+```json
+{
+  "email": "<email>"
+}
+```
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 202 | sempre, salvo as recusas abaixo, com ou sem conta para o email; sem corpo | — |
+| 400 | `email` nulo ou vazio | Indique o email. |
+| 400 | email que o normalizador do Identity não aceita, ou com `U+0000` | O email é inválido. |
+| 429 | mais de 10 pedidos por minuto do mesmo IP (política `publico`), ou mais de 3 por hora para o mesmo email (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
+
+- **Sem conta**, sai um email com o link `{Email:UrlCliente}/registo/concluir?token={token}`, com o token codificado. O token vale **24 horas**, é protegido pela Data Protection com o propósito `Simansoft.SiGestao.Registo`, e leva o email **como foi escrito**, não normalizado. A unicidade continua a ser pelo email normalizado.
+- **Com conta**, sai um aviso `conta-existente`: diz que a pessoa já tem conta e sugere recuperar a palavra-passe. Não traz link nem token. A resposta é a mesma 202.
+- **Não enumera contas.** A resposta é igual para qualquer email que se pesquisa. O limite de 3 por hora conta antes de procurar a conta, também para emails sem conta, e usa a chave `email:{normalizado}` de `recuperar`: os pedidos dos dois somam-se.
+- **Ao contrário de `recuperar`**, um email que não se pesquisa responde 400 e não gasta o limite.
+- O `registo` passa pelo CAPTCHA, se a distro registou um, como o `recuperar`. O email sai pela fila, depois de a resposta ser decidida: a resposta não espera pelo envio.
+
+**Concluir o registo.** `POST /v1/seguranca/registo/concluir`, com `PedidoConcluirRegisto` no corpo (`application/json`):
+
+```json
+{
+  "token": "<token do link>",
+  "nome": "<nome>",
+  "palavraPasse": "<palavra-passe>",
+  "nomeEmpresa": "<nome da empresa>",
+  "pais": "MZ",
+  "numeroFiscal": "<número fiscal>",
+  "fuso": "Africa/Maputo"
+}
+```
+
+Com sucesso, numa só transacção, criam-se a conta, a empresa, o perfil Administrador e o acesso. A conta fica com o email como o link o trouxe, com o email confirmado e sem palavra-passe temporária. Responde **200** com o `AccessTokenResponse` (o mesmo formato de `entrar`): a pessoa já entra. Não há `Location`.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | token válido, dados aceites, limite não esgotado | — (`AccessTokenResponse`) |
+| 400 | `token` nulo ou vazio | Indique o token. |
+| 400 | token que não confere, expirado ou de outra finalidade | O link de registo é inválido ou expirou. |
+| 400 | nome, palavra-passe, nome da empresa, país, número fiscal ou fuso em falta | Indique o nome, a palavra-passe e os dados da empresa (nome, país, número fiscal e fuso). |
+| 400 | nome ou dados da empresa recusados pelo `Utilizador` ou pela `Empresa` | a mensagem do construtor, sem o nome do parâmetro |
+| 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 409 | já existe conta com este email (criada depois do link, ou numa corrida) | Já existe uma conta com este email: entre, ou recupere a palavra-passe. |
+| 409 | já existe empresa com o mesmo número fiscal neste país (sem distinguir maiúsculas) | Já existe uma empresa com este número fiscal neste país. |
+| 429 | o IP já concluiu `Identidade:RegistosPorIpPorDia` registos nas últimas 24 horas (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
+
+- **Ordem das recusas:** token (400) → dados (400) → limite do IP (429) → empresa (409) → conta (409 ou 400).
+- **Só os sucessos gastam o limite.** `Identidade:RegistosPorIpPorDia` (5 por omissão) conta os registos concluídos por IP, em janela deslizante de 24 horas. O lugar reserva-se antes de criar, para pedidos em paralelo não passarem o limite; numa recusa ou excepção, o lugar volta. Um 400 do token ou dos dados nem chega a reservar.
+- **Uma conclusão por link.** Concluído o registo, o mesmo link responde 409 (a conta já existe). Antes da conclusão, o link pode repetir-se até expirar.
+- **Tokens uma vez.** Os tokens emitem-se depois do commit, e só na resposta de sucesso. Uma recusa não cria nada.
+- **Tecto aceite:** se o commit ficar gravado e a resposta se perder numa falha transitória, a repetição encontra a empresa criada e responde 409 «Já existe uma empresa com este número fiscal neste país.». A conta e a empresa existem, e a pessoa entra com `entrar`. Evita-se com uma verificação depois do commit, que esta fase não faz.
+- **Logs.** Não trazem o token, o email nem a palavra-passe.
+
 ## Limites de pedidos
 
 Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por instância. Ao passar um limite, a resposta é **429** em `ProblemDetails` (`application/problem+json`), com o detalhe «Demasiados pedidos. Tente de novo mais tarde.» e o cabeçalho `Retry-After` em segundos inteiros, arredondado para cima.
@@ -741,17 +805,18 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 | Limite | Onde | Quando conta | Limite |
 |---|---|---|---|
 | `autenticacao` | `entrar` e `renovar` | cada pedido | 60 por minuto, por IP |
-| `publico` | `confirmar-email`, `recuperar`, `redefinir` e `convites/aceitar`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
+| `publico` | `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
 | `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
 | envio por utilizador (`TentarEnvioAutenticado`, chave `utilizador:{id:N}`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
 | envio por destinatário da empresa (`TentarEnvioAutenticado`, chave `{empresa:N}:{email}`) | `POST convites` e `reenviar` (com envio); `POST acessos` com conta confirmada e envio | antes da operação, também quando ela acaba em recusa (403, 404 ou 409); no `reenviar`, não conta o convite inexistente (404) | 3 por hora, por empresa e email, em janela deslizante |
-| envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar`, e o registo público (fase 9) | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
+| envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar` e `registo` | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
+| registos concluídos (`RegistosConcluidos`, chave `ChaveIp`) | `registo/concluir` | só os que dão 200; reserva-se antes de criar e o lugar volta nas recusas e excepções | `Identidade:RegistosPorIpPorDia` (5 por omissão) por IP, em 24 horas, em janela deslizante |
 
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
-- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir` e `convites/aceitar`, com um só contador por IP. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
-- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar`, com a chave `email:{normalizado}`, que o registo público (fase 9) partilha; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar` e `renovar` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
+- **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar` e `registo`, com a chave `email:{normalizado}`; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 
@@ -811,7 +876,7 @@ O documento traz:
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
-- um endpoint com limite de pedidos (`entrar`, `renovar`, `confirmar-email`, `recuperar` e `redefinir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
+- um endpoint com limite de pedidos (`entrar`, `renovar`, `confirmar-email`, `recuperar`, `redefinir`, `registo` e `registo/concluir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -824,7 +889,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fora deste sub-projecto:** registo público (fase 9 do auto-registo, sub-projecto 3b), passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Fora deste sub-projecto:** passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 - **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos

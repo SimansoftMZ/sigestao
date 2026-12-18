@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -18,11 +19,16 @@ public class LimitesIpTests
     private const string Detalhe = "Demasiados pedidos. Tente de novo mais tarde.";
 
     // Host «sem base»: o contexto aponta para uma base fictícia e nunca é aberto.
-    private static async Task<WebApplication> ConstruirAsync()
+    private static async Task<WebApplication> ConstruirAsync(bool autoRegisto = false)
     {
         var construtor = WebApplication.CreateSlimBuilder();
         construtor.WebHost.UseTestServer();
         construtor.Logging.ClearProviders();
+        if (autoRegisto)
+        {
+            construtor.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Identidade:AutoRegisto"] = "true" });
+        }
+
         construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
         construtor.Services.AddSiGestao<ContextoApiTeste>();
         var aplicacao = construtor.Build();
@@ -54,6 +60,10 @@ public class LimitesIpTests
     private static Task<HttpResponseMessage> RedefinirVazioAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/redefinir", ip,
             JsonContent.Create(new PedidoConcluirRecuperacao(Guid.NewGuid(), string.Empty, string.Empty), SiGestaoJsonContext.Default.PedidoConcluirRecuperacao));
+
+    private static Task<HttpResponseMessage> RegistoVazioAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/registo", ip,
+            JsonContent.Create(new PedidoRegisto(string.Empty), SiGestaoJsonContext.Default.PedidoRegisto));
 
     private static Task<HttpResponseMessage> EntrarAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
@@ -311,5 +321,64 @@ public class LimitesIpTests
         Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _));
         Assert.Contains("AccessTokenResponse", respostas.GetProperty("200").GetRawText(), StringComparison.Ordinal);
         Assert.Contains("Segurança — Convites", aceitar.GetProperty("tags").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Publico_Registo_11oResponde429()
+    {
+        await using var aplicacao = await ConstruirAsync(autoRegisto: true);
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 10; i++)
+        {
+            using var antes = await RegistoVazioAsync(cliente, "203.0.113.50");
+            Assert.True((int)antes.StatusCode is 400 or 503);
+        }
+
+        using var resposta = await RegistoVazioAsync(cliente, "203.0.113.50");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+    }
+
+    [Fact]
+    public async Task Documento_Registo_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync(autoRegisto: true);
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var casos = new (string Caminho, string[] Estados)[]
+        {
+            ("/v1/seguranca/registo", ["202", "400", "429", "503"]),
+            ("/v1/seguranca/registo/concluir", ["200", "400", "409", "429"]),
+        };
+        foreach (var (caminho, estados) in casos)
+        {
+            var operacao = documento.RootElement.GetProperty("paths").GetProperty(caminho).GetProperty("post");
+            var respostas = operacao.GetProperty("responses");
+            foreach (var estado in estados)
+            {
+                Assert.True(respostas.TryGetProperty(estado, out _), $"{caminho}: falta o estado {estado}.");
+            }
+
+            Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _), $"{caminho}: falta o Retry-After.");
+            Assert.Contains("Segurança — Registo", operacao.GetProperty("tags").GetRawText(), StringComparison.Ordinal);
+        }
+
+        var concluir = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/registo/concluir").GetProperty("post").GetProperty("responses");
+        Assert.Contains("AccessTokenResponse", concluir.GetProperty("200").GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_Desligado_SemRegisto()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var caminhos = documento.RootElement.GetProperty("paths");
+        Assert.False(caminhos.TryGetProperty("/v1/seguranca/registo", out _));
+        Assert.False(caminhos.TryGetProperty("/v1/seguranca/registo/concluir", out _));
     }
 }

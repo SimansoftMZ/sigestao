@@ -140,6 +140,25 @@ Os emails podem ir parar ao spam. A distro configura no domínio do remetente (`
 - **DKIM:** o servidor SMTP assina os emails, e a chave pública fica num registo TXT do DNS do domínio. O siGestão não assina.
 - **DMARC:** um registo TXT `_dmarc` com a política. Começa-se com `p=none` para ver os relatórios, e passa-se a `quarantine` ou `reject` quando o envio estiver validado.
 
+## Auto-registo
+
+O registo público (ver [API HTTP](api.md#registo-público)) liga-se por configuração, e vem desligado:
+
+| Chave | Por omissão | Notas |
+|---|---|---|
+| `Identidade:AutoRegisto` | `false` | `true` liga `POST /v1/seguranca/registo` e `POST /v1/seguranca/registo/concluir`. Desligado, as duas rotas respondem 404 e não aparecem no OpenAPI. Um valor que não seja `true` nem `false` impede o arranque |
+| `Identidade:RegistosPorIpPorDia` | `5` | Máximo de registos concluídos por IP em 24 horas. Inteiro maior que zero; outro valor impede o arranque |
+
+```
+$env:Identidade__AutoRegisto = "true"
+```
+
+- **Arranque.** As duas chaves lêem-se no arranque, como as do `Email`: mudá-las exige reiniciar o host. A excepção diz a chave que está errada.
+- **Envio de email.** O pedido do link precisa de envio disponível (ver [Email](#email)): sem ele, `registo` responde 503. A conclusão não depende do envio, mas o token só se obtém pelo link, que sai por email.
+- **Limite por instância.** O limite de registos concluídos está em memória, como os outros: vale por instância e perde-se num reinício. Atrás de um proxy, o IP é o do proxy; ver [Proxy e limites de pedidos](#proxy-e-limites-de-pedidos).
+- **Subir o limite.** Uma instalação onde, por exemplo, um gabinete de contabilidade registe empresas de clientes a partir da mesma rede sobe `Identidade:RegistosPorIpPorDia`, ou cria as empresas pelo administrador da instalação.
+- **Data Protection.** O token do link é protegido pela Data Protection, e vale a regra das chaves partilhadas de [API HTTP e OpenAPI](#api-http-e-openapi).
+
 ## API HTTP e OpenAPI
 
 A Comunidade serve a API de `/v1/seguranca` ([API HTTP](api.md)) com estas chamadas no host. As três primeiras são as da API; a última serve o documento OpenAPI:

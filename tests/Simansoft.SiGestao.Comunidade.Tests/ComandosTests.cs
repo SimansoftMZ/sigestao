@@ -58,6 +58,10 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(0, await contexto.Set<Convite>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<Utilizador>().CountAsync(u => u.EmailConfirmado, ct));
         Assert.Equal("date", await TipoDaColunaAsync(contexto, "ContadorSerie", "UltimaData", ct));
+        Assert.Contains(migracoes, m => m.EndsWith("_FormasEntrada", StringComparison.Ordinal));
+        Assert.Equal(0, await contexto.Set<ChaveAcesso>().CountAsync(ct));
+        Assert.Equal(0, await contexto.Set<LoginExterno>().CountAsync(ct));
+        Assert.Equal(sgbd == ContentoresSgbd.PostgreSql ? "bytea" : "varbinary", await TipoDaColunaAsync(contexto, "LoginExterno", "ChaveFornecedor", ct));
     }
 
     private static async Task<string?> TipoDaColunaAsync(DbContext contexto, string tabela, string coluna, CancellationToken ct)

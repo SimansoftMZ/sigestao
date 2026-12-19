@@ -37,14 +37,14 @@ public class MetodosTests(ContentoresSgbd contentores)
         Assert.True(corpo.RootElement.GetProperty("palavraPasse").GetBoolean());
         Assert.True(corpo.RootElement.GetProperty("passkeys").GetBoolean());
         var fornecedores = corpo.RootElement.GetProperty("fornecedores").EnumerateArray()
-            .Select(f => (f.GetProperty("fornecedor").GetString(), f.GetProperty("clientIds").EnumerateArray().Select(c => c.GetString()).ToArray()))
+            .Select(f => (f.GetProperty("fornecedor").GetString(), string.Join(" ", f.GetProperty("clientIds").EnumerateArray().Select(c => c.GetString()))))
             .ToList();
         Assert.Equal(
             [
-                ("Microsoft", [HostApi.ClientIdMicrosoftDeTeste]),
-                ("Google", ["google-web.apps.googleusercontent.com", "google-android.apps.googleusercontent.com"]),
-                ("Apple", ["mz.co.exemplo.app"]),
-                ("Facebook", ["1234567890"]),
+                ("Microsoft", HostApi.ClientIdMicrosoftDeTeste),
+                ("Google", "google-web.apps.googleusercontent.com google-android.apps.googleusercontent.com"),
+                ("Apple", "mz.co.exemplo.app"),
+                ("Facebook", "1234567890"),
             ],
             fornecedores);
     }

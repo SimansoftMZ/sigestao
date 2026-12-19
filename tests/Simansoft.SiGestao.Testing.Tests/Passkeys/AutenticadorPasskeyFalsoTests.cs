@@ -84,6 +84,46 @@ public sealed class AutenticadorPasskeyFalsoTests : IDisposable
         var resultado = await RegistarAsync(autenticador);
 
         Assert.False(resultado.Succeeded);
+        Assert.NotNull(resultado.Failure);
+    }
+
+    [Fact]
+    public async Task PerformAttestationAsync_SemElegibilidadeNemCopia_FlagsFalsas()
+    {
+        using var autenticador = new AutenticadorPasskeyFalso(Origem) { ElegivelCopia = false, Copiada = false };
+
+        var resultado = await RegistarAsync(autenticador);
+
+        Assert.True(resultado.Succeeded);
+        Assert.False(resultado.Passkey!.IsBackupEligible);
+        Assert.False(resultado.Passkey.IsBackedUp);
+    }
+
+    [Fact]
+    public async Task PerformAssertionAsync_ContadorZero_AceitaComContadorZero()
+    {
+        using var autenticador = new AutenticadorPasskeyFalso(Origem) { Contador = 0 };
+        var registo = await RegistarAsync(autenticador);
+        await _gestor.AddOrUpdatePasskeyAsync(_utilizador, registo.Passkey!);
+
+        var resultado = await AfirmarAsync(autenticador);
+
+        Assert.True(resultado.Succeeded);
+        Assert.Equal(0u, resultado.Passkey!.SignCount);
+    }
+
+    [Fact]
+    public void Construtor_OrigemNula_LancaArgumentNull()
+    {
+        Assert.Throws<ArgumentNullException>(() => new AutenticadorPasskeyFalso(null!));
+    }
+
+    [Theory]
+    [InlineData("sigestao.test")]
+    [InlineData("/relativa/caminho")]
+    public void Construtor_OrigemRelativa_LancaArgument(string origem)
+    {
+        Assert.Throws<ArgumentException>(() => new AutenticadorPasskeyFalso(origem));
     }
 
     [Fact]

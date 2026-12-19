@@ -40,9 +40,9 @@ public sealed class ChaveAcesso : Entidade
             throw new ArgumentException("O contador deve estar entre 0 e 4294967295.", nameof(contador));
         }
 
-        if (transportes is { Length: > 200 })
+        if (transportes is { Length: 0 or > 200 })
         {
-            throw new ArgumentException("Os transportes têm no máximo 200 caracteres.", nameof(transportes));
+            throw new ArgumentException("Os transportes, se existirem, têm entre 1 e 200 caracteres.", nameof(transportes));
         }
 
         if (aaguid is null || aaguid.Length != 16)

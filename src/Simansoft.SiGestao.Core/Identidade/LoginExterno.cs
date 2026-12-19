@@ -18,14 +18,11 @@ public sealed class LoginExterno : Entidade
             throw new ArgumentException("O utilizador do login externo é obrigatório.", nameof(utilizadorId));
         }
 
-        if (!Array.Exists(Fornecedores, f => string.Equals(f, fornecedor, StringComparison.Ordinal)))
-        {
-            throw new ArgumentException("O fornecedor não é suportado.", nameof(fornecedor));
-        }
+        ValidarFornecedor(fornecedor);
 
-        if (email is { Length: > 256 } || (email is not null && email.Contains('\0')))
+        if (email is { Length: 0 or > 256 } || (email is not null && email.Contains('\0')))
         {
-            throw new ArgumentException("O email tem no máximo 256 caracteres e não pode ter U+0000.", nameof(email));
+            throw new ArgumentException("O email, se existir, tem entre 1 e 256 caracteres e não pode ter U+0000.", nameof(email));
         }
 
         UtilizadorId = utilizadorId;
@@ -79,6 +76,11 @@ public sealed class LoginExterno : Entidade
     /// <exception cref="InvalidOperationException">Não está removida.</exception>
     internal void Reactivar(Guid utilizadorId, DateTime momento)
     {
+        if (utilizadorId == Guid.Empty)
+        {
+            throw new ArgumentException("O utilizador do login externo é obrigatório.", nameof(utilizadorId));
+        }
+
         if (RemovidoEm is null)
         {
             throw new InvalidOperationException("O login externo não foi removido.");
@@ -94,9 +96,18 @@ public sealed class LoginExterno : Entidade
     internal static IQueryable<LoginExterno> ProcurarPorChave(IQueryable<LoginExterno> fonte, string fornecedor, string chaveFornecedor)
     {
         ArgumentNullException.ThrowIfNull(fonte);
+        ValidarFornecedor(fornecedor);
         var bytes = Codificar(chaveFornecedor, nameof(chaveFornecedor));
         var comprimento = bytes.Length;
         return fonte.Where(l => l.Fornecedor == fornecedor && l.ChaveFornecedor == bytes && l.ChaveFornecedor.Length == comprimento);
+    }
+
+    private static void ValidarFornecedor(string fornecedor)
+    {
+        if (!Array.Exists(Fornecedores, f => string.Equals(f, fornecedor, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("O fornecedor não é suportado.", nameof(fornecedor));
+        }
     }
 
     private static byte[] Codificar(string chave, string parametro)

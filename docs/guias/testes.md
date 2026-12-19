@@ -153,6 +153,24 @@ var empresa = new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Map
 Assert.Equal(new DateOnly(2027, 1, 1), empresa.Hoje(relogio));
 ```
 
+**Passkeys** (`Passkeys/AutenticadorPasskeyFalso`): autenticador de passkeys em software (ES256, atestação `none`), para testar o `PasskeyHandler<TUser>` do ASP.NET Core Identity sem dispositivo real. Só para testes. `CriarCredencial(opcoesCriacaoJson)` devolve a resposta de registo a partir das opções de criação do handler, e `CriarAssercao(opcoesPedidoJson)` a resposta de autenticação a partir das opções de pedido; passam-se ao handler tal como vêm. A asserção exige uma credencial criada antes na mesma instância, senão lança `InvalidOperationException`.
+
+```csharp
+using var autenticador = new AutenticadorPasskeyFalso("https://sigestao.test");
+autenticador.Contador = 7;
+
+var respostaCriacao = autenticador.CriarCredencial(opcoesCriacao); // JSON de MakeCreationOptionsAsync
+// ... PerformAttestationAsync com respostaCriacao; guardar a credencial no store
+
+var respostaAssercao = autenticador.CriarAssercao(opcoesPedido); // JSON de MakeRequestOptionsAsync(null, ...)
+// ... PerformAssertionAsync com respostaAssercao
+```
+
+- **Contador.** `Contador` (`long`, de 0 a `uint.MaxValue`) escreve-se tal qual em cada operação seguinte, sem incremento automático; fora do intervalo lança `ArgumentOutOfRangeException`.
+- **Flags.** `ElegivelCopia` (`BE`) e `Copiada` (`BS`) são configuráveis e não se validam combinações, para o teste produzir também as inválidas. `UP` e `UV` ficam sempre ligadas.
+- **Uma instância por credencial.** Para outro autenticador, cria-se outra instância. Liberta-se com `using` (a chave privada fica só na instância).
+- **Não é seguro entre threads.** Usa-se a instância a partir de uma thread de cada vez.
+
 ## Concorrência do numerador
 
 O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador não repete nem salta números com escritas em simultâneo. Usa o `BaseTeste` (`tests/Simansoft.SiGestao.Core.Tests/Dados/`), que cria as empresas A (`Africa/Maputo`) e B (`Europe/Lisbon`) numa base com nome único.

@@ -1,3 +1,4 @@
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 
@@ -28,7 +29,7 @@ internal sealed class EnviadorEmailSmtp(OpcoesEmail opcoes) : IEnviadorEmail
             await cliente.AuthenticateAsync(opcoes.Utilizador, opcoes.PalavraPasse ?? string.Empty, ct);
         }
 
-        await cliente.SendAsync(email, ct);
+        await cliente.SendAsync(new SendRequest(email), ct);
         await cliente.DisconnectAsync(true, ct);
     }
 }

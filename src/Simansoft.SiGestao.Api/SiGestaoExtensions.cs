@@ -81,6 +81,7 @@ public static class SiGestaoExtensions
 
         // Registados à mão, depois dos do Identity, para ganharem; o IdentityBuilder usaria reflexão.
         servicos.AddScoped<IUserStore<Utilizador>, UtilizadorStore>();
+        servicos.AddScoped<IUserClaimsPrincipalFactory<Utilizador>, FabricaPrincipaisUtilizador>();
         servicos.AddScoped<IUserConfirmation<Utilizador>, ConfirmacaoUtilizador>();
         servicos.AddScoped<IdentityErrorDescriber, DescritorErrosIdentity>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));

@@ -40,6 +40,12 @@ internal static class AutenticacaoEndpoints
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .RequireRateLimiting(LimitesPedidos.Autenticacao)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+        grupo.MapGet("/metodos", (OpcoesIdentidade o) => TypedResults.Ok(Metodos(o)))
+            .WithSummary("Formas de entrar disponíveis")
+            .WithDescription("Diz que formas de entrar a instalação tem configuradas e, para cada fornecedor externo, os client ID que aceita. Nunca devolve segredos.")
+            .Produces<RespostaMetodosAutenticacao>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao);
         grupo.MapPost("/confirmar-email", ConfirmarEmailAsync)
             .WithSummary("Confirmar o email")
             .WithDescription("Confirma o email com o utilizador e o token do link recebido. Termina as sessões abertas do utilizador.")
@@ -67,6 +73,33 @@ internal static class AutenticacaoEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Publico)
             .ExigeEnvioEmail();
+    }
+
+    private static RespostaMetodosAutenticacao Metodos(OpcoesIdentidade o)
+    {
+        // Pela ordem de FormaEntrada.
+        var fornecedores = new List<RespostaFornecedorExterno>();
+        if (o.Microsoft is { } microsoft)
+        {
+            fornecedores.Add(new(nameof(FormaEntrada.Microsoft), [microsoft.ClientId]));
+        }
+
+        if (o.Google is { } google)
+        {
+            fornecedores.Add(new(nameof(FormaEntrada.Google), google.ClientIds));
+        }
+
+        if (o.Apple is { } apple)
+        {
+            fornecedores.Add(new(nameof(FormaEntrada.Apple), apple.ClientIds));
+        }
+
+        if (o.Facebook is { } facebook)
+        {
+            fornecedores.Add(new(nameof(FormaEntrada.Facebook), [facebook.AppId]));
+        }
+
+        return new RespostaMetodosAutenticacao(true, o.Passkeys is not null, fornecedores);
     }
 
     private static async Task<IResult> RecuperarAsync(PedidoRecuperarPalavraPasse pedido, UserManager<Utilizador> utilizadores, LimitesPedidos limites, FilaEmail fila, OpcoesEmail opcoes, HttpContext contexto)
@@ -234,7 +267,10 @@ internal static class AutenticacaoEndpoints
             return Recusar(MensagemRenovacao);
         }
 
-        return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
+        // A renovação não refresca o momento de entrada.
+        var novo = await sessoes.CreateUserPrincipalAsync(utilizador);
+        FabricaPrincipaisUtilizador.CopiarMomento(bilhete.Principal, novo);
+        return TypedResults.SignIn(novo, authenticationScheme: IdentityConstants.BearerScheme);
     }
 
     private static ProblemHttpResult Recusar(string mensagem) =>

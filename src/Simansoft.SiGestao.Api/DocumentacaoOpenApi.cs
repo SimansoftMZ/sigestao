@@ -154,7 +154,13 @@ internal static class DocumentacaoOpenApi
         {
             await PorAsync(operacao, contexto, 400, descricao400 ?? Descricoes["400"], ct);
             await PorAsync(operacao, contexto, 401, opcional ? AutenticacaoEndpoints.MensagemRenovacao : "Falta o token ou a sessão terminou.", ct);
-            await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.", ct);
+            await PorAsync(operacao, contexto, 403, "Sem acesso à empresa, sem a permissão exigida, com a palavra-passe temporária por mudar"
+                + (metadados.OfType<ExigenciaPedido>().Any(e => e.SessaoRecente) ? " ou sem sessão recente (entrou há mais de 10 minutos)." : "."), ct);
+        }
+
+        if (metadados.OfType<ExigenciaFormaEntrada>().Any())
+        {
+            await PorAsync(operacao, contexto, 404, ExigenciaFormaEntrada.Mensagem, ct);
         }
 
         if (metadados.OfType<ExigenciaEnvioEmail>().Any())

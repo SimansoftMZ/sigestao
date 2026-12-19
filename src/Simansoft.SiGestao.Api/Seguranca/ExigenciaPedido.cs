@@ -14,5 +14,7 @@ internal sealed record ExigenciaPedido : IAuthorizationRequirementData
 
     public bool PermitePalavraPasseTemporaria { get; init; }
 
+    public bool SessaoRecente { get; init; }
+
     public IEnumerable<IAuthorizationRequirement> GetRequirements() => [PedidoTratado.Instancia];
 }

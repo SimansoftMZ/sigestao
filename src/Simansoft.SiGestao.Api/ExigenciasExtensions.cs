@@ -59,6 +59,23 @@ public static class ExigenciasExtensions
                     : ValueTask.FromResult<object?>(TypedResults.Problem("O envio de email não está disponível nesta instalação.", statusCode: StatusCodes.Status503ServiceUnavailable)));
     }
 
+    internal static TBuilder ExigeSessaoRecente<TBuilder>(this TBuilder construtor)
+        where TBuilder : IEndpointConventionBuilder =>
+        Exigir(construtor, new ExigenciaPedido { SessaoRecente = true });
+
+    /// <summary>Responde 404 quando a forma de entrar não está configurada. Não exige autenticação.</summary>
+    internal static TBuilder ExigeFormaEntrada<TBuilder>(this TBuilder construtor, FormaEntrada forma)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        ArgumentNullException.ThrowIfNull(construtor);
+        return construtor
+            .WithMetadata(new ExigenciaFormaEntrada(forma))
+            .AddEndpointFilter((contexto, seguinte) =>
+                contexto.HttpContext.RequestServices.GetRequiredService<OpcoesIdentidade>().Activa(forma)
+                    ? seguinte(contexto)
+                    : ValueTask.FromResult<object?>(TypedResults.Problem(ExigenciaFormaEntrada.Mensagem, statusCode: StatusCodes.Status404NotFound)));
+    }
+
     internal static TBuilder Exigir<TBuilder>(this TBuilder construtor, ExigenciaPedido exigencia)
         where TBuilder : IEndpointConventionBuilder
     {

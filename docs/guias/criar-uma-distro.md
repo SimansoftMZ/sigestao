@@ -176,6 +176,39 @@ $env:Identidade__AutoRegisto = "true"
 - **Subir o limite.** Uma instalação onde, por exemplo, um gabinete de contabilidade registe empresas de clientes a partir da mesma rede sobe `Identidade:RegistosPorIpPorDia`, ou cria as empresas pelo administrador da instalação.
 - **Data Protection.** O token do link é protegido pela Data Protection, e vale a regra das chaves partilhadas de [API HTTP e OpenAPI](#api-http-e-openapi).
 
+## Formas de entrar
+
+A palavra-passe está sempre disponível. As outras formas ligam-se por configuração, e vêm desligadas. As chaves lêem-se no arranque, como as do `Email`, e cada uma está descrita na secção 4 da [especificação de passkeys e fornecedores externos](../especificacoes/2026-11-30-passkeys-externos-design.md#4-configuração):
+
+| Chave | Valores | Liga |
+|---|---|---|
+| `Identidade:Passkeys:Dominio` | Nome DNS em minúsculas, o RP ID, por exemplo `exemplo.co.mz` | As chaves de acesso (passkeys); precisa de `Origens` |
+| `Identidade:Passkeys:Origens` | Lista de origens (`:0`, `:1`, …) | As chaves de acesso; obrigatória com `Dominio` |
+| `Identidade:Externos:Google:ClientIds` | Lista de client IDs | Entrada com Google |
+| `Identidade:Externos:Apple:ClientIds` | Lista de bundle IDs e Services IDs | Entrada com Apple |
+| `Identidade:Externos:Microsoft:ClientId` | GUID | Entrada com Microsoft |
+| `Identidade:Externos:Microsoft:Inquilinos` | Lista de GUID | Inquilinos aceites; vazia ou ausente, qualquer inquilino, incluindo contas pessoais |
+| `Identidade:Externos:Facebook:AppId` | Só dígitos | Entrada com Facebook; precisa de `AppSecret` |
+| `Identidade:Externos:Facebook:AppSecret` | Segredo | Idem; ver abaixo |
+
+Regras de validação, todas no arranque:
+
+- **Valor inválido impede o arranque.** A excepção diz a chave, por exemplo «O valor de Identidade:Passkeys:Dominio tem de ser um nome DNS em minúsculas.».
+- **Lista vazia conta como ausente.** Uma lista sem elementos equivale a não a ter. Uma lista escrita como valor único, sem `:0`, ou com um elemento vazio, é erro.
+- **`Dominio`** tem de ser um nome DNS em minúsculas.
+- **`Origens`** só existem com `Dominio`, e não podem ficar vazias com ele. Cada origem é:
+  - `https://host[:porta]` canónica: sem barra final, caminho ou query, sem a porta 443 (que é a omissão), com o host em minúsculas e sem utilizador (`utilizador@`). O host tem de ser o `Dominio` ou um subdomínio dele; ou
+  - `android:apk-key-hash:` seguido de base64url.
+- **GUID** no formato D, com hífenes, em `Microsoft:ClientId` e em cada `Inquilinos`. Inquilinos sem `ClientId` é erro.
+- **Facebook:** `AppId` e `AppSecret` vêm os dois ou nenhum.
+
+**`AppSecret` fora da configuração versionada.** Nunca no `appsettings`, nem como argumento da linha de comandos. Define-se por variável de ambiente, como o `Email:Smtp:PalavraPasse`, ou em *user secrets* no desenvolvimento. A API não o devolve (nem o `GET metodos`), e o `ToString` das opções não o mostra.
+
+```
+$env:Identidade__Externos__Facebook__AppId = "123456789012345"
+$env:Identidade__Externos__Facebook__AppSecret = "<segredo>"
+```
+
 ## API HTTP e OpenAPI
 
 A Comunidade serve a API de `/v1/seguranca` ([API HTTP](api.md)) com estas chamadas no host. As três primeiras são as da API; a última serve o documento OpenAPI:

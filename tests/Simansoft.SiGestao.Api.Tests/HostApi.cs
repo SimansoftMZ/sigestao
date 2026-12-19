@@ -21,6 +21,7 @@ using Microsoft.Extensions.Primitives;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -35,6 +36,31 @@ public sealed class HostApi : IAsyncDisposable
 
     /// <summary>Palavra-passe que nunca é a de nenhum utilizador.</summary>
     public const string PalavraPasseErrada = "outra-palavra-errada";
+
+    /// <summary>Segredo do Facebook da <see cref="ConfiguracaoFormasEntrada"/>; nunca pode sair do servidor.</summary>
+    public const string SegredoFacebookDeTeste = "segredo-de-teste-nunca-sai";
+
+    /// <summary>Client ID da Microsoft da <see cref="ConfiguracaoFormasEntrada"/>.</summary>
+    public const string ClientIdMicrosoftDeTeste = "11111111-1111-1111-1111-111111111111";
+
+    /// <summary>Inquilino da Microsoft da <see cref="ConfiguracaoFormasEntrada"/>.</summary>
+    public const string InquilinoMicrosoftDeTeste = "22222222-2222-2222-2222-222222222222";
+
+    /// <summary>Configuração de prova com todas as formas de entrar ligadas e todas as chaves válidas.</summary>
+    public static IReadOnlyDictionary<string, string?> ConfiguracaoFormasEntrada { get; } = new Dictionary<string, string?>
+    {
+        ["Identidade:Passkeys:Dominio"] = "exemplo.co.mz",
+        ["Identidade:Passkeys:Origens:0"] = "https://app.exemplo.co.mz",
+        ["Identidade:Passkeys:Origens:1"] = "https://exemplo.co.mz:8443",
+        ["Identidade:Passkeys:Origens:2"] = "android:apk-key-hash:abc_DEF-123",
+        ["Identidade:Externos:Google:ClientIds:0"] = "google-web.apps.googleusercontent.com",
+        ["Identidade:Externos:Google:ClientIds:1"] = "google-android.apps.googleusercontent.com",
+        ["Identidade:Externos:Microsoft:ClientId"] = ClientIdMicrosoftDeTeste,
+        ["Identidade:Externos:Microsoft:Inquilinos:0"] = InquilinoMicrosoftDeTeste,
+        ["Identidade:Externos:Apple:ClientIds:0"] = "mz.co.exemplo.app",
+        ["Identidade:Externos:Facebook:AppId"] = "1234567890",
+        ["Identidade:Externos:Facebook:AppSecret"] = SegredoFacebookDeTeste,
+    };
 
     // Uma base por SGBD para todo o assembly, criada uma vez.
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> Bases = new();
@@ -151,6 +177,8 @@ public sealed class HostApi : IAsyncDisposable
         v1.MapGet("/teste/outro-esquema", () => "ok")
             .RequireAuthorization(p => p.AddAuthenticationSchemes(EsquemaTeste.Nome).RequireAuthenticatedUser())
             .ExigePermissao("Teste.Ler");
+        v1.MapGet("/teste/sessao-recente", () => "ok").ExigeSessaoRecente();
+        v1.MapGet("/teste/forma-entrada", () => "ok").AllowAnonymous().ExigeFormaEntrada(FormaEntrada.Passkeys);
         v1.MapGet("/teste/politica-recusada", () => "ok").RequireAuthorization(p => p.RequireAssertion(_ => false));
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 

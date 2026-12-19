@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api.Tests.Limites;
 
@@ -19,7 +20,7 @@ public class LimitesIpTests
     private const string Detalhe = "Demasiados pedidos. Tente de novo mais tarde.";
 
     // Host «sem base»: o contexto aponta para uma base fictícia e nunca é aberto.
-    private static async Task<WebApplication> ConstruirAsync(bool autoRegisto = false)
+    private static async Task<WebApplication> ConstruirAsync(bool autoRegisto = false, IReadOnlyDictionary<string, string?>? configuracao = null)
     {
         var construtor = WebApplication.CreateSlimBuilder();
         construtor.WebHost.UseTestServer();
@@ -29,6 +30,11 @@ public class LimitesIpTests
             construtor.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Identidade:AutoRegisto"] = "true" });
         }
 
+        if (configuracao is not null)
+        {
+            construtor.Configuration.AddInMemoryCollection(configuracao);
+        }
+
         construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
         construtor.Services.AddSiGestao<ContextoApiTeste>();
         var aplicacao = construtor.Build();
@@ -36,6 +42,8 @@ public class LimitesIpTests
         aplicacao.UseSiGestao();
         var v1 = aplicacao.MapSiGestao();
         v1.MapGet("/teste/publico", () => "ok").AllowAnonymous().RequireRateLimiting("publico");
+        v1.MapGet("/teste/sessao-recente", () => "ok").ExigeSessaoRecente();
+        v1.MapGet("/teste/forma-entrada", () => "ok").AllowAnonymous().ExigeFormaEntrada(FormaEntrada.Passkeys);
         aplicacao.MapOpenApi().AllowAnonymous();
         await aplicacao.StartAsync(TestContext.Current.CancellationToken);
         return aplicacao;
@@ -69,6 +77,9 @@ public class LimitesIpTests
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
             JsonContent.Create(new PedidoEntrar("ana@exemplo.test", "qualquer"), SiGestaoJsonContext.Default.PedidoEntrar));
 
+    private static Task<HttpResponseMessage> MetodosAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Get, "/v1/seguranca/autenticacao/metodos", ip);
+
     private static Task<HttpResponseMessage> Pedir(HttpClient cliente, HttpMethod metodo, string rota, string? ip, HttpContent? corpo = null)
     {
         var pedido = new HttpRequestMessage(metodo, rota) { Content = corpo };
@@ -98,15 +109,19 @@ public class LimitesIpTests
     [Theory]
     [InlineData("renovar")]
     [InlineData("entrar")]
+    [InlineData("metodos")]
     public async Task Autenticacao_61PedidosNoMinuto_Responde429ComRetryAfter(string endpoint)
     {
         await using var aplicacao = await ConstruirAsync();
         var cliente = aplicacao.GetTestClient();
         await EsgotarAsync(cliente, "203.0.113.1");
 
-        using var resposta = endpoint == "renovar"
-            ? await RenovarVazioAsync(cliente, "203.0.113.1")
-            : await EntrarAsync(cliente, "203.0.113.1");
+        using var resposta = endpoint switch
+        {
+            "renovar" => await RenovarVazioAsync(cliente, "203.0.113.1"),
+            "entrar" => await EntrarAsync(cliente, "203.0.113.1"),
+            _ => await MetodosAsync(cliente, "203.0.113.1"),
+        };
 
         await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
         var espera = resposta.Headers.RetryAfter?.Delta;
@@ -166,6 +181,36 @@ public class LimitesIpTests
         var r429 = documento.RootElement.GetProperty("paths").GetProperty($"/v1/seguranca/autenticacao/{endpoint}").GetProperty("post").GetProperty("responses").GetProperty("429");
         Assert.True(r429.GetProperty("content").TryGetProperty("application/problem+json", out _));
         Assert.True(r429.GetProperty("headers").TryGetProperty("Retry-After", out _));
+    }
+
+    [Fact]
+    public async Task Documento_SessaoRecenteEFormaEntrada_Documentam403E404()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var caminhos = documento.RootElement.GetProperty("paths");
+        var r403 = caminhos.GetProperty("/v1/teste/sessao-recente").GetProperty("get").GetProperty("responses").GetProperty("403");
+        Assert.Contains("sessão recente", r403.GetProperty("description").GetString(), StringComparison.Ordinal);
+        var r404 = caminhos.GetProperty("/v1/teste/forma-entrada").GetProperty("get").GetProperty("responses").GetProperty("404");
+        Assert.Contains("Esta forma de entrar não está configurada nesta instalação.", r404.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Documento_Metodos_Documenta()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var operacao = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/autenticacao/metodos").GetProperty("get");
+        var respostas = operacao.GetProperty("responses");
+        Assert.True(respostas.TryGetProperty("200", out _));
+        Assert.True(respostas.GetProperty("429").GetProperty("headers").TryGetProperty("Retry-After", out _));
+        Assert.False(operacao.TryGetProperty("security", out _));
     }
 
     [Fact]

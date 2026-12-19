@@ -52,16 +52,16 @@ public sealed class ChaveAcesso : Entidade
 
         ValidarNome(nome);
         UtilizadorId = utilizadorId;
-        CredencialId = credencialId;
-        ChavePublica = chavePublica;
+        CredencialId = [.. credencialId];
+        ChavePublica = [.. chavePublica];
         Contador = contador;
         Transportes = transportes;
-        Aaguid = aaguid;
+        Aaguid = [.. aaguid];
         ElegivelCopia = elegivelCopia;
         ComCopia = comCopia;
         UtilizadorVerificado = utilizadorVerificado;
-        ObjectoAtestacao = objectoAtestacao;
-        ClientDataJson = clientDataJson;
+        ObjectoAtestacao = [.. objectoAtestacao];
+        ClientDataJson = [.. clientDataJson];
         _nome = nome;
         CriadaEm = criadaEm;
     }

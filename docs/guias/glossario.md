@@ -46,14 +46,15 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Email confirmado | `EmailConfirmado` | Email cuja posse o utilizador provou ao abrir um link enviado para ele; só esses recebem a recuperação da palavra-passe |
 | Token de confirmação de email | `FornecedorTokenConfirmacaoEmail` | Token do Identity que prova a posse do email; vai no link de `eu/email/confirmar`, vale 24 horas e deixa de valer quando muda o carimbo de segurança (o link usado uma vez responde 400 à segunda) |
 | Token de recuperação | `FornecedorTokenRecuperacao` | Token do Identity da redefinição da palavra-passe por email; vale 1 hora. Vai no link de `recuperar` e é usado por `redefinir`; não confirma email nem serve para outra finalidade |
-| Aviso de segurança | — | Email que avisa a conta de uma mudança da sua palavra-passe, feita por ela, pela administração ou pelo link de recuperação: `palavra-passe-mudada` ou `palavra-passe-redefinida`. Só vai para email confirmado e nunca traz link nem token |
+| Aviso de segurança | — | Email que avisa a conta de uma mudança da sua palavra-passe, feita por ela, pela administração ou pelo link de recuperação: `palavra-passe-mudada`, `palavra-passe-redefinida`, `palavra-passe-definida` (numa conta que não tinha palavra-passe) ou `palavra-passe-retirada`. Só vai para email confirmado e nunca traz link nem token |
 | Envio disponível | `IEnviadorEmail` | Instalação com um enviador de email registado (o SMTP da base ou o da distro); sem ele, os endpoints com `ExigeEnvioEmail` respondem 503 |
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
 | Forma de entrar | `FormaEntrada` | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
-| Momento de entrada | `momento_entrada` | Afirmação dos tokens com o instante, em segundos Unix UTC, da última emissão de tokens que não é uma renovação; a renovação copia-a e não a refresca |
-| Sessão recente | — | Entrada feita há 10 minutos ou menos, medida pelo `momento_entrada`. É o que se exige para acrescentar ou retirar formas de entrar; sem ela, 403 «Entre de novo para continuar.» |
+| Gestor de formas de entrar | `GestorFormasEntrada` | Classe do `Core` que conta as formas de entrar de um utilizador e recusa retirar a última; corre na transacção do chamador, com o bloqueio do utilizador |
+| Momento de entrada | `momento_entrada` | Afirmação dos tokens com o instante, em segundos Unix UTC, da última emissão de tokens que não é uma renovação; a renovação, a definição e a retirada da palavra-passe copiam-na e não a refrescam |
+| Sessão recente | — | Entrada feita há 10 minutos ou menos, medida pelo `momento_entrada`. É o que se exige para retirar a palavra-passe e para a definir numa conta sem ela; sem ela, 403 «Entre de novo para continuar.» |
 | Registo de auditoria | `RegistoAuditoria` | Linha que diz quem criou, alterou ou apagou uma entidade, ou que evento de segurança aconteceu, quando e de onde; nunca se altera nem se apaga |
 | Autor | `AutorId` | Utilizador que fez a acção registada na auditoria; falta nas acções anónimas e do sistema |
 | Utilizador afectado | `AfectadoId` | Utilizador cuja conta a acção registada na auditoria toca |

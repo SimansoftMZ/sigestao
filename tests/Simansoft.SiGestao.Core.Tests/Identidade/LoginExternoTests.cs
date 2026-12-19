@@ -18,6 +18,7 @@ public class LoginExternoTests
         { "chaveFornecedor", Guid.CreateVersion7(), "Google", "a\uD800b", null },
         { "chaveFornecedor", Guid.CreateVersion7(), "Google", new string('a', 1025), null },
         { "email", Guid.CreateVersion7(), "Google", "abc", new string('a', 257) },
+        { "email", Guid.CreateVersion7(), "Google", "abc", "" },
     };
 
     private static LoginExterno Novo(string chave = "abc") => new(Guid.CreateVersion7(), "Google", chave, "ana@exemplo.test", Momento);
@@ -91,6 +92,29 @@ public class LoginExternoTests
         Assert.Equal(momento, l.CriadoEm);
         Assert.Null(l.UltimaUtilizacaoEm);
         Assert.Equal("ana@exemplo.test", l.Email);
+    }
+
+    [Fact]
+    public void Reactivar_UtilizadorVazio_LancaArgumentException()
+    {
+        var l = Novo();
+        l.Remover(Momento.AddHours(1));
+
+        var ex = Assert.ThrowsAny<ArgumentException>(() => l.Reactivar(Guid.Empty, Momento.AddDays(1)));
+
+        Assert.Equal("utilizadorId", ex.ParamName);
+        Assert.NotNull(l.RemovidoEm);
+    }
+
+    [Theory]
+    [InlineData("google")]
+    [InlineData("Github")]
+    [InlineData("")]
+    public void ProcurarPorChave_FornecedorForaDaLista_LancaArgumentException(string fornecedor)
+    {
+        var ex = Assert.ThrowsAny<ArgumentException>(() => LoginExterno.ProcurarPorChave(new List<LoginExterno>().AsQueryable(), fornecedor, "abc"));
+
+        Assert.Equal("fornecedor", ex.ParamName);
     }
 
     [Fact]

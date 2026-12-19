@@ -153,6 +153,24 @@ var empresa = new Empresa("Loja de Chimoio, Lda", "MZ", "400000010", "Africa/Map
 Assert.Equal(new DateOnly(2027, 1, 1), empresa.Hoje(relogio));
 ```
 
+**Passkeys** (`Passkeys/AutenticadorPasskeyFalso`): autenticador de passkeys em software (ES256, atestação `none`), para testar o `PasskeyHandler<TUser>` do ASP.NET Core Identity sem dispositivo real. Só para testes. `CriarCredencial(opcoesCriacaoJson)` devolve a resposta de registo a partir das opções de criação do handler, e `CriarAssercao(opcoesPedidoJson)` a resposta de autenticação a partir das opções de pedido; passam-se ao handler tal como vêm. A asserção exige uma credencial criada antes na mesma instância, senão lança `InvalidOperationException`.
+
+```csharp
+using var autenticador = new AutenticadorPasskeyFalso("https://sigestao.test");
+autenticador.Contador = 7;
+
+var respostaCriacao = autenticador.CriarCredencial(opcoesCriacao); // JSON de MakeCreationOptionsAsync
+// ... PerformAttestationAsync com respostaCriacao; guardar a credencial no store
+
+var respostaAssercao = autenticador.CriarAssercao(opcoesPedido); // JSON de MakeRequestOptionsAsync(null, ...)
+// ... PerformAssertionAsync com respostaAssercao
+```
+
+- **Contador.** `Contador` (`long`, de 0 a `uint.MaxValue`) escreve-se tal qual em cada operação seguinte, sem incremento automático; fora do intervalo lança `ArgumentOutOfRangeException`.
+- **Flags.** `ElegivelCopia` (`BE`) e `Copiada` (`BS`) são configuráveis e não se validam combinações, para o teste produzir também as inválidas. `UP` e `UV` ficam sempre ligadas.
+- **Uma instância por credencial.** Para outro autenticador, cria-se outra instância. Liberta-se com `using` (a chave privada fica só na instância).
+- **Não é seguro entre threads.** Usa-se a instância a partir de uma thread de cada vez.
+
 **Externos** (`Externos/EmissorOidcFalso`): `EmissorOidcFalso` emite ID tokens RS256 e serve, por um `HttpMessageHandler`, os metadados, o JWKS e o Graph do Facebook, para testar a validação de tokens sem chamar nenhum fornecedor real. Nenhum teste chama um fornecedor real (Google, Apple, Microsoft ou Facebook): os pedidos vão para o handler, e uma URL que não esteja na lista responde 404. Os testes estão em `tests/Simansoft.SiGestao.Testing.Tests/Externos/EmissorOidcFalsoTests.cs` e correm sem Docker nem rede.
 
 - **Emissores.** `EmissorGoogle` (`https://accounts.google.com`), `EmissorApple` (`https://appleid.apple.com`) e `EmissorFacebookLimitado` (`https://www.facebook.com`) são constantes. `EmissorMicrosoft(Guid inquilino)` devolve `https://login.microsoftonline.com/{inquilino}/v2.0`. Cada instância tem uma chave RSA 2048 com `kid` aleatório; o emissor é `IDisposable` e liberta a chave no `Dispose`.

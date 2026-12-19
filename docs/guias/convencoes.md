@@ -86,6 +86,11 @@
 - O perfil só aceita códigos do catálogo, que o construtor recebe de quem o cria, e não aceita códigos repetidos. O nome não tem espaços nas pontas. Com a colação por omissão de cada um, o índice único do nome do perfil distingue maiúsculas no PostgreSQL e não no SQL Server. O nome «Administrador», em qualquer capitalização, está reservado ao perfil Administrador. O nome do perfil não é normalizado: com essas colações, duas composições Unicode do mesmo texto podem colidir no SQL Server e não no PostgreSQL.
 - As permissões de um perfil mudam só por `DefinirPermissoes` (interno, no `Perfil`), que tira e acrescenta só as linhas que mudam. A lista `Permissoes` é interna por isso; o `revisor-pr` confere que ninguém a altera de fora.
 - `Activo` e `AdministradorInstalacao` têm setters internos, e cada mudança renova o `CarimboSeguranca`. Quem os altera fica reservado ao `GestorAcessos` (secção [Acessos](#acessos)). O mesmo vale para dar, mudar e retirar acessos (`Acesso`): o `SaveChanges` não trava o `Remove` de um acesso feito fora dele, é convenção.
+- As colunas `byte[]` procuram-se só pelas procuras do `Core` (`ChaveAcesso.ProcurarPorCredencial`, `LoginExterno.ProcurarPorChave`), que comparam também o comprimento. Assim os zeros à direita não igualam dois valores diferentes.
+- A `ChaveFornecedor` guarda-se em UTF-8 estrito (`UTF8Encoding(false, throwOnInvalidBytes: true)`): um substituto solto é recusado, não trocado por U+FFFD.
+- Os logins removidos ficam na tabela, com `RemovidoEm`. Reassociar um login removido reactiva a mesma linha (`Reactivar`), porque `IX_LoginExterno_Chave` é único.
+- `ChaveAcesso` e `LoginExterno` são globais, sem `EmpresaId`, com FK simples para o `Utilizador` (`FK_ChaveAcesso_Utilizador`, `FK_LoginExterno_Utilizador`, `Restrict`).
+- Colunas de texto opcionais são nulas ou não vazias: o texto vazio é recusado.
 
 ### Numeração de documentos
 

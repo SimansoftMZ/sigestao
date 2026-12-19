@@ -16,13 +16,13 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216180022_AutoRegisto";
+    public override string LastMigrationId => "20261219152214_FormasEntrada";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -99,6 +99,79 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Acesso");
             });
 
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.ChaveAcesso", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Aaguid")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("varbinary(16)");
+
+                b.Property<byte[]>("ChavePublica")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<byte[]>("ClientDataJson")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<bool>("ComCopia")
+                    .HasColumnType("bit");
+
+                b.Property<long>("Contador")
+                    .HasColumnType("bigint");
+
+                b.Property<byte[]>("CredencialId")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("varbinary(1024)");
+
+                b.Property<DateTime>("CriadaEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<bool>("ElegivelCopia")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Nome")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<byte[]>("ObjectoAtestacao")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<string>("Transportes")
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTime?>("UltimaUtilizacaoEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<Guid>("UtilizadorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("UtilizadorVerificado")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UtilizadorId");
+
+                b.HasIndex(new[] { "CredencialId" }, "IX_ChaveAcesso_CredencialId")
+                    .IsUnique();
+
+                b.ToTable("ChaveAcesso");
+            });
+
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Convite", b =>
             {
                 b.Property<Guid>("Id")
@@ -148,6 +221,54 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "EmpresaId", "EmailNormalizado" }, "IX_Convite_Empresa_Email");
 
                 b.ToTable("Convite");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.LoginExterno", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("ChaveFornecedor")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("varbinary(1024)");
+
+                b.Property<DateTime>("CriadoEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<string>("Email")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("Fornecedor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<DateTime?>("RemovidoEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<DateTime?>("UltimaUtilizacaoEm")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<Guid>("UtilizadorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UtilizadorId");
+
+                b.HasIndex(new[] { "Fornecedor", "ChaveFornecedor" }, "IX_LoginExterno_Chave")
+                    .IsUnique();
+
+                b.ToTable("LoginExterno");
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>
@@ -369,6 +490,16 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("FK_Acesso_Perfil");
             });
 
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.ChaveAcesso", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Utilizador", null)
+                    .WithMany()
+                    .HasForeignKey("UtilizadorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_ChaveAcesso_Utilizador");
+            });
+
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Convite", b =>
             {
                 b.HasOne("Simansoft.SiGestao.Core.Identidade.Utilizador", null)
@@ -390,6 +521,16 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("EmpresaId", "PerfilId")
                     .HasPrincipalKey("EmpresaId", "Id")
                     .HasConstraintName("FK_Convite_Perfil");
+            });
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.LoginExterno", b =>
+            {
+                b.HasOne("Simansoft.SiGestao.Core.Identidade.Utilizador", null)
+                    .WithMany()
+                    .HasForeignKey("UtilizadorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("FK_LoginExterno_Utilizador");
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Identidade.Perfil", b =>

@@ -9,7 +9,7 @@ using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as datas em UTC, a versão e o isolamento entre empresas.
+/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as formas de entrar (chaves de acesso e logins externos), as datas em UTC, a versão e o isolamento entre empresas.
 /// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.
 /// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».</summary>
 [CLSCompliant(false)]
@@ -91,6 +91,29 @@ public abstract class SiGestaoDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_Convite_ConvidadoPor");
         convite.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Convite.EmailNormalizado)], "IX_Convite_Empresa_Email");
+        modelBuilder.Entity<ChaveAcesso>(c =>
+        {
+            c.Property(x => x.Id).ValueGeneratedNever();
+            c.Property(x => x.CredencialId).HasMaxLength(1024);
+            c.Property(x => x.Aaguid).HasMaxLength(16);
+            c.Property(x => x.Transportes).HasMaxLength(200);
+            c.Property(x => x.Nome).HasMaxLength(100);
+            c.HasOne<Utilizador>().WithMany().HasForeignKey(x => x.UtilizadorId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_ChaveAcesso_Utilizador");
+            c.HasIndex(x => x.CredencialId, "IX_ChaveAcesso_CredencialId").IsUnique();
+        });
+        modelBuilder.Entity<LoginExterno>(l =>
+        {
+            l.Property(x => x.Id).ValueGeneratedNever();
+            l.Property(x => x.Fornecedor).HasMaxLength(20);
+            l.Property(x => x.ChaveFornecedor).HasMaxLength(1024);
+            l.Property(x => x.Email).HasMaxLength(256);
+            l.HasOne<Utilizador>().WithMany().HasForeignKey(x => x.UtilizadorId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_LoginExterno_Utilizador");
+            l.HasIndex(x => new { x.Fornecedor, x.ChaveFornecedor }, "IX_LoginExterno_Chave").IsUnique();
+        });
     }
 
     /// <inheritdoc />

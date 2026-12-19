@@ -171,6 +171,47 @@ var respostaAssercao = autenticador.CriarAssercao(opcoesPedido); // JSON de Make
 - **Uma instância por credencial.** Para outro autenticador, cria-se outra instância. Liberta-se com `using` (a chave privada fica só na instância).
 - **Não é seguro entre threads.** Usa-se a instância a partir de uma thread de cada vez.
 
+**Externos** (`Externos/EmissorOidcFalso`): `EmissorOidcFalso` emite ID tokens RS256 e serve, por um `HttpMessageHandler`, os metadados, o JWKS e o Graph do Facebook, para testar a validação de tokens sem chamar nenhum fornecedor real. Nenhum teste chama um fornecedor real (Google, Apple, Microsoft ou Facebook): os pedidos vão para o handler, e uma URL que não esteja na lista responde 404. Os testes estão em `tests/Simansoft.SiGestao.Testing.Tests/Externos/EmissorOidcFalsoTests.cs` e correm sem Docker nem rede.
+
+- **Emissores.** `EmissorGoogle` (`https://accounts.google.com`), `EmissorApple` (`https://appleid.apple.com`) e `EmissorFacebookLimitado` (`https://www.facebook.com`) são constantes. `EmissorMicrosoft(Guid inquilino)` devolve `https://login.microsoftonline.com/{inquilino}/v2.0`. Cada instância tem uma chave RSA 2048 com `kid` aleatório; o emissor é `IDisposable` e liberta a chave no `Dispose`.
+- **`EmitirToken(emissor, audiencia, sujeito, afirmacoes?, emitidoEm?)`.** Devolve um JWT RS256 com `iss`, `aud` e `sub`, e `iat` e `nbf` iguais a `emitidoEm` (por omissão, a hora do `TimeProvider` recebido no construtor). O `exp` é uma hora depois. As `afirmacoes` (`nonce`, `email_verified`, `tid`, `oid`, ...) juntam-se tal como vêm; o `tid` e o `oid` não se põem sozinhos. Para testar um token expirado, passa-se um `emitidoEm` de duas horas atrás.
+- **`CriarHandler()`.** Devolve um handler novo por chamada, ligado ao estado do emissor (chave e tokens do Facebook). As URLs servidas são:
+
+| URL | Resposta |
+|---|---|
+| `https://accounts.google.com/.well-known/openid-configuration` | Metadados com `issuer` da Google |
+| `https://appleid.apple.com/.well-known/openid-configuration` | Metadados com `issuer` da Apple |
+| `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration` | Metadados com `issuer` `https://login.microsoftonline.com/{tenantid}/v2.0`, como o real; o validador põe o `ValidIssuer` com `EmissorMicrosoft(inquilino)` |
+| `https://limited.facebook.com/.well-known/openid-configuration` (com ou sem `/` final) | Metadados do Facebook Limited Login |
+| `jwks_uri` de cada emissor (`https://jwks.exemplo.test/keys`) | JWKS com a chave pública (`kty`, `use`, `kid`, `alg`, `n`, `e`) |
+| `https://graph.facebook.com/<versão>/debug_token` e `/me` | Graph falso, descrito abaixo |
+
+Qualquer outra URL responde 404. Uma URL de metadados diferente da lista dá 404, e o teste falha logo.
+
+- **Graph do Facebook.** `AppIdFacebook` é `app-de-teste`, e `SegredoFacebook` é aleatório por instância; nenhum segredo fica escrito no código. `EmitirTokenFacebook(id, nome?, email?, appId?, emitidoEm?, semEmitidoEm?, idNoMe?)` devolve um token opaco, guardado no emissor, que o Graph falso aceita:
+  - `debug_token?input_token=…&access_token=<AppIdFacebook>|<SegredoFacebook>`: com o `access_token` errado, responde 400. Com um token conhecido, 200 e `data` com `app_id`, `is_valid`, `user_id`, `issued_at` (sai com `semEmitidoEm`) e `expires_at`. Um token desconhecido dá `is_valid` falso. O `appId` serve para testar um token de outra app.
+  - `me?fields=…&access_token=…&appsecret_proof=…`: a prova é o HMAC-SHA256 do token com o `SegredoFacebook`, em hexadecimal minúsculo. Sem prova ou com prova errada, 400 com o `error` do Graph. Senão, 200 com `id` (o `idNoMe`, se indicado), `name` e `email`; os valores nulos ficam de fora.
+
+Exemplo, com o `ConfigurationManager` do Microsoft.IdentityModel:
+
+```csharp
+using var emissor = new EmissorOidcFalso();
+var gestor = new ConfigurationManager<OpenIdConnectConfiguration>(
+    "https://accounts.google.com/.well-known/openid-configuration",
+    new OpenIdConnectConfigurationRetriever(),
+    new HttpDocumentRetriever(new HttpClient(emissor.CriarHandler())));
+var configuracao = await gestor.GetConfigurationAsync(ct);
+
+var token = emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "cliente-teste", "utilizador-1");
+var resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
+{
+    ValidIssuer = EmissorOidcFalso.EmissorGoogle,
+    ValidAudience = "cliente-teste",
+    IssuerSigningKeys = configuracao.SigningKeys,
+});
+Assert.True(resultado.IsValid);
+```
+
 ## Concorrência do numerador
 
 O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador não repete nem salta números com escritas em simultâneo. Usa o `BaseTeste` (`tests/Simansoft.SiGestao.Core.Tests/Dados/`), que cria as empresas A (`Africa/Maputo`) e B (`Europe/Lisbon`) numa base com nome único.

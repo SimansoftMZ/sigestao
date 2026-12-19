@@ -10,7 +10,7 @@ public class FormasEntradaPersistenciaTests(ContentoresSgbd contentores)
 {
     private static readonly DateTime Momento = new(2026, 12, 19, 10, 0, 0, DateTimeKind.Utc);
 
-    private static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string email = "ana@exemplo.test")
+    internal static async Task<Utilizador> GravarUtilizadorAsync(BaseTeste bd, string email = "ana@exemplo.test")
     {
         var utilizador = new Utilizador("Ana", email);
         await using var contexto = bd.Abrir(null);
@@ -19,10 +19,10 @@ public class FormasEntradaPersistenciaTests(ContentoresSgbd contentores)
         return utilizador;
     }
 
-    private static ChaveAcesso NovaChave(Guid utilizadorId, byte[] credencial, long contador = 1) =>
+    internal static ChaveAcesso NovaChave(Guid utilizadorId, byte[] credencial, long contador = 1) =>
         new(utilizadorId, credencial, [9, 9], contador, "usb", new byte[16], true, false, true, [1], [2], "Chave", Momento);
 
-    private static async Task<ChaveAcesso> GravarChaveAsync(BaseTeste bd, Guid utilizadorId, byte[] credencial, long contador = 1)
+    internal static async Task<ChaveAcesso> GravarChaveAsync(BaseTeste bd, Guid utilizadorId, byte[] credencial, long contador = 1)
     {
         var chave = NovaChave(utilizadorId, credencial, contador);
         await using var contexto = bd.Abrir(null);
@@ -31,7 +31,7 @@ public class FormasEntradaPersistenciaTests(ContentoresSgbd contentores)
         return chave;
     }
 
-    private static async Task<LoginExterno> GravarLoginAsync(BaseTeste bd, Guid utilizadorId, string chave, string fornecedor = "Google", bool removido = false)
+    internal static async Task<LoginExterno> GravarLoginAsync(BaseTeste bd, Guid utilizadorId, string chave, string fornecedor = "Google", bool removido = false)
     {
         var login = new LoginExterno(utilizadorId, fornecedor, chave, "ana@exemplo.test", Momento);
         if (removido)

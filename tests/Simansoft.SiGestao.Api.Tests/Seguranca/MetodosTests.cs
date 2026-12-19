@@ -17,7 +17,7 @@ public class MetodosTests(ContentoresSgbd contentores)
         Assert.Equal(200, (int)resposta.StatusCode);
         using var corpo = await HostApi.LerAsync(resposta);
         Assert.True(corpo.RootElement.GetProperty("palavraPasse").GetBoolean());
-        Assert.False(corpo.RootElement.GetProperty("passkeys").GetBoolean());
+        Assert.False(corpo.RootElement.GetProperty("chavesAcesso").GetBoolean());
         Assert.Empty(corpo.RootElement.GetProperty("fornecedores").EnumerateArray());
     }
 
@@ -35,7 +35,7 @@ public class MetodosTests(ContentoresSgbd contentores)
         Assert.DoesNotContain(host.Logs.Registos, r => r.Mensagem.Contains(HostApi.SegredoFacebookDeTeste, StringComparison.Ordinal));
         using var corpo = await HostApi.LerAsync(resposta);
         Assert.True(corpo.RootElement.GetProperty("palavraPasse").GetBoolean());
-        Assert.True(corpo.RootElement.GetProperty("passkeys").GetBoolean());
+        Assert.True(corpo.RootElement.GetProperty("chavesAcesso").GetBoolean());
         var fornecedores = corpo.RootElement.GetProperty("fornecedores").EnumerateArray()
             .Select(f => (f.GetProperty("fornecedor").GetString(), string.Join(" ", f.GetProperty("clientIds").EnumerateArray().Select(c => c.GetString()))))
             .ToList();

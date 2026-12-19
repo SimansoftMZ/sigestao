@@ -23,6 +23,7 @@ public partial class OpenApiTests
     private const string Eu = "/v1/seguranca/eu";
     private const string Metodos = "/v1/seguranca/autenticacao/metodos";
     private const string MudarPalavraPasse = "/v1/seguranca/eu/palavra-passe";
+    private const string MetodosEu = "/v1/seguranca/eu/metodos";
     private const string PedirConfirmacaoEmail = "/v1/seguranca/eu/email/confirmar";
     private const string ConfirmarEmail = "/v1/seguranca/autenticacao/confirmar-email";
 
@@ -65,6 +66,8 @@ public partial class OpenApiTests
         Assert.Equal("bearer", bearer.GetProperty("scheme").GetString());
         Assert.True(Operacao(documento, Eu, "get").TryGetProperty("security", out _));
         Assert.True(Operacao(documento, MudarPalavraPasse, "post").TryGetProperty("security", out _));
+        Assert.True(Operacao(documento, MetodosEu, "get").TryGetProperty("security", out _));
+        Assert.True(Operacao(documento, MudarPalavraPasse, "delete").TryGetProperty("security", out _));
         Assert.False(Operacao(documento, Entrar, "post").TryGetProperty("security", out _));
         Assert.False(Operacao(documento, Renovar, "post").TryGetProperty("security", out _));
     }
@@ -104,6 +107,8 @@ public partial class OpenApiTests
         Assert.Equal([200, 429], Estados(Operacao(documento, Metodos, "get")));
         Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, Eu, "get")));
         Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "post")));
+        Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, MetodosEu, "get")));
+        Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "delete")));
     }
 
     [Fact]

@@ -15,6 +15,8 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     public enum Via
     {
         Mudar,
+        Definir,
+        Retirar,
         Acessos,
         Utilizadores,
     }
@@ -32,7 +34,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Sgbds.Com(Via.Acessos, Via.Utilizadores);
 
     public static IEnumerable<TheoryDataRow<string, Via>> CasosTodasAsVias =>
-        Sgbds.Com(Via.Mudar, Via.Acessos, Via.Utilizadores);
+        Sgbds.Com(Via.Mudar, Via.Definir, Via.Retirar, Via.Acessos, Via.Utilizadores);
 
     public static IEnumerable<TheoryDataRow<string, SemAviso>> CasosSemAviso =>
         Sgbds.Com(SemAviso.PorConfirmar, SemAviso.LimiteEsgotado);
@@ -62,6 +64,34 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
                 "/v1/seguranca/eu/palavra-passe",
                 acesso,
                 corpo: JsonContent.Create(new PedidoMudarPalavraPasse(HostApi.PalavraPasseDeTeste, PalavraPasseNova), SiGestaoJsonContext.Default.PedidoMudarPalavraPasse));
+        }
+        else if (via is Via.Definir or Via.Retirar)
+        {
+            alvo = await host.CriarUtilizadorAsync();
+            if (confirmar)
+            {
+                await host.ConfirmarEmailAsync(alvo.Id);
+            }
+
+            var (acesso, _) = await host.ObterTokensAsync(alvo);
+            if (via == Via.Definir)
+            {
+                await host.RetirarHashNaBaseAsync(alvo.Id);
+                resposta = await host.PedidoAsync(
+                    HttpMethod.Post,
+                    "/v1/seguranca/eu/palavra-passe",
+                    acesso,
+                    corpo: JsonContent.Create(new PedidoMudarPalavraPasse(null, PalavraPasseNova), SiGestaoJsonContext.Default.PedidoMudarPalavraPasse));
+            }
+            else
+            {
+                await host.GravarChaveAcessoAsync(alvo.Id);
+                resposta = await host.PedidoAsync(
+                    HttpMethod.Delete,
+                    "/v1/seguranca/eu/palavra-passe",
+                    acesso,
+                    corpo: JsonContent.Create(new PedidoRetirarPalavraPasse(HostApi.PalavraPasseDeTeste), SiGestaoJsonContext.Default.PedidoRetirarPalavraPasse));
+            }
         }
         else
         {
@@ -99,7 +129,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task MudarPalavraPasse_EmailConfirmado_Avisa(string sgbd)
     {
-        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
 
         var utilizador = await MudarAsync(host, Via.Mudar, confirmar: true);
         var mensagem = await EsperarAsync(host);
@@ -109,10 +139,36 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task DefinirPalavraPasse_EmailConfirmado_Avisa(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.Definir, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("palavra-passe-definida", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RetirarPalavraPasse_EmailConfirmado_Avisa(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.Retirar, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("palavra-passe-retirada", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+    }
+
+    [Theory]
     [MemberData(nameof(CasosAdministrador))]
     public async Task RedefinirPalavraPasse_PeloAdministrador_AvisaComAutor(string sgbd, Via via)
     {
-        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
 
         var alvo = await MudarAsync(host, via, confirmar: true);
         var mensagem = await EsperarAsync(host);
@@ -126,7 +182,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     [MemberData(nameof(CasosTodasAsVias))]
     public async Task Avisos_EmailPorConfirmar_NaoAvisa(string sgbd, Via via)
     {
-        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
 
         await MudarAsync(host, via, confirmar: false);
 

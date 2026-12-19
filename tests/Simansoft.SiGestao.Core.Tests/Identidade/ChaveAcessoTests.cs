@@ -90,6 +90,32 @@ public class ChaveAcessoTests
     }
 
     [Fact]
+    public void Construtor_ArraysAlteradosDepois_EntidadeNaoMuda()
+    {
+        var a = new Args();
+        var c = Criar(x =>
+        {
+            x.CredencialId = a.CredencialId;
+            x.ChavePublica = a.ChavePublica;
+            x.Aaguid = a.Aaguid;
+            x.ObjectoAtestacao = a.ObjectoAtestacao;
+            x.ClientDataJson = a.ClientDataJson;
+        });
+
+        a.CredencialId![0] = 99;
+        a.ChavePublica![0] = 99;
+        a.Aaguid[0] = 99;
+        a.ObjectoAtestacao![0] = 99;
+        a.ClientDataJson![0] = 99;
+
+        Assert.Equal([1, 2, 3], c.CredencialId);
+        Assert.Equal([4, 5], c.ChavePublica);
+        Assert.Equal(new byte[16], c.Aaguid);
+        Assert.Equal([6], c.ObjectoAtestacao);
+        Assert.Equal([7], c.ClientDataJson);
+    }
+
+    [Fact]
     public void Construtor_ContadorUintMax_Aceita()
     {
         var c = Criar(a => a.Contador = uint.MaxValue);

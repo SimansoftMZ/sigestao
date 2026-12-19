@@ -99,7 +99,7 @@ internal static class AutenticacaoEndpoints
             fornecedores.Add(new(nameof(FormaEntrada.Facebook), [facebook.AppId]));
         }
 
-        return new RespostaMetodosAutenticacao(true, o.Passkeys is not null, fornecedores);
+        return new RespostaMetodosAutenticacao(true, o.ChavesAcesso is not null, fornecedores);
     }
 
     private static async Task<IResult> RecuperarAsync(PedidoRecuperarPalavraPasse pedido, UserManager<Utilizador> utilizadores, LimitesPedidos limites, FilaEmail fila, OpcoesEmail opcoes, HttpContext contexto)

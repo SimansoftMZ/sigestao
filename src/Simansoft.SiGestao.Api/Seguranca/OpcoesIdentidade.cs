@@ -9,7 +9,7 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Opções <c>Identidade:*</c>: o auto-registo (desligado por omissão), o limite de registos concluídos por IP e por dia e as formas de entrar; estas são nulas quando desligadas.</summary>
 internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPorIpPorDia = 5)
 {
-    public OpcoesPasskeys? Passkeys { get; init; }
+    public OpcoesChavesAcesso? ChavesAcesso { get; init; }
 
     public OpcoesClientIds? Google { get; init; }
 
@@ -21,7 +21,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
 
     public bool Activa(FormaEntrada forma) => forma switch
     {
-        FormaEntrada.Passkeys => Passkeys is not null,
+        FormaEntrada.ChaveAcesso => ChavesAcesso is not null,
         FormaEntrada.Microsoft => Microsoft is not null,
         FormaEntrada.Google => Google is not null,
         FormaEntrada.Apple => Apple is not null,
@@ -50,7 +50,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
         configuracao ??= new ConfigurationBuilder().Build();
         return new OpcoesIdentidade(autoRegisto, limite)
         {
-            Passkeys = LerPasskeys(configuracao),
+            ChavesAcesso = LerChavesAcesso(configuracao),
             Google = LerLista(configuracao, "Identidade:Externos:Google:ClientIds") is { } google ? new OpcoesClientIds(google) : null,
             Apple = LerLista(configuracao, "Identidade:Externos:Apple:ClientIds") is { } apple ? new OpcoesClientIds(apple) : null,
             Microsoft = LerMicrosoft(configuracao),
@@ -67,7 +67,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
     private static List<string>? LerLista(IConfiguration configuracao, string chave)
     {
         var seccao = configuracao.GetSection(chave);
-        if (seccao.Value is not null)
+        if (!string.IsNullOrWhiteSpace(seccao.Value))
         {
             throw Invalida(chave, "tem de ser uma lista, com um valor por posição (:0, :1, …)");
         }
@@ -86,7 +86,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
         return itens.Count == 0 ? null : itens;
     }
 
-    private static OpcoesPasskeys? LerPasskeys(IConfiguration configuracao)
+    private static OpcoesChavesAcesso? LerChavesAcesso(IConfiguration configuracao)
     {
         const string ChaveOrigens = "Identidade:Passkeys:Origens";
         var dominio = Texto(configuracao, "Identidade:Passkeys:Dominio");
@@ -114,6 +114,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
             var web = Uri.TryCreate(origem, UriKind.Absolute, out var uri)
                 && uri.Scheme == Uri.UriSchemeHttps
                 && origem == uri.GetLeftPart(UriPartial.Authority)
+                && uri.UserInfo.Length == 0
                 && (uri.Host == dominio || uri.Host.EndsWith("." + dominio, StringComparison.Ordinal));
             if (!android && !web)
             {
@@ -121,7 +122,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
             }
         }
 
-        return new OpcoesPasskeys(dominio, origens);
+        return new OpcoesChavesAcesso(dominio, origens);
     }
 
     private static OpcoesMicrosoft? LerMicrosoft(IConfiguration configuracao)
@@ -134,7 +135,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
             return texto is null ? null : throw Invalida(ChaveInquilinos, "só se usa com Identidade:Externos:Microsoft:ClientId");
         }
 
-        if (!Guid.TryParse(clientId, out _))
+        if (!Guid.TryParseExact(clientId, "D", out _))
         {
             throw Invalida("Identidade:Externos:Microsoft:ClientId", "tem de ser um GUID");
         }
@@ -142,7 +143,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
         var inquilinos = new List<Guid>();
         foreach (var inquilino in texto ?? [])
         {
-            inquilinos.Add(Guid.TryParse(inquilino, out var guid) ? guid : throw Invalida(ChaveInquilinos, "só pode ter GUID"));
+            inquilinos.Add(Guid.TryParseExact(inquilino, "D", out var guid) ? guid : throw Invalida(ChaveInquilinos, "só pode ter GUID"));
         }
 
         return new OpcoesMicrosoft(clientId, inquilinos);
@@ -169,7 +170,7 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
 }
 
 /// <summary>Passkeys: o domínio (RP ID) e as origens aceites.</summary>
-internal sealed record OpcoesPasskeys(string Dominio, IReadOnlyList<string> Origens);
+internal sealed record OpcoesChavesAcesso(string Dominio, IReadOnlyList<string> Origens);
 
 /// <summary>Client IDs aceites de um fornecedor externo (Google, Apple).</summary>
 internal sealed record OpcoesClientIds(IReadOnlyList<string> ClientIds);

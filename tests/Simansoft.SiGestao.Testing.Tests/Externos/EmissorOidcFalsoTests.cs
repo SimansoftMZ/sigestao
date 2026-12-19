@@ -16,7 +16,7 @@ public sealed class EmissorOidcFalsoTests : IDisposable
 {
     private const string Audiencia = "cliente-teste";
     private static readonly Guid Inquilino = Guid.Parse("11111111-2222-3333-4444-555555555555");
-    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly EmissorOidcFalso _emissor = new();
 

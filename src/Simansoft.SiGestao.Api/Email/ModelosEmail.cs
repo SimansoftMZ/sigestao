@@ -23,6 +23,12 @@ internal static class ModelosEmail
     public static MensagemEmail PalavraPasseMudada(string destinatario, string nome) =>
         Aviso("palavra-passe-mudada", destinatario, "A sua palavra-passe foi mudada", nome, "A sua palavra-passe foi mudada.");
 
+    public static MensagemEmail PalavraPasseDefinida(string destinatario, string nome) =>
+        Aviso("palavra-passe-definida", destinatario, "Foi definida uma palavra-passe na sua conta", nome, "Foi definida uma palavra-passe na sua conta.");
+
+    public static MensagemEmail PalavraPasseRetirada(string destinatario, string nome) =>
+        Aviso("palavra-passe-retirada", destinatario, "A palavra-passe da sua conta foi retirada", nome, "A palavra-passe da sua conta foi retirada.");
+
     public static MensagemEmail PalavraPasseRedefinida(string destinatario, string nome, string autor) =>
         Aviso("palavra-passe-redefinida", destinatario, "A sua palavra-passe foi redefinida", nome, $"A sua palavra-passe foi redefinida por {autor}.");
 

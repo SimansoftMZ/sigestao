@@ -59,7 +59,7 @@ internal static class PedidoMiddleware
     }
 
     // Sem afirmação legível, não é recente.
-    private static bool EntrouHaPouco(HttpContext ctx) =>
+    internal static bool EntrouHaPouco(HttpContext ctx) =>
         long.TryParse(ctx.User.FindFirstValue(FabricaPrincipaisUtilizador.MomentoEntrada), NumberStyles.None, CultureInfo.InvariantCulture, out var momento)
         && ctx.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeSeconds() - momento <= 600;
 

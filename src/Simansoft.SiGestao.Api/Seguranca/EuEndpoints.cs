@@ -18,9 +18,12 @@ using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
 
-/// <summary>Endpoints do próprio utilizador: <c>GET eu</c> e <c>POST eu/palavra-passe</c>; valem com a palavra-passe temporária.</summary>
+/// <summary>Endpoints do próprio utilizador: <c>GET eu</c>, <c>POST eu/palavra-passe</c> e o email valem com a palavra-passe temporária; <c>GET eu/metodos</c> e <c>DELETE eu/palavra-passe</c> não.</summary>
 internal static class EuEndpoints
 {
+    private const string MensagemConflito = "A conta foi alterada entretanto. Tente de novo.";
+    private const string MensagemBloqueada = "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
+
     public static void MapEu(this RouteGroupBuilder v1)
     {
         var grupo = v1.MapGroup("/seguranca/eu").Exigir(new ExigenciaPedido { PermitePalavraPasseTemporaria = true }).WithTags("Segurança — Eu");
@@ -40,6 +43,139 @@ internal static class EuEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ExigeEnvioEmail();
+
+        // Grupo à parte: com a palavra-passe temporária não se vêem nem se retiram formas de entrar.
+        var formas = v1.MapGroup("/seguranca/eu").Exigir(new ExigenciaPedido()).WithTags("Segurança — Eu");
+        formas.MapGet("/metodos", MetodosAsync)
+            .WithSummary("Ver as formas de entrar")
+            .WithDescription("Devolve se a conta tem palavra-passe e as chaves de acesso e logins externos activos que contam na instalação.")
+            .Produces<RespostaMetodosEu>(StatusCodes.Status200OK);
+        formas.MapDelete("/palavra-passe", RetirarPalavraPasseAsync)
+            .WithSummary("Retirar a palavra-passe")
+            .WithDescription("Retira a palavra-passe se a conta ficar com outra forma de entrar; exige sessão recente e devolve um novo par de tokens.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ExigeSessaoRecente();
+    }
+
+    private static async Task<IResult> MetodosAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, OpcoesIdentidade opcoes, CancellationToken ct)
+    {
+        _ = Guid.TryParse(utilizadores.GetUserId(quem), out var id);
+        var palavraPasse = await contexto.Set<Utilizador>().AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => (bool?)(u.HashPalavraPasse != null))
+            .FirstOrDefaultAsync(ct);
+        if (palavraPasse is null)
+        {
+            return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
+        }
+
+        IReadOnlyList<RespostaChaveAcesso> chaves = opcoes.ChavesAcesso is null
+            ? []
+            : await contexto.Set<ChaveAcesso>().AsNoTracking()
+                .Where(c => c.UtilizadorId == id)
+                .OrderBy(c => c.CriadaEm).ThenBy(c => c.Id)
+                .Select(c => new RespostaChaveAcesso(c.Id, c.Nome, c.CriadaEm, c.UltimaUtilizacaoEm))
+                .ToListAsync(ct);
+
+        // Poucas linhas: o filtro por fornecedor faz-se em memória.
+        var logins = await contexto.Set<LoginExterno>().AsNoTracking()
+            .Where(l => l.UtilizadorId == id && l.RemovidoEm == null)
+            .OrderBy(l => l.CriadoEm).ThenBy(l => l.Id)
+            .Select(l => new RespostaLoginExterno(l.Id, l.Fornecedor, l.Email, l.CriadoEm, l.UltimaUtilizacaoEm))
+            .ToListAsync(ct);
+        var activos = opcoes.FornecedoresActivos;
+        return TypedResults.Ok(new RespostaMetodosEu(palavraPasse.Value, chaves, [.. logins.Where(l => activos.Contains(l.Fornecedor))]));
+    }
+
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, Description = "A conta foi alterada entretanto ou ficaria sem outra forma de entrar.")]
+    private static async Task<IResult> RetirarPalavraPasseAsync(
+        [FromBody] PedidoRetirarPalavraPasse pedido,
+        ClaimsPrincipal quem,
+        SiGestaoDbContext contexto,
+        UserManager<Utilizador> utilizadores,
+        SignInManager<Utilizador> sessoes,
+        IPasswordHasher<Utilizador> cifrador,
+        OpcoesIdentidade opcoes,
+        FilaEmail fila,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(pedido.PalavraPasseActual))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe actual.");
+        }
+
+        if (await utilizadores.GetUserAsync(quem) is not { } utilizador)
+        {
+            return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
+        }
+
+        if (utilizador.HashPalavraPasse is not { } conferido)
+        {
+            return Recusar(StatusCodes.Status409Conflict, "A conta não tem palavra-passe.");
+        }
+
+        if (await utilizadores.IsLockedOutAsync(utilizador))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, MensagemBloqueada);
+        }
+
+        if (cifrador.VerifyHashedPassword(utilizador, conferido, pedido.PalavraPasseActual) == PasswordVerificationResult.Failed)
+        {
+            await utilizadores.AccessFailedAsync(utilizador);
+            return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe actual está errada.");
+        }
+
+        Utilizador? retirado = null;
+        var recusa = await contexto.Database.CreateExecutionStrategy().ExecuteAsync<IResult?>(async ct =>
+        {
+            contexto.ChangeTracker.Clear();
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(ct);
+            try
+            {
+                var relido = await GestorFormasEntrada.BloquearParaRetirarAsync(contexto, utilizador.Id, opcoes.ChavesAcesso is not null, opcoes.FornecedoresActivos, ct);
+                if (!string.Equals(relido.HashPalavraPasse, conferido, StringComparison.Ordinal))
+                {
+                    return Recusar(StatusCodes.Status409Conflict, MensagemConflito);
+                }
+
+                var resultado = await utilizadores.RemovePasswordAsync(relido);
+                if (!resultado.Succeeded)
+                {
+                    return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
+                        ? Recusar(StatusCodes.Status409Conflict, MensagemConflito)
+                        : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
+                }
+
+                await transaccao.CommitAsync(ct);
+                retirado = relido;
+                return null;
+            }
+            catch (InvalidOperationException e) when (e.Message == GestorFormasEntrada.MensagemUltimaFormaEntrada)
+            {
+                return Recusar(StatusCodes.Status409Conflict, e.Message);
+            }
+            catch (ArgumentException e) when (e.ParamName == "utilizadorId")
+            {
+                return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
+            }
+        }, ct);
+        if (recusa is not null)
+        {
+            return recusa;
+        }
+
+        fila.Avisar(retirado!, e => ModelosEmail.PalavraPasseRetirada(e, retirado!.Nome));
+        return await EntrarComTokensAsync(sessoes, retirado!, quem);
+    }
+
+    // Definir e retirar não são entrar: o momento de entrada mantém-se.
+    private static async Task<IResult> EntrarComTokensAsync(SignInManager<Utilizador> sessoes, Utilizador utilizador, ClaimsPrincipal quem)
+    {
+        var novo = await sessoes.CreateUserPrincipalAsync(utilizador);
+        FabricaPrincipaisUtilizador.CopiarMomento(quem, novo);
+        return TypedResults.SignIn(novo, authenticationScheme: IdentityConstants.BearerScheme);
     }
 
     private static async Task<IResult> PedirConfirmacaoEmailAsync(ClaimsPrincipal quem, UserManager<Utilizador> utilizadores, LimitesPedidos limites, FilaEmail fila, OpcoesEmail opcoes, HttpContext contexto)
@@ -99,26 +235,31 @@ internal static class EuEndpoints
         IPasswordHasher<Utilizador> cifrador,
         IUserStore<Utilizador> loja,
         FilaEmail fila,
+        HttpContext http,
         CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(pedido.PalavraPasseActual) || string.IsNullOrEmpty(pedido.PalavraPasseNova))
-        {
-            return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe actual e a nova.");
-        }
-
         if (await utilizadores.GetUserAsync(quem) is not { } utilizador)
         {
             return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
         }
 
+        if (utilizador.HashPalavraPasse is null)
+        {
+            return await DefinirPalavraPasseAsync(pedido, utilizador, quem, utilizadores, sessoes, fila, http);
+        }
+
+        if (string.IsNullOrEmpty(pedido.PalavraPasseActual) || string.IsNullOrEmpty(pedido.PalavraPasseNova))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe actual e a nova.");
+        }
+
         if (await utilizadores.IsLockedOutAsync(utilizador))
         {
-            return Recusar(StatusCodes.Status400BadRequest, "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.");
+            return Recusar(StatusCodes.Status400BadRequest, MensagemBloqueada);
         }
 
         // Confere-se sem gravar: o CheckPasswordAsync refaz e grava o hash antes de a nova ser validada.
-        if (utilizador.HashPalavraPasse is null
-            || cifrador.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, pedido.PalavraPasseActual) == PasswordVerificationResult.Failed)
+        if (cifrador.VerifyHashedPassword(utilizador, utilizador.HashPalavraPasse, pedido.PalavraPasseActual) == PasswordVerificationResult.Failed)
         {
             await utilizadores.AccessFailedAsync(utilizador);
             return Recusar(StatusCodes.Status400BadRequest, "A palavra-passe actual está errada.");
@@ -136,12 +277,49 @@ internal static class EuEndpoints
         if (!resultado.Succeeded)
         {
             return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
-                ? Recusar(StatusCodes.Status409Conflict, "A conta foi alterada entretanto. Tente de novo.")
+                ? Recusar(StatusCodes.Status409Conflict, MensagemConflito)
                 : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
         }
 
         fila.Avisar(utilizador, e => ModelosEmail.PalavraPasseMudada(e, utilizador.Nome));
         return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
+    }
+
+    // Conta sem palavra-passe: define-a, só com sessão recente e sem a actual.
+    private static async Task<IResult> DefinirPalavraPasseAsync(
+        PedidoMudarPalavraPasse pedido,
+        Utilizador utilizador,
+        ClaimsPrincipal quem,
+        UserManager<Utilizador> utilizadores,
+        SignInManager<Utilizador> sessoes,
+        FilaEmail fila,
+        HttpContext http)
+    {
+        if (!string.IsNullOrEmpty(pedido.PalavraPasseActual))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Esta conta não tem palavra-passe: deixe a actual em branco.");
+        }
+
+        if (string.IsNullOrEmpty(pedido.PalavraPasseNova))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe nova.");
+        }
+
+        if (!PedidoMiddleware.EntrouHaPouco(http))
+        {
+            return Recusar(StatusCodes.Status403Forbidden, "Entre de novo para continuar.");
+        }
+
+        var resultado = await utilizadores.AddPasswordAsync(utilizador, pedido.PalavraPasseNova);
+        if (!resultado.Succeeded)
+        {
+            return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
+                ? Recusar(StatusCodes.Status409Conflict, MensagemConflito)
+                : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
+        }
+
+        fila.Avisar(utilizador, e => ModelosEmail.PalavraPasseDefinida(e, utilizador.Nome));
+        return await EntrarComTokensAsync(sessoes, utilizador, quem);
     }
 
     private static ProblemHttpResult Recusar(int estado, string detalhe) => TypedResults.Problem(detalhe, statusCode: estado);

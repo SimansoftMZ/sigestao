@@ -152,6 +152,22 @@ public partial class ConvitesTests
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Aceitar_EmailSemConta_TokenTemMomentoEntrada(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        var c = await AcessosTests.PrepararAsync(host);
+        var (_, token) = await ConvidarComTokenAsync(host, c, NovoEmail());
+        using var aceite = await AceitarLinkAsync(host, token);
+        Assert.Equal(200, (int)aceite.StatusCode);
+        using var corpo = await HostApi.LerAsync(aceite);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/sessao-recente", corpo.RootElement.GetProperty("accessToken").GetString()!);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task Aceitar_ContaConfirmada_DaAcessoSemTokens(string sgbd)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);

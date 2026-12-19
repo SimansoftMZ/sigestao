@@ -42,8 +42,9 @@ public class LimitesIpTests
         aplicacao.UseSiGestao();
         var v1 = aplicacao.MapSiGestao();
         v1.MapGet("/teste/publico", () => "ok").AllowAnonymous().RequireRateLimiting("publico");
+        v1.MapGet("/teste/autenticado", () => "ok");
         v1.MapGet("/teste/sessao-recente", () => "ok").ExigeSessaoRecente();
-        v1.MapGet("/teste/forma-entrada", () => "ok").AllowAnonymous().ExigeFormaEntrada(FormaEntrada.Passkeys);
+        v1.MapGet("/teste/forma-entrada", () => "ok").AllowAnonymous().ExigeFormaEntrada(FormaEntrada.ChaveAcesso);
         aplicacao.MapOpenApi().AllowAnonymous();
         await aplicacao.StartAsync(TestContext.Current.CancellationToken);
         return aplicacao;
@@ -196,6 +197,20 @@ public class LimitesIpTests
         Assert.Contains("sessão recente", r403.GetProperty("description").GetString(), StringComparison.Ordinal);
         var r404 = caminhos.GetProperty("/v1/teste/forma-entrada").GetProperty("get").GetProperty("responses").GetProperty("404");
         Assert.Contains("Esta forma de entrar não está configurada nesta instalação.", r404.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/v1/teste/autenticado", "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar.")]
+    [InlineData("/v1/teste/sessao-recente", "Sem acesso à empresa, sem a permissão exigida ou com a palavra-passe temporária por mudar ou sem sessão recente (entrou há mais de 10 minutos).")]
+    public async Task Documento_Resposta403_TemOTextoExacto(string rota, string esperado)
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await aplicacao.GetTestClient().GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var documento = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var r403 = documento.RootElement.GetProperty("paths").GetProperty(rota).GetProperty("get").GetProperty("responses").GetProperty("403");
+        Assert.Equal(esperado, r403.GetProperty("description").GetString());
     }
 
     [Fact]

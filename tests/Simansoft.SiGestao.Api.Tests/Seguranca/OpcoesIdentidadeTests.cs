@@ -14,7 +14,7 @@ public class OpcoesIdentidadeTests
         Assert.False(opcoes.AutoRegisto);
         Assert.Equal(5, opcoes.RegistosPorIpPorDia);
         Assert.Equal(opcoes, OpcoesIdentidade.Ler(null));
-        Assert.Null(opcoes.Passkeys);
+        Assert.Null(opcoes.ChavesAcesso);
         Assert.Null(opcoes.Google);
         Assert.Null(opcoes.Apple);
         Assert.Null(opcoes.Microsoft);
@@ -27,8 +27,8 @@ public class OpcoesIdentidadeTests
     {
         var opcoes = OpcoesIdentidade.Ler(Configuracao(HostApi.ConfiguracaoFormasEntrada));
 
-        Assert.Equal("exemplo.co.mz", opcoes.Passkeys!.Dominio);
-        Assert.Equal(["https://app.exemplo.co.mz", "https://exemplo.co.mz:8443", "android:apk-key-hash:abc_DEF-123"], opcoes.Passkeys.Origens);
+        Assert.Equal("exemplo.co.mz", opcoes.ChavesAcesso!.Dominio);
+        Assert.Equal(["https://app.exemplo.co.mz", "https://exemplo.co.mz:8443", "android:apk-key-hash:abc_DEF-123"], opcoes.ChavesAcesso.Origens);
         Assert.Equal(["google-web.apps.googleusercontent.com", "google-android.apps.googleusercontent.com"], opcoes.Google!.ClientIds);
         Assert.Equal(HostApi.ClientIdMicrosoftDeTeste, opcoes.Microsoft!.ClientId);
         Assert.Equal([Guid.Parse(HostApi.InquilinoMicrosoftDeTeste)], opcoes.Microsoft.Inquilinos);
@@ -54,11 +54,17 @@ public class OpcoesIdentidadeTests
         Caso("Identidade:Passkeys:Origens", ("Identidade:Passkeys:Origens:0", "https://malexemplo.co.mz")),
         Caso("Identidade:Passkeys:Origens", ("Identidade:Passkeys:Origens:2", "android:apk-key-hash:")),
         Caso("Identidade:Passkeys:Origens", ("Identidade:Passkeys:Origens:2", "android:apk-key-hash:abc+/=")),
+        Caso("Identidade:Passkeys:Origens", ("Identidade:Passkeys:Origens:0", "https://utilizador@exemplo.co.mz")),
+        Caso("Identidade:Passkeys:Origens", ("Identidade:Passkeys:Origens:0", "https://utilizador:senha@app.exemplo.co.mz:8443")),
         Caso("Identidade:Externos:Google:ClientIds", ("Identidade:Externos:Google:ClientIds", null), ("Identidade:Externos:Google:ClientIds", "google-web")),
         Caso("Identidade:Externos:Google:ClientIds", ("Identidade:Externos:Google:ClientIds:1", string.Empty)),
         Caso("Identidade:Externos:Apple:ClientIds", ("Identidade:Externos:Apple:ClientIds", null), ("Identidade:Externos:Apple:ClientIds", "mz.co.exemplo.app")),
         Caso("Identidade:Externos:Apple:ClientIds", ("Identidade:Externos:Apple:ClientIds:0", string.Empty)),
         Caso("Identidade:Externos:Microsoft:ClientId", ("Identidade:Externos:Microsoft:ClientId", "nao-e-guid")),
+        Caso("Identidade:Externos:Microsoft:ClientId", ("Identidade:Externos:Microsoft:ClientId", "{" + HostApi.ClientIdMicrosoftDeTeste + "}")),
+        Caso("Identidade:Externos:Microsoft:ClientId", ("Identidade:Externos:Microsoft:ClientId", HostApi.ClientIdMicrosoftDeTeste.Replace("-", string.Empty, StringComparison.Ordinal))),
+        Caso("Identidade:Externos:Microsoft:Inquilinos", ("Identidade:Externos:Microsoft:Inquilinos:0", "{" + HostApi.InquilinoMicrosoftDeTeste + "}")),
+        Caso("Identidade:Externos:Microsoft:Inquilinos", ("Identidade:Externos:Microsoft:Inquilinos:0", HostApi.InquilinoMicrosoftDeTeste.Replace("-", string.Empty, StringComparison.Ordinal))),
         Caso("Identidade:Externos:Microsoft:Inquilinos", ("Identidade:Externos:Microsoft:Inquilinos:0", "nao-e-guid")),
         Caso("Identidade:Externos:Microsoft:Inquilinos", ("Identidade:Externos:Microsoft:Inquilinos", null), ("Identidade:Externos:Microsoft:Inquilinos", HostApi.InquilinoMicrosoftDeTeste)),
         Caso("Identidade:Externos:Microsoft:Inquilinos", ("Identidade:Externos:Microsoft:ClientId", null)),
@@ -91,6 +97,37 @@ public class OpcoesIdentidadeTests
         var excepcao = Assert.Throws<InvalidOperationException>(() => OpcoesIdentidade.Ler(Configuracao(valores)));
 
         Assert.Contains(chaveEsperada, excepcao.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Identidade:Passkeys:Origens", "")]
+    [InlineData("Identidade:Passkeys:Origens", "  ")]
+    [InlineData("Identidade:Externos:Google:ClientIds", "")]
+    [InlineData("Identidade:Externos:Google:ClientIds", "  ")]
+    [InlineData("Identidade:Externos:Apple:ClientIds", "")]
+    [InlineData("Identidade:Externos:Apple:ClientIds", "  ")]
+    [InlineData("Identidade:Externos:Microsoft:Inquilinos", "")]
+    [InlineData("Identidade:Externos:Microsoft:Inquilinos", "  ")]
+    public void Ler_ListaSoComValorVazio_ContaComoAusente(string chave, string valor)
+    {
+        var opcoes = OpcoesIdentidade.Ler(Configuracao([new(chave, valor)]));
+
+        Assert.Equal(new OpcoesIdentidade(), opcoes);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Ler_MicrosoftComInquilinosVazio_AceitaQualquerInquilino(string valor)
+    {
+        var opcoes = OpcoesIdentidade.Ler(Configuracao(
+        [
+            new("Identidade:Externos:Microsoft:ClientId", HostApi.ClientIdMicrosoftDeTeste),
+            new("Identidade:Externos:Microsoft:Inquilinos", valor),
+        ]));
+
+        Assert.Equal(HostApi.ClientIdMicrosoftDeTeste, opcoes.Microsoft!.ClientId);
+        Assert.Empty(opcoes.Microsoft.Inquilinos);
     }
 
     [Fact]

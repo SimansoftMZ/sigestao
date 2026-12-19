@@ -276,6 +276,22 @@ public partial class RegistoTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Concluir_TokenValido_TokenTemMomentoEntrada(string sgbd)
+    {
+        await using var host = await CriarHostAsync(sgbd);
+        using var registo = await RegistarAsync(host, NovoEmail(), NovoIp());
+        var token = LerToken(await EsperarAsync(host));
+        using var concluido = await ConcluirAsync(host, Pedido(token), NovoIp());
+        Assert.Equal(200, (int)concluido.StatusCode);
+        using var corpo = await HostApi.LerAsync(concluido);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/sessao-recente", corpo.RootElement.GetProperty("accessToken").GetString()!);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task Concluir_EmailQueGanhouConta_Responde409(string sgbd)
     {
         await using var host = await CriarHostAsync(sgbd);

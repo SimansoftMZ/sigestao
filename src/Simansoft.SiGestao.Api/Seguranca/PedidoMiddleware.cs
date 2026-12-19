@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 
 using Microsoft.AspNetCore.Authentication;
@@ -56,6 +57,11 @@ internal static class PedidoMiddleware
             await RecusarAsync(ctx, StatusCodes.Status415UnsupportedMediaType, "O corpo do pedido tem de ser application/json.");
         }
     }
+
+    // Sem afirmação legível, não é recente.
+    private static bool EntrouHaPouco(HttpContext ctx) =>
+        long.TryParse(ctx.User.FindFirstValue(FabricaPrincipaisUtilizador.MomentoEntrada), NumberStyles.None, CultureInfo.InvariantCulture, out var momento)
+        && ctx.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().ToUnixTimeSeconds() - momento <= 600;
 
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
@@ -130,6 +136,12 @@ internal static class PedidoMiddleware
         if (utilizador.MudarPalavraPasse && !exigencias.Any(e => e.PermitePalavraPasseTemporaria))
         {
             await RecusarAsync(ctx, StatusCodes.Status403Forbidden, "Tem de mudar a palavra-passe antes de continuar.");
+            return;
+        }
+
+        if (exigencias.Any(e => e.SessaoRecente) && !EntrouHaPouco(ctx))
+        {
+            await RecusarAsync(ctx, StatusCodes.Status403Forbidden, "Entre de novo para continuar.");
             return;
         }
 

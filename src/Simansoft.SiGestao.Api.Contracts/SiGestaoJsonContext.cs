@@ -34,6 +34,7 @@ namespace Simansoft.SiGestao.Api.Contracts;
 [JsonSerializable(typeof(PedidoAceitarConvite))]
 [JsonSerializable(typeof(PedidoRegisto))]
 [JsonSerializable(typeof(PedidoConcluirRegisto))]
+[JsonSerializable(typeof(RespostaMetodosAutenticacao))]
 [JsonSerializable(typeof(RespostaConvite))]
 [JsonSerializable(typeof(IReadOnlyList<RespostaConvite>))]
 public sealed partial class SiGestaoJsonContext : JsonSerializerContext

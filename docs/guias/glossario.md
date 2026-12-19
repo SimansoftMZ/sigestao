@@ -51,8 +51,9 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
-| Forma de entrar | — | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
-| Sessão recente | — | Sessão iniciada há menos de 10 minutos, exigida para acrescentar ou retirar formas de entrar |
+| Forma de entrar | `FormaEntrada` | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
+| Momento de entrada | `momento_entrada` | Afirmação dos tokens com o instante, em segundos Unix UTC, da última emissão de tokens que não é uma renovação; a renovação copia-a e não a refresca |
+| Sessão recente | — | Entrada feita há 10 minutos ou menos, medida pelo `momento_entrada`. É o que se exige para acrescentar ou retirar formas de entrar; sem ela, 403 «Entre de novo para continuar.» |
 | Registo de auditoria | `RegistoAuditoria` | Linha que diz quem criou, alterou ou apagou uma entidade, ou que evento de segurança aconteceu, quando e de onde; nunca se altera nem se apaga |
 | Autor | `AutorId` | Utilizador que fez a acção registada na auditoria; falta nas acções anónimas e do sistema |
 | Utilizador afectado | `AfectadoId` | Utilizador cuja conta a acção registada na auditoria toca |

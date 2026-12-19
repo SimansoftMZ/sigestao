@@ -516,4 +516,29 @@ public class SiGestaoJsonContextTests
         Assert.Equal("Africa/Maputo", documento.RootElement.GetProperty("fuso").GetString());
         Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoConcluirRegisto));
     }
+
+    [Fact]
+    public void IdaEVolta_RespostaMetodosAutenticacao_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaMetodosAutenticacao(true, true, [new("Google", ["cliente-1", "cliente-2"]), new("Apple", ["mz.co.exemplo.app"])]);
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaMetodosAutenticacao);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaMetodosAutenticacao);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(3, raiz.EnumerateObject().Count());
+        Assert.True(raiz.GetProperty("palavraPasse").GetBoolean());
+        Assert.True(raiz.GetProperty("passkeys").GetBoolean());
+        var fornecedores = raiz.GetProperty("fornecedores").EnumerateArray().ToList();
+        Assert.Equal(2, fornecedores.Count);
+        Assert.Equal(2, fornecedores[0].EnumerateObject().Count());
+        Assert.Equal("Google", fornecedores[0].GetProperty("fornecedor").GetString());
+        Assert.Equal(["cliente-1", "cliente-2"], fornecedores[0].GetProperty("clientIds").EnumerateArray().Select(e => e.GetString()));
+        Assert.NotNull(lida);
+        Assert.True(lida.PalavraPasse);
+        Assert.True(lida.Passkeys);
+        Assert.Equal("Apple", lida.Fornecedores[1].Fornecedor);
+        Assert.Equal(["mz.co.exemplo.app"], lida.Fornecedores[1].ClientIds);
+    }
 }

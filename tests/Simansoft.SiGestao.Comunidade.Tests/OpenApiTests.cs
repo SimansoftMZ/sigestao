@@ -21,6 +21,7 @@ public partial class OpenApiTests
     private const string Entrar = "/v1/seguranca/autenticacao/entrar";
     private const string Renovar = "/v1/seguranca/autenticacao/renovar";
     private const string Eu = "/v1/seguranca/eu";
+    private const string Metodos = "/v1/seguranca/autenticacao/metodos";
     private const string MudarPalavraPasse = "/v1/seguranca/eu/palavra-passe";
     private const string PedirConfirmacaoEmail = "/v1/seguranca/eu/email/confirmar";
     private const string ConfirmarEmail = "/v1/seguranca/autenticacao/confirmar-email";
@@ -100,6 +101,7 @@ public partial class OpenApiTests
         Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
         Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Entrar, "post")));
         Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Renovar, "post")));
+        Assert.Equal([200, 429], Estados(Operacao(documento, Metodos, "get")));
         Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, Eu, "get")));
         Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "post")));
     }

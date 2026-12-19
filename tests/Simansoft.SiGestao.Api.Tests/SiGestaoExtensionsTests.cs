@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
@@ -165,6 +166,22 @@ public class SiGestaoExtensionsTests
         var endpoint = aplicacao.MapGet("/x", () => "ok");
 
         Assert.Throws<ArgumentException>(() => endpoint.ExigePermissao(codigo));
+    }
+
+    [Fact]
+    public async Task MapSiGestao_FormaEntradaInvalida_LancaInvalidOperationException()
+    {
+        var construtor = WebApplication.CreateSlimBuilder();
+        construtor.WebHost.UseTestServer();
+        construtor.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Identidade:Passkeys:Origens:0"] = "https://app.exemplo.co.mz" });
+        construtor.Services.AddDbContext<ContextoApiTeste>(o => o.UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x"));
+        construtor.Services.AddSiGestao<ContextoApiTeste>();
+        await using var aplicacao = construtor.Build();
+        aplicacao.UseSiGestao();
+
+        var excepcao = Assert.Throws<InvalidOperationException>(() => aplicacao.MapSiGestao());
+
+        Assert.Contains("Identidade:Passkeys", excepcao.Message, StringComparison.Ordinal);
     }
 
     [Fact]

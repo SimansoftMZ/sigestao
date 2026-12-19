@@ -124,6 +124,22 @@ public class EuTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task MudarPalavraPasseAsync_Valida_TokenNovoTemMomentoEntrada(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        using var mudanca = await host.PedidoAsync(HttpMethod.Post, RotaPalavraPasse, acesso, corpo: Corpo(HostApi.PalavraPasseDeTeste, PalavraPasseNova));
+        Assert.Equal(200, (int)mudanca.StatusCode);
+        using var tokens = await HostApi.LerAsync(mudanca);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, "/v1/teste/sessao-recente", tokens.RootElement.GetProperty("accessToken").GetString()!);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task MudarPalavraPasseAsync_ActualErrada_Responde400ENaoMuda(string sgbd)
     {
         await using var host = await HostApi.CriarAsync(contentores, sgbd);

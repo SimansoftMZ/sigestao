@@ -35,6 +35,7 @@ public class ChaveAcessoTests
         { "contador", a => a.Contador = (long)uint.MaxValue + 1 },
         { "transportes", a => a.Transportes = new string('a', 201) },
         { "transportes", a => a.Transportes = "" },
+        { "transportes", a => a.Transportes = "usb\0" },
         { "aaguid", a => a.Aaguid = new byte[15] },
         { "aaguid", a => a.Aaguid = new byte[17] },
         { "nome", a => a.Nome = "" },

@@ -7,7 +7,7 @@ using Simansoft.SiGestao.Testing.Passkeys;
 
 namespace Simansoft.SiGestao.Testing.Tests.Passkeys;
 
-public sealed class AutenticadorPasskeyFalsoTests
+public sealed class AutenticadorPasskeyFalsoTests : IDisposable
 {
     private const string Origem = "https://sigestao.test";
 
@@ -20,13 +20,19 @@ public sealed class AutenticadorPasskeyFalsoTests
     public AutenticadorPasskeyFalsoTests()
     {
         _store.Adicionar(_utilizador);
-        _gestor = new UserManager<UtilizadorTeste>(_store, null, null, null, null, null, null, null, null);
+        _gestor = new UserManager<UtilizadorTeste>(_store, null!, null!, null!, null!, null!, null!, null!, null!);
         var opcoes = new IdentityPasskeyOptions
         {
             ServerDomain = "sigestao.test",
             ValidateOrigin = c => ValueTask.FromResult(c.Origin == Origem),
         };
         _handler = new PasskeyHandler<UtilizadorTeste>(_gestor, Options.Create(opcoes));
+    }
+
+    public void Dispose()
+    {
+        _gestor.Dispose();
+        _store.Dispose();
     }
 
     private async Task<PasskeyAttestationResult> RegistarAsync(AutenticadorPasskeyFalso autenticador)

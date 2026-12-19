@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Tests.Seguranca;
 
@@ -128,6 +129,20 @@ public class OpcoesIdentidadeTests
 
         Assert.Equal(HostApi.ClientIdMicrosoftDeTeste, opcoes.Microsoft!.ClientId);
         Assert.Empty(opcoes.Microsoft.Inquilinos);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FornecedoresActivos_ComOuSemConfiguracao_CoincideComActiva(bool configurados)
+    {
+        var opcoes = OpcoesIdentidade.Ler(Configuracao(configurados ? HostApi.ConfiguracaoFormasEntrada : []));
+
+        foreach (var nome in LoginExterno.Fornecedores)
+        {
+            Assert.Equal(opcoes.Activa(Enum.Parse<FormaEntrada>(nome)), opcoes.FornecedoresActivos.Contains(nome));
+            Assert.Equal(configurados, opcoes.FornecedoresActivos.Contains(nome));
+        }
     }
 
     [Fact]

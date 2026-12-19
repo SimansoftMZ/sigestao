@@ -351,6 +351,48 @@ public class FormasEntradaTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RetirarPalavraPasse_ContaBloqueada_Responde400SemConferirAPalavraPasse(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await host.GravarChaveAcessoAsync(utilizador.Id);
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        await host.BloquearAsync(utilizador.Id);
+        var antes = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Delete, RotaPalavraPasse, acesso, corpo: CorpoRetirar(HostApi.PalavraPasseDeTeste));
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.");
+        var depois = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        Assert.NotNull(depois.HashPalavraPasse);
+        Assert.Equal(antes.HashPalavraPasse, depois.HashPalavraPasse);
+        Assert.Equal(antes.TentativasFalhadas, depois.TentativasFalhadas);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Metodos_SemToken_Responde401(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Get, Rota);
+
+        Assert.Equal(401, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RetirarPalavraPasse_SemToken_Responde401(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Delete, RotaPalavraPasse, corpo: CorpoRetirar(HostApi.PalavraPasseDeTeste));
+
+        Assert.Equal(401, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task RetirarPalavraPasse_ContaSemPalavraPasse_Responde409(string sgbd)
     {
         await using var host = await CriarAsync(sgbd);

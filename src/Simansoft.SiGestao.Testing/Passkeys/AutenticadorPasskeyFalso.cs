@@ -26,7 +26,7 @@ public sealed class AutenticadorPasskeyFalso(string origem) : IDisposable
     private string? _utilizadorId;
 
     /// <summary>Origem escrita no <c>clientDataJSON</c>.</summary>
-    public string Origem { get; } = origem;
+    public string Origem { get; } = ValidarOrigem(origem);
 
     /// <summary>Identificador da credencial (16 bytes aleatórios).</summary>
     public ReadOnlyMemory<byte> CredencialId => _credencialId;
@@ -178,5 +178,16 @@ public sealed class AutenticadorPasskeyFalso(string origem) : IDisposable
         }
 
         return saida.ToArray();
+    }
+
+    private static string ValidarOrigem(string origem)
+    {
+        ArgumentNullException.ThrowIfNull(origem);
+        if (!Uri.TryCreate(origem, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            throw new ArgumentException("A origem tem de ser um URL absoluto http ou https.", nameof(origem));
+        }
+
+        return origem;
     }
 }

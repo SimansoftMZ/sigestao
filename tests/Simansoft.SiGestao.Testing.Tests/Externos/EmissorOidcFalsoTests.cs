@@ -51,7 +51,7 @@ public sealed class EmissorOidcFalsoTests : IDisposable
 
     private string AccessTokenApp => $"{_emissor.AppIdFacebook}|{_emissor.SegredoFacebook}";
 
-    private static JsonElement Json(string texto) => JsonDocument.Parse(texto).RootElement.Clone();
+    private static JsonElement Json(string texto) => JsonElement.Parse(texto);
 
     [Theory]
     [MemberData(nameof(Fornecedores))]

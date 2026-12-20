@@ -347,6 +347,44 @@ public sealed class HostApi : IAsyncDisposable
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.MudarPalavraPasse, true), TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Põe o hash da palavra-passe a nulo directo na base, sem mexer no carimbo: a conta fica sem palavra-passe e os tokens continuam válidos.</summary>
+    public async Task RetirarHashNaBaseAsync(Guid id)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+            .Where(u => u.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.HashPalavraPasse, (string?)null), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Grava uma chave de acesso do utilizador, com credencial única e o nome «Chave».</summary>
+    public async Task<ChaveAcesso> GravarChaveAcessoAsync(Guid utilizadorId)
+    {
+        var chave = new ChaveAcesso(
+            utilizadorId, Guid.NewGuid().ToByteArray(), [9, 9], 1, "usb", new byte[16], true, false, true, [1], [2], "Chave", Relogio.GetUtcNow().UtcDateTime);
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        contexto.Add(chave);
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return chave;
+    }
+
+    /// <summary>Grava um login externo do utilizador, com chave do fornecedor única, e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>
+    public async Task<LoginExterno> GravarLoginExternoAsync(Guid utilizadorId, string fornecedor, bool removido = false)
+    {
+        var agora = Relogio.GetUtcNow().UtcDateTime;
+        var login = new LoginExterno(utilizadorId, fornecedor, Guid.NewGuid().ToString("N"), "ana@exemplo.test", agora);
+        if (removido)
+        {
+            login.Remover(agora.AddMinutes(1));
+        }
+
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        contexto.Add(login);
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return login;
+    }
+
     /// <summary>Marca o email como confirmado directo na base, sem mexer no carimbo.</summary>
     public async Task ConfirmarEmailAsync(Guid id)
     {

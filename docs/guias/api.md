@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar` e `metodos`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar` e `metodos`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -19,7 +19,9 @@ Existem estas rotas:
 | `POST /v1/seguranca/registo` | Anónimo, com envio de email; só com `Identidade:AutoRegisto` |
 | `POST /v1/seguranca/registo/concluir` | Anónimo; só com `Identidade:AutoRegisto` |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
-| `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária |
+| `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária. Numa conta sem palavra-passe, define-a (ver [Definir a palavra-passe](#definir-a-palavra-passe)) |
+| `DELETE /v1/seguranca/eu/palavra-passe` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `GET /v1/seguranca/eu/metodos` | Autenticado; sem a palavra-passe temporária |
 | `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
 | `GET /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `POST /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
@@ -164,7 +166,7 @@ Resposta `200`:
 }
 ```
 
-`POST /v1/seguranca/eu/palavra-passe` muda a palavra-passe do próprio utilizador.
+`POST /v1/seguranca/eu/palavra-passe` muda a palavra-passe do próprio utilizador, ou define-a numa conta que não a tem (ver [Definir a palavra-passe](#definir-a-palavra-passe)).
 
 Pedido (`application/json`):
 
@@ -183,6 +185,9 @@ Pedido (`application/json`):
 | 400 | palavra-passe nova igual à actual | A palavra-passe nova tem de ser diferente da actual. |
 | 400 | palavra-passe nova recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | a descrição do erro do Identity, em português, separadas por espaço se houver mais de uma |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 400 | conta sem palavra-passe, com a actual indicada | Esta conta não tem palavra-passe: deixe a actual em branco. |
+| 400 | conta sem palavra-passe, com a nova vazia | Indique a palavra-passe nova. |
+| 403 | conta sem palavra-passe, sem sessão recente | Entre de novo para continuar. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
 
 - Uma palavra-passe actual errada conta para o bloqueio, como no `entrar`. A quinta falha seguida bloqueia a conta por 15 minutos. Com a conta bloqueada, a resposta é a de bloqueio e a palavra-passe actual não se confere.
@@ -190,13 +195,80 @@ Pedido (`application/json`):
 - Com sucesso, a contagem de tentativas falhadas volta a zero, na mesma gravação da mudança.
 - Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo formato do `entrar`. A marca `MudarPalavraPasse` fica desligada.
 - **Aviso.** Com sucesso, o email confirmado recebe o aviso `palavra-passe-mudada` (ver [Avisos de segurança](#avisos-de-segurança)).
-- **As outras sessões terminam.** A mudança muda o carimbo de segurança, e todos os tokens anteriores deixam de valer, os de acesso e de renovação desta sessão incluídos. Um pedido com eles responde 401 (passo 1 do tratamento do pedido, ou o `renovar`).
+- **As outras sessões terminam.** A mudança, a definição e a retirada da palavra-passe mudam o carimbo de segurança, e todos os tokens anteriores deixam de valer, os de acesso e de renovação desta sessão incluídos. Um pedido com eles responde 401 (passo 1 do tratamento do pedido, ou o `renovar`).
+- **Momento de entrada.** A mudança com a actual refresca o `momento_entrada` (ver [Sessão recente](#sessão-recente)).
+
+### Formas de entrar da conta
+
+`GET /v1/seguranca/eu/metodos` devolve as formas de entrar da conta que contam: a palavra-passe, as chaves de acesso e os logins externos activos. Não tem corpo, nem `X-Empresa`, nem limite de pedidos.
+
+Resposta `200`:
+
+```json
+{
+  "palavraPasse": true,
+  "chavesAcesso": [
+    { "id": "<guid>", "nome": "<nome>", "criadaEm": "<data>", "ultimaUtilizacaoEm": null }
+  ],
+  "loginsExternos": [
+    { "id": "<guid>", "fornecedor": "Microsoft", "email": "<email>", "criadoEm": "<data>", "ultimaUtilizacaoEm": null }
+  ]
+}
+```
+
+- Uma forma desligada na instalação não aparece: sem passkeys, `chavesAcesso` vem vazio; um login de fornecedor não configurado não se lista, nem um login removido.
+- A resposta não traz a chave pública nem o identificador do fornecedor de cada chave ou login.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | — | — |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | com a palavra-passe temporária | Tem de mudar a palavra-passe antes de continuar. |
+
+### Definir a palavra-passe
+
+Uma conta sem palavra-passe (que entra só por chave de acesso ou login externo) define-a pelo mesmo `POST /v1/seguranca/eu/palavra-passe`, com a `palavraPasseNova` e sem `palavraPasseActual`. O ramo escolhe-se pela conta, não pelo pedido:
+
+- **Conta com palavra-passe:** o pedido muda-a, como antes. Exige a actual e não exige sessão recente.
+- **Conta sem palavra-passe, com a actual indicada:** 400 «Esta conta não tem palavra-passe: deixe a actual em branco.». Esta falha não conta para o bloqueio.
+- **Conta sem palavra-passe, sem a actual:** exige sessão recente (ver [Sessão recente](#sessão-recente)). Sem ela, 403 «Entre de novo para continuar.», e nada se grava.
+
+Com sucesso, a palavra-passe nova passa as regras de [Palavra-passe](#palavra-passe), o hash grava-se e sai o aviso `palavra-passe-definida`. A resposta é um `AccessTokenResponse` com tokens novos e o `momento_entrada` copiado, não refrescado (ver [Sessão recente](#sessão-recente)).
+
+### Retirar a palavra-passe
+
+`DELETE /v1/seguranca/eu/palavra-passe` retira a palavra-passe da conta. Pedido (`application/json`):
+
+```json
+{
+  "palavraPasseActual": "<palavra-passe actual>"
+}
+```
+
+Exige sessão recente (403 «Entre de novo para continuar.») e não aceita a palavra-passe temporária (403 «Tem de mudar a palavra-passe antes de continuar.»). Não tem `X-Empresa`.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | retirada; `AccessTokenResponse` com tokens novos | — |
+| 400 | `palavraPasseActual` nula ou vazia | Indique a palavra-passe actual. |
+| 400 | conta bloqueada, pelo bloqueio do `entrar` | A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde. |
+| 400 | palavra-passe actual errada (conta como falha para o bloqueio) | A palavra-passe actual está errada. |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar; ou Tem de mudar a palavra-passe antes de continuar. |
+| 409 | a conta não tem palavra-passe | A conta não tem palavra-passe. |
+| 409 | a conta ficaria sem outra forma de entrar | A conta tem de ficar com pelo menos uma forma de entrar. |
+| 409 | a conta mudou entretanto (concorrência, ou o hash é outro depois de bloquear) | A conta foi alterada entretanto. Tente de novo. |
+| 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+
+- **Só se a conta ficar com outra forma de entrar.** Contam a chave de acesso (se a instalação tem passkeys ligadas), cada login externo activo de um fornecedor ligado, e a própria palavra-passe, que sai. Uma conta só com palavra-passe não a pode retirar, e uma conta com uma chave numa instalação sem passkeys também não: a chave desligada não conta. Recusa-se com 409 e nada muda.
+- **Bloqueio e concorrência.** A actual confere-se antes da transacção, e uma falha conta para o bloqueio, como no mudar. Depois, a transacção bloqueia a linha do utilizador e relê-a. Se o hash relido não for o conferido, 409.
+- **Com sucesso,** a palavra-passe fica sem hash e sai o aviso `palavra-passe-retirada`. A resposta é um `AccessTokenResponse` com tokens novos e o `momento_entrada` copiado, não refrescado. O carimbo muda e os tokens anteriores, os desta sessão incluídos, respondem 401.
 
 ## Palavra-passe temporária
 
 A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pessoa. Enquanto estiver ligada, o utilizador só usa o que o deixa mudá-la:
 
-- passam só os endpoints com `PermitePalavraPasseTemporaria`, que são as duas rotas de `eu`;
+- passam só os endpoints com `PermitePalavraPasseTemporaria`, que são as rotas de `eu` de `GET eu`, `POST eu/palavra-passe` e `POST eu/email/confirmar`; `GET eu/metodos` e `DELETE eu/palavra-passe` não passam;
 - os outros pedidos autenticados respondem 403 «Tem de mudar a palavra-passe antes de continuar.», também os de rotas que não existem e os que a distro acrescenta;
 - `entrar` e `renovar` não são afectados.
 
@@ -303,11 +375,13 @@ Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os 
 
 ## Avisos de segurança
 
-Quando a palavra-passe de uma conta muda, o email da conta recebe um aviso. Há três caminhos, e cada um tem o seu aviso:
+Quando a palavra-passe de uma conta muda, o email da conta recebe um aviso. Há cinco caminhos, e cada um tem o seu aviso:
 
 | Quem muda a palavra-passe | Pelo caminho | Aviso (`tipo`) | Para quem | Diz |
 |---|---|---|---|---|
 | o próprio utilizador | `POST eu/palavra-passe` | `palavra-passe-mudada` | o próprio | «A sua palavra-passe foi mudada.» |
+| o próprio utilizador, numa conta sem palavra-passe | `POST eu/palavra-passe` | `palavra-passe-definida` | o próprio | «Foi definida uma palavra-passe na sua conta.» |
+| o próprio utilizador | `DELETE eu/palavra-passe` | `palavra-passe-retirada` | o próprio | «A palavra-passe da sua conta foi retirada.» |
 | quem tem o link | `POST autenticacao/redefinir` | `palavra-passe-mudada` | o utilizador do link | «A sua palavra-passe foi mudada.» |
 | o administrador (da instalação ou de uma empresa) | `PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe` | `palavra-passe-redefinida` | o utilizador redefinido | «A sua palavra-passe foi redefinida por *nome de quem redefiniu*.» |
 
@@ -397,11 +471,11 @@ A renovação **não anula** o token de renovação anterior: esse continua a va
 
 Um endpoint que exige sessão recente responde 403 «Entre de novo para continuar.» quando o token não tem entrada recente: o `momento_entrada` tem mais de **10 minutos**, ou o token não o tem.
 
-- **O momento é o da entrada.** Conta a partir da emissão de tokens que não é uma renovação: `entrar`, a conclusão do registo (`registo/concluir`), a aceitação de um convite com conta nova (`convites/aceitar`) e a mudança da palavra-passe (`eu/palavra-passe`).
+- **O momento é o da entrada.** Conta a partir da emissão de tokens que não é uma renovação: `entrar`, a conclusão do registo (`registo/concluir`), a aceitação de um convite com conta nova (`convites/aceitar`) e a mudança da palavra-passe (`eu/palavra-passe`, com a actual). Definir e retirar a palavra-passe não são entrar: copiam o momento, não o refrescam (ver [Formas de entrar da conta](#formas-de-entrar-da-conta)).
 - **A renovação não refresca.** Passados 10 minutos, `renovar` dá tokens novos com o mesmo `momento_entrada`, e o 403 continua. Para o recuperar, o utilizador entra de novo com `entrar`.
 - **Sem a afirmação, 403.** Um token sem `momento_entrada`, por exemplo um emitido antes desta versão, responde 403 do mesmo modo, e a renovação não lhe põe um.
 - **Ordem.** O 403 vem depois de o utilizador ser válido (401) e da palavra-passe temporária (403), e antes do `X-Empresa`.
-- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`, e nenhum endpoint a usa ainda: chega com as acções das fases seguintes. Por isso não aparece nas rotas actuais.
+- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`. Usa-a o `DELETE eu/palavra-passe`. A definição da palavra-passe em `eu/palavra-passe` confere a mesma regra no código (`PedidoMiddleware.EntrouHaPouco`), só para a conta sem palavra-passe.
 
 ## Formas de entrar
 
@@ -412,7 +486,7 @@ Resposta `200`:
 ```json
 {
   "palavraPasse": true,
-  "passkeys": true,
+  "chavesAcesso": true,
   "fornecedores": [
     { "fornecedor": "Microsoft", "clientIds": ["<guid>"] },
     { "fornecedor": "Facebook", "clientIds": ["<app id>"] }
@@ -420,10 +494,10 @@ Resposta `200`:
 }
 ```
 
-- `palavraPasse` é sempre `true`. `passkeys` é `true` quando `Identidade:Passkeys:Dominio` está configurado.
+- `palavraPasse` é sempre `true`. `chavesAcesso` é `true` quando `Identidade:Passkeys:Dominio` está configurado. É um booleano: as chaves de cada utilizador estão em [Formas de entrar da conta](#formas-de-entrar-da-conta).
 - `fornecedores` traz só os configurados, pela ordem Microsoft, Google, Apple e Facebook. Cada um traz os `clientIds` que a instalação aceita: o client ID da Microsoft, os da Google e da Apple, e o `AppId` do Facebook.
 - **Nunca traz segredos.** O `AppSecret` do Facebook não sai na resposta.
-- Sem nenhuma forma configurada: `palavraPasse` `true`, `passkeys` `false` e `fornecedores` vazio.
+- Sem nenhuma forma configurada: `palavraPasse` `true`, `chavesAcesso` `false` e `fornecedores` vazio.
 
 **Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Como `ExigeSessaoRecente`, nenhum endpoint o usa ainda: chega com as fases seguintes.
 
@@ -885,7 +959,7 @@ Os erros do Identity (`IdentityResult`) chegam ao cliente pela descrição, em p
 
 - Tem **pelo menos 12 caracteres**.
 - **Sem regras de composição**: não se exige maiúscula, minúscula, algarismo nem símbolo.
-- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação, na redefinição pela rota de acessos, na recuperação pelo link (`redefinir`) e na mudança em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
+- A regra vale sempre que o `UserManager` define a palavra-passe: na criação de utilizadores, na redefinição pelo administrador da instalação, na redefinição pela rota de acessos, na recuperação pelo link (`redefinir`) e na mudança e na definição em `eu/palavra-passe`. Com 11 caracteres, cada uma responde 400 e não grava nada.
 
 ## Email
 
@@ -936,7 +1010,7 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **Só se validam sessões do esquema bearer do siGestão.** Um endpoint com exigências (`ExigeEmpresa`, `ExigePermissao`, `ExigeAdministradorInstalacao`) não pode ter uma política com outro esquema de autenticação. Senão, cada pedido a esse endpoint lança `InvalidOperationException` (erro 500), antes de ler a base: o pedido podia chegar ao endpoint com a identidade de um esquema e as permissões validadas de outro. Sem outro esquema, um pedido sem token responde 401. O esquema de autenticação por omissão da aplicação tem de ser o bearer do siGestão (o `AddSiGestao` regista-o assim): senão, cada pedido a um endpoint que não seja anónimo, com ou sem exigências, ou a uma rota que não existe, lança `InvalidOperationException`. Um pedido com token a uma rota que não existe passa pelas mesmas verificações de um endpoint sem exigências (utilizador, carimbo, palavra-passe temporária, `X-Empresa`) antes do 404. Um endpoint da distro sem exigências e com uma política de outro esquema não passa pelas verificações do siGestão (utilizador activo, carimbo, palavra-passe temporária): fica à responsabilidade da distro.
 - **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
-- **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe` e em `DELETE eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
 - **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.

@@ -81,6 +81,59 @@ public class SiGestaoJsonContextTests
     }
 
     [Fact]
+    public void IdaEVolta_PedidoRetirarPalavraPasse_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoRetirarPalavraPasse("palavra-passe-actual");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoRetirarPalavraPasse);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal("palavra-passe-actual", documento.RootElement.GetProperty("palavraPasseActual").GetString());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoRetirarPalavraPasse));
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoMudarPalavraPasse_ActualAusenteLeNulo()
+    {
+        var lido = JsonSerializer.Deserialize("{\"palavraPasseNova\":\"palavra-passe-nova\"}", SiGestaoJsonContext.Default.PedidoMudarPalavraPasse);
+
+        Assert.NotNull(lido);
+        Assert.Null(lido.PalavraPasseActual);
+        Assert.Equal("palavra-passe-nova", lido.PalavraPasseNova);
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaMetodosEu_MantemValoresEmCamelCase()
+    {
+        var id = Guid.NewGuid();
+        var criada = new DateTime(2026, 12, 19, 10, 0, 0, DateTimeKind.Utc);
+        var resposta = new RespostaMetodosEu(
+            true,
+            [new RespostaChaveAcesso(id, "Telemóvel", criada, null)],
+            [new RespostaLoginExterno(id, "Google", "ana@exemplo.test", criada, criada.AddDays(1))]);
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaMetodosEu);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaMetodosEu);
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(3, raiz.EnumerateObject().Count());
+        Assert.True(raiz.GetProperty("palavraPasse").GetBoolean());
+        var chave = raiz.GetProperty("chavesAcesso").EnumerateArray().Single();
+        Assert.Equal(["id", "nome", "criadaEm", "ultimaUtilizacaoEm"], chave.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Telemóvel", chave.GetProperty("nome").GetString());
+        var login = raiz.GetProperty("loginsExternos").EnumerateArray().Single();
+        Assert.Equal(["id", "fornecedor", "email", "criadoEm", "ultimaUtilizacaoEm"], login.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Google", login.GetProperty("fornecedor").GetString());
+        Assert.NotNull(lida);
+        Assert.True(lida.PalavraPasse);
+        Assert.Equal(id, Assert.Single(lida.ChavesAcesso).Id);
+        Assert.Null(lida.ChavesAcesso[0].UltimaUtilizacaoEm);
+        Assert.Equal("ana@exemplo.test", Assert.Single(lida.LoginsExternos).Email);
+        Assert.Equal(criada.AddDays(1), lida.LoginsExternos[0].UltimaUtilizacaoEm);
+    }
+
+    [Fact]
     public void IdaEVolta_RespostaEu_MantemValoresEmCamelCase()
     {
         var empresa = new RespostaEuEmpresa(Guid.NewGuid(), "Empresa de teste", "Administrador", true);
@@ -529,7 +582,7 @@ public class SiGestaoJsonContextTests
         var raiz = documento.RootElement;
         Assert.Equal(3, raiz.EnumerateObject().Count());
         Assert.True(raiz.GetProperty("palavraPasse").GetBoolean());
-        Assert.True(raiz.GetProperty("passkeys").GetBoolean());
+        Assert.True(raiz.GetProperty("chavesAcesso").GetBoolean());
         var fornecedores = raiz.GetProperty("fornecedores").EnumerateArray().ToList();
         Assert.Equal(2, fornecedores.Count);
         Assert.Equal(2, fornecedores[0].EnumerateObject().Count());
@@ -537,7 +590,7 @@ public class SiGestaoJsonContextTests
         Assert.Equal(["cliente-1", "cliente-2"], fornecedores[0].GetProperty("clientIds").EnumerateArray().Select(e => e.GetString()));
         Assert.NotNull(lida);
         Assert.True(lida.PalavraPasse);
-        Assert.True(lida.Passkeys);
+        Assert.True(lida.ChavesAcesso);
         Assert.Equal("Apple", lida.Fornecedores[1].Fornecedor);
         Assert.Equal(["mz.co.exemplo.app"], lida.Fornecedores[1].ClientIds);
     }

@@ -134,6 +134,13 @@
   - No SQL Server com READ COMMITTED por bloqueios (contentor e LocalDB), desactivar ou retirar a marca a um administrador pode esperar por escritas pendentes noutros utilizadores; não perde dados, e só um índice novo, que é uma migração, o fecha.
   - `CriarPerfilAdministradorAsync` com um utilizador que já tem acesso à empresa, ou com duas chamadas em simultâneo, responde com `DbUpdateException` dos índices únicos, fora das recusas acima; só o caminho de reparação o faz.
 
+### Formas de entrar
+
+- As formas de entrar de um utilizador (palavra-passe, chaves de acesso e logins externos activos) contam-se e retiram-se só pelo `GestorFormasEntrada` (`Identidade/GestorFormasEntrada.cs`), dentro da transacção do chamador, com um contexto sem alterações pendentes. A ordem é a do `GestorAcessos`: bloquear, ler, contar, gravar. Não exige empresa activa.
+- `BloquearParaRetirarAsync` soma 1 à `Versao` do utilizador com um `ExecuteUpdate`, relê-o com `AsTracking` e conta. Com uma forma ou menos, recusa com `InvalidOperationException` («nunca a última»). A forma a retirar conta sempre, mesmo que o endpoint dela esteja desligado. O chamador grava a instância que o gestor devolve, não a que seguia antes.
+- O `Core` não conhece o `OpcoesIdentidade` (é `internal` no `Api`): as formas activas chegam por parâmetro. Os logins externos contam só com fornecedor ligado, filtrados em memória.
+- O `Api` confere a palavra-passe actual fora da transacção, e só depois bloqueia. Conferir o hash relido antes de retirar fecha a corrida entre as duas.
+
 ## Utilizador e API
 
 - Só o `UtilizadorStore` escreve no `Utilizador` o hash da palavra-passe, o carimbo de segurança, as tentativas falhadas e o fim do bloqueio (`HashPalavraPasse`, `CarimboSeguranca`, `TentativasFalhadas`, `BloqueadoAte`). Na criação, o construtor do `Utilizador` põe o carimbo. Os setters são `internal` porque o `Api` os vê pelo `InternalsVisibleTo`; a regra é convenção, verificada pelo `revisor-pr`.

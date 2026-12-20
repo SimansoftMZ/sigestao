@@ -1,0 +1,384 @@
+using System.Security.Cryptography;
+using System.Text;
+
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+using Simansoft.SiGestao.Api.Externos;
+using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Testing.Externos;
+
+namespace Simansoft.SiGestao.Api.Tests.Externos;
+
+// Unitários, sem SGBD nem rede: o emissor falso serve os metadados e o JWKS pelo cliente HTTP nomeado.
+public sealed class ValidadorTokensExternosTests
+{
+    public enum TokenMau
+    {
+        OutraChave,
+        EmissorDeOutroFornecedor,
+        AudienciaForaDaLista,
+        Expirado,
+        SemNonce,
+        NonceDeOutroPedido,
+    }
+
+    public enum NonceMau
+    {
+        Expirado,
+        Alterado,
+        DeOutroProposito,
+    }
+
+    public enum MicrosoftIncompleta
+    {
+        SemTid,
+        SemOid,
+        TidNaoGuid,
+        OidNaoGuid,
+    }
+
+    public enum EmailMau
+    {
+        Ausente,
+        Vazio,
+        Com257Caracteres,
+        ComU0000,
+        NaoTexto,
+    }
+
+    private const string OutroInquilino = "33333333-3333-3333-3333-333333333333";
+    private const string InquilinoContasPessoais = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+    private sealed class Cenario : IDisposable
+    {
+        public Cenario(IReadOnlyDictionary<string, string?>? configuracao = null)
+        {
+            var configuracaoFinal = new ConfigurationBuilder().AddInMemoryCollection(configuracao ?? HostApi.ConfiguracaoFormasEntrada).Build();
+            var servicos = new ServiceCollection();
+            servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente).ConfigurePrimaryHttpMessageHandler(Emissor.CriarHandler);
+            Servicos = servicos.BuildServiceProvider();
+            Validador = new ValidadorTokensExternos(
+                OpcoesIdentidade.Ler(configuracaoFinal),
+                Servicos.GetRequiredService<IHttpClientFactory>(),
+                Protecao,
+                new RegistoUsoUnico(TimeProvider.System, NullLogger<RegistoUsoUnico>.Instance));
+        }
+
+        public EmissorOidcFalso Emissor { get; } = new();
+
+        public IDataProtectionProvider Protecao { get; } = new EphemeralDataProtectionProvider();
+
+        public ServiceProvider Servicos { get; }
+
+        public ValidadorTokensExternos Validador { get; }
+
+        public string Nonce() => ValidadorTokensExternos.EmitirNonce(Protecao);
+
+        public Task<IdentidadeExterna?> ValidarAsync(string fornecedor, string token, string nonce)
+        {
+            Assert.True(ValidadorTokensExternos.TentarFornecedor(fornecedor, out var forma));
+            return Validador.ValidarAsync(forma, token, nonce, TestContext.Current.CancellationToken);
+        }
+
+        public string Token(string fornecedor, string nonce, string sub = "sub-123", string? email = "ana@exemplo.test", IReadOnlyDictionary<string, object>? afirmacoes = null) =>
+            HostApi.TokenOidc(Emissor, fornecedor, nonce, sub, email, afirmacoes);
+
+        public void Dispose()
+        {
+            Servicos.Dispose();
+            Emissor.Dispose();
+        }
+    }
+
+    private static Dictionary<string, string?> ConfiguracaoSem(string prefixo) =>
+        HostApi.ConfiguracaoFormasEntrada.Where(e => !e.Key.StartsWith(prefixo, StringComparison.Ordinal)).ToDictionary(e => e.Key, e => e.Value);
+
+    private static string HexSha256(string texto) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(texto)));
+
+    private static string AdulterarMeio(string texto)
+    {
+        var meio = texto.Length / 2;
+        return texto[..meio] + (texto[meio] == 'A' ? 'B' : 'A') + texto[(meio + 1)..];
+    }
+
+    // Nonce forjado com o propósito dado e o tempo dado (negativo = já expirado); não mexe em relógios (#143).
+    private static string ForjarNonce(IDataProtectionProvider protecao, string proposito, TimeSpan validade) =>
+        protecao.CreateProtector(proposito).ToTimeLimitedDataProtector().Protect("nonce-forjado", DateTimeOffset.UtcNow.Add(validade));
+
+    private static Dictionary<string, object> Claims(string nonce, params (string Chave, object Valor)[] extras)
+    {
+        var claims = new Dictionary<string, object> { ["nonce"] = nonce };
+        foreach (var (chave, valor) in extras)
+        {
+            claims[chave] = valor;
+        }
+
+        return claims;
+    }
+
+    [Theory]
+    [InlineData("Google")]
+    [InlineData("Apple")]
+    [InlineData("Microsoft")]
+    public async Task ValidarAsync_TokenValido_DevolveChaveEEmail(string fornecedor)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var oid = Guid.NewGuid().ToString("D");
+        var token = c.Token(fornecedor, nonce, afirmacoes: fornecedor == "Microsoft" ? Claims(nonce, ("oid", oid)) : null);
+
+        var identidade = await c.ValidarAsync(fornecedor, token, nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal(fornecedor, identidade.Fornecedor);
+        Assert.Equal(fornecedor == "Microsoft" ? $"{HostApi.InquilinoMicrosoftDeTeste}:{oid}" : "sub-123", identidade.Chave);
+        Assert.Equal("ana@exemplo.test", identidade.Email);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidarAsync_NonceEmSha256Hex_Aceita(bool maiusculas)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var hash = maiusculas ? HexSha256(nonce).ToUpperInvariant() : HexSha256(nonce);
+
+        var identidade = await c.ValidarAsync("Apple", c.Token("Apple", hash), nonce);
+
+        Assert.NotNull(identidade);
+    }
+
+    [Theory]
+    [InlineData(TokenMau.OutraChave)]
+    [InlineData(TokenMau.EmissorDeOutroFornecedor)]
+    [InlineData(TokenMau.AudienciaForaDaLista)]
+    [InlineData(TokenMau.Expirado)]
+    [InlineData(TokenMau.SemNonce)]
+    [InlineData(TokenMau.NonceDeOutroPedido)]
+    public async Task ValidarAsync_TokenInvalido_Nulo(TokenMau defeito)
+    {
+        using var c = new Cenario();
+        using var outroEmissor = new EmissorOidcFalso();
+        var nonce = c.Nonce();
+        var token = defeito switch
+        {
+            TokenMau.OutraChave => HostApi.TokenOidc(outroEmissor, "Google", nonce, "sub-123", "ana@exemplo.test"),
+            TokenMau.EmissorDeOutroFornecedor => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorApple, "google-web.apps.googleusercontent.com", "sub-123", Claims(nonce)),
+            TokenMau.AudienciaForaDaLista => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "outra-audiencia", "sub-123", Claims(nonce)),
+            // O token forja-se com a emissão no passado (exp = emissão + 1 h); o relógio não se adianta (#143).
+            TokenMau.Expirado => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "google-web.apps.googleusercontent.com", "sub-123", Claims(nonce), DateTimeOffset.UtcNow.AddHours(-2)),
+            TokenMau.SemNonce => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "google-web.apps.googleusercontent.com", "sub-123"),
+            _ => c.Token("Google", c.Nonce()),
+        };
+
+        Assert.Null(await c.ValidarAsync("Google", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(NonceMau.Expirado)]
+    [InlineData(NonceMau.Alterado)]
+    [InlineData(NonceMau.DeOutroProposito)]
+    public async Task ValidarAsync_NonceInvalido_Nulo(NonceMau defeito)
+    {
+        using var c = new Cenario();
+        var nonce = defeito switch
+        {
+            NonceMau.Expirado => ForjarNonce(c.Protecao, ValidadorTokensExternos.PropositoNonce, TimeSpan.FromMinutes(-1)),
+            NonceMau.Alterado => AdulterarMeio(c.Nonce()),
+            _ => ForjarNonce(c.Protecao, "Outro.Proposito", TimeSpan.FromMinutes(10)),
+        };
+
+        // O token é válido e leva o mesmo nonce: só o nonce falha.
+        Assert.Null(await c.ValidarAsync("Google", c.Token("Google", nonce), nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_NonceReutilizado_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        Assert.NotNull(await c.ValidarAsync("Google", c.Token("Google", nonce), nonce));
+        Assert.Null(await c.ValidarAsync("Google", c.Token("Google", nonce), nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_TokenRecusado_NaoGastaNonce()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var mau = c.Emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "outra-audiencia", "sub-123", Claims(nonce));
+
+        Assert.Null(await c.ValidarAsync("Google", mau, nonce));
+        Assert.NotNull(await c.ValidarAsync("Google", c.Token("Google", nonce), nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_MicrosoftInquilinoForaDaLista_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.Token("Microsoft", nonce, afirmacoes: Claims(nonce, ("tid", OutroInquilino)));
+
+        Assert.Null(await c.ValidarAsync("Microsoft", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_MicrosoftSemLista_AceitaQualquerInquilino()
+    {
+        using var c = new Cenario(ConfiguracaoSem("Identidade:Externos:Microsoft:Inquilinos"));
+        var nonce = c.Nonce();
+        var oid = Guid.NewGuid().ToString("D");
+        var token = c.Token("Microsoft", nonce, afirmacoes: Claims(nonce, ("tid", InquilinoContasPessoais), ("oid", oid)));
+
+        var identidade = await c.ValidarAsync("Microsoft", token, nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal($"{InquilinoContasPessoais}:{oid}", identidade.Chave);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_MicrosoftIssDeOutroTid_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var claims = Claims(nonce, ("tid", HostApi.InquilinoMicrosoftDeTeste), ("oid", Guid.NewGuid().ToString("D")));
+        var token = c.Emissor.EmitirToken(EmissorOidcFalso.EmissorMicrosoft(Guid.Parse(OutroInquilino)), HostApi.ClientIdMicrosoftDeTeste, "sub-123", claims);
+
+        Assert.Null(await c.ValidarAsync("Microsoft", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(MicrosoftIncompleta.SemTid)]
+    [InlineData(MicrosoftIncompleta.SemOid)]
+    [InlineData(MicrosoftIncompleta.TidNaoGuid)]
+    [InlineData(MicrosoftIncompleta.OidNaoGuid)]
+    public async Task ValidarAsync_MicrosoftSemTidOuOid_Nulo(MicrosoftIncompleta defeito)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var claims = new Dictionary<string, object> { ["nonce"] = nonce };
+        if (defeito != MicrosoftIncompleta.SemTid)
+        {
+            claims["tid"] = defeito == MicrosoftIncompleta.TidNaoGuid ? "nao-e-guid" : HostApi.InquilinoMicrosoftDeTeste;
+        }
+
+        if (defeito != MicrosoftIncompleta.SemOid)
+        {
+            claims["oid"] = defeito == MicrosoftIncompleta.OidNaoGuid ? "nao-e-guid" : Guid.NewGuid().ToString("D");
+        }
+
+        var token = c.Emissor.EmitirToken(EmissorOidcFalso.EmissorMicrosoft(Guid.Parse(HostApi.InquilinoMicrosoftDeTeste)), HostApi.ClientIdMicrosoftDeTeste, "sub-123", claims);
+
+        Assert.Null(await c.ValidarAsync("Microsoft", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_SubComU0000_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        Assert.Null(await c.ValidarAsync("Google", c.Token("Google", nonce, sub: "abc\0def"), nonce));
+    }
+
+    [Theory]
+    [InlineData(1024, true)]
+    [InlineData(1025, false)]
+    public async Task ValidarAsync_SubPeloTamanhoEmBytes_AceitaAteMil24(int tamanho, bool aceite)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        var identidade = await c.ValidarAsync("Google", c.Token("Google", nonce, sub: new string('a', tamanho)), nonce);
+
+        Assert.Equal(aceite, identidade is not null);
+    }
+
+    [Theory]
+    [InlineData("GoogleDesligado")]
+    [InlineData("Facebook")]
+    public async Task ValidarAsync_FornecedorDesligadoOuFacebook_Nulo(string caso)
+    {
+        using var c = new Cenario(caso == "GoogleDesligado" ? ConfiguracaoSem("Identidade:Externos:Google") : null);
+        var nonce = c.Nonce();
+        var token = c.Token("Google", nonce);
+        var fornecedor = caso == "Facebook" ? "Facebook" : "Google";
+
+        Assert.Null(await c.ValidarAsync(fornecedor, token, nonce));
+    }
+
+    [Theory]
+    [InlineData(EmailMau.Ausente)]
+    [InlineData(EmailMau.Vazio)]
+    [InlineData(EmailMau.Com257Caracteres)]
+    [InlineData(EmailMau.ComU0000)]
+    [InlineData(EmailMau.NaoTexto)]
+    public async Task ValidarAsync_EmailAusenteOuInvalido_EmailNulo(EmailMau defeito)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var claims = new Dictionary<string, object> { ["nonce"] = nonce };
+        switch (defeito)
+        {
+            case EmailMau.Vazio:
+                claims["email"] = string.Empty;
+                break;
+            case EmailMau.Com257Caracteres:
+                claims["email"] = new string('a', 257);
+                break;
+            case EmailMau.ComU0000:
+                claims["email"] = "ana\0@exemplo.test";
+                break;
+            case EmailMau.NaoTexto:
+                claims["email"] = 5;
+                break;
+        }
+
+        var identidade = await c.ValidarAsync("Google", c.Token("Google", nonce, email: null, afirmacoes: claims), nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal("sub-123", identidade.Chave);
+        Assert.Null(identidade.Email);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_Email256Caracteres_Mantem()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var email = new string('a', 256);
+
+        var identidade = await c.ValidarAsync("Google", c.Token("Google", nonce, email: email), nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal(email, identidade.Email);
+    }
+
+    [Theory]
+    [InlineData("Microsoft", true)]
+    [InlineData("Google", true)]
+    [InlineData("Apple", true)]
+    [InlineData("Facebook", true)]
+    [InlineData("google", false)]
+    [InlineData("GOOGLE", false)]
+    [InlineData(" Google", false)]
+    [InlineData("ChaveAcesso", false)]
+    [InlineData("1", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TentarFornecedor_Nomes_SoOsQuatroOrdinais(string? nome, bool esperado)
+    {
+        var encontrado = ValidadorTokensExternos.TentarFornecedor(nome, out var forma);
+
+        Assert.Equal(esperado, encontrado);
+        if (esperado)
+        {
+            Assert.Equal(nome, forma.ToString());
+        }
+    }
+}

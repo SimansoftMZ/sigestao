@@ -88,6 +88,9 @@ public class LimitesIpTests
             JsonContent.Create(new PedidoEntrarChaveAcesso(credencial.RootElement.Clone(), string.Empty), SiGestaoJsonContext.Default.PedidoEntrarChaveAcesso));
     }
 
+    private static Task<HttpResponseMessage> NonceExternoAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/externo/nonce", ip);
+
     private static Task<HttpResponseMessage> MetodosAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Get, "/v1/seguranca/autenticacao/metodos", ip);
 
@@ -123,6 +126,7 @@ public class LimitesIpTests
     [InlineData("metodos")]
     [InlineData("chave-acesso-opcoes")]
     [InlineData("chave-acesso")]
+    [InlineData("nonce-externo")]
     public async Task Autenticacao_61PedidosNoMinuto_Responde429ComRetryAfter(string endpoint)
     {
         await using var aplicacao = await ConstruirAsync();
@@ -135,6 +139,7 @@ public class LimitesIpTests
             "entrar" => await EntrarAsync(cliente, "203.0.113.1"),
             "chave-acesso-opcoes" => await OpcoesChaveAcessoAsync(cliente, "203.0.113.1"),
             "chave-acesso" => await EntrarChaveAcessoAsync(cliente, "203.0.113.1"),
+            "nonce-externo" => await NonceExternoAsync(cliente, "203.0.113.1"),
             _ => await MetodosAsync(cliente, "203.0.113.1"),
         };
 

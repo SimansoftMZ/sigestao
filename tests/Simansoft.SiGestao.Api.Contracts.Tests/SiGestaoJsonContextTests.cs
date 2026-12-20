@@ -596,6 +596,20 @@ public class SiGestaoJsonContextTests
     }
 
     [Fact]
+    public void IdaEVolta_RespostaNonceExterno_MantemValorEmCamelCase()
+    {
+        var resposta = new RespostaNonceExterno("nonce-protegido");
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaNonceExterno);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaNonceExterno);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(["nonce"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("nonce-protegido", documento.RootElement.GetProperty("nonce").GetString());
+        Assert.Equal(resposta, lida);
+    }
+
+    [Fact]
     public void IdaEVolta_RespostaOpcoesChaveAcesso_MantemObjectoEmCamelCase()
     {
         using var opcoes = JsonDocument.Parse("{\"challenge\":\"abc\",\"rp\":{\"id\":\"exemplo.co.mz\"}}");

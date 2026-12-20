@@ -23,10 +23,12 @@ using Microsoft.Extensions.Primitives;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Externos;
 using Simansoft.SiGestao.Testing.Passkeys;
 
 namespace Simansoft.SiGestao.Api.Tests;
@@ -70,7 +72,7 @@ public sealed class HostApi : IAsyncDisposable
 
     private readonly WebApplication _aplicacao;
 
-    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs, ContadorComandos comandos, EnviadorEmailMemoria? email)
+    private HostApi(WebApplication aplicacao, HttpClient cliente, RelogioAjustavel relogio, LogsCapturados logs, ContadorComandos comandos, EnviadorEmailMemoria? email, EmissorOidcFalso emissor)
     {
         _aplicacao = aplicacao;
         Cliente = cliente;
@@ -78,6 +80,7 @@ public sealed class HostApi : IAsyncDisposable
         Logs = logs;
         Comandos = comandos;
         Email = email;
+        Emissor = emissor;
     }
 
     public HttpClient Cliente { get; }
@@ -90,6 +93,9 @@ public sealed class HostApi : IAsyncDisposable
 
     /// <summary>Enviador em memória; só existe quando o host se criou com <c>email</c>.</summary>
     public EnviadorEmailMemoria? Email { get; }
+
+    /// <summary>Emissor OIDC falso (relógio do sistema) ligado ao cliente HTTP <see cref="ValidadorTokensExternos.NomeCliente"/>: nenhum teste chega à rede.</summary>
+    public EmissorOidcFalso Emissor { get; }
 
     public IServiceProvider Servicos => _aplicacao.Services;
 
@@ -161,6 +167,10 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         construtor.Services.AddSiGestao<ContextoApiTeste>();
 
+        // Depois do AddSiGestao, para que o handler primário do emissor falso prevaleça.
+        var emissor = new EmissorOidcFalso();
+        construtor.Services.AddHttpClient(ValidadorTokensExternos.NomeCliente).ConfigurePrimaryHttpMessageHandler(emissor.CriarHandler);
+
         // Esquema à parte (não é o esquema por omissão), para provar políticas que o usam.
         construtor.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, EsquemaTeste>(EsquemaTeste.Nome, null);
 
@@ -186,7 +196,7 @@ public sealed class HostApi : IAsyncDisposable
         aplicacao.MapGet("/teste-fora", () => "ok").ExigeEmpresa();
 
         await aplicacao.StartAsync(ct);
-        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs, comandos, enviador);
+        return new HostApi(aplicacao, aplicacao.GetTestClient(), relogio, logs, comandos, enviador, emissor);
     }
 
     /// <summary>Lê o corpo da resposta como JSON.</summary>
@@ -452,6 +462,51 @@ public sealed class HostApi : IAsyncDisposable
         return await EntrarChaveAcessoAsync(autenticador.CriarAssercao(opcoes), estado, ip);
     }
 
+    /// <summary>Pede um nonce externo (anónimo); falha se não responder 200. O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public async Task<string> NonceAsync(string? ip = null)
+    {
+        using var resposta = await PostarAsync("/v1/seguranca/autenticacao/externo/nonce", null, ip);
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await LerAsync(resposta);
+        return corpo.RootElement.GetProperty("nonce").GetString()!;
+    }
+
+    /// <summary>
+    /// ID token do <paramref name="fornecedor"/> (<c>Microsoft</c>, <c>Google</c> ou <c>Apple</c>) com o emissor e a audiência da <see cref="ConfiguracaoFormasEntrada"/>.
+    /// A Microsoft leva <c>tid</c> (o <see cref="InquilinoMicrosoftDeTeste"/>) e <c>oid</c> (novo) se <paramref name="afirmacoes"/> não os trouxer, e o emissor segue o <c>tid</c>.
+    /// </summary>
+    public static string TokenOidc(EmissorOidcFalso emissor, string fornecedor, string nonce, string sub, string? email = null, IReadOnlyDictionary<string, object>? afirmacoes = null, DateTimeOffset? emitidoEm = null)
+    {
+        var claims = new Dictionary<string, object> { ["nonce"] = nonce };
+        if (email is not null)
+        {
+            claims["email"] = email;
+        }
+
+        foreach (var (chave, valor) in afirmacoes ?? new Dictionary<string, object>())
+        {
+            claims[chave] = valor;
+        }
+
+        switch (fornecedor)
+        {
+            case "Google":
+                return emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "google-web.apps.googleusercontent.com", sub, claims, emitidoEm);
+            case "Apple":
+                return emissor.EmitirToken(EmissorOidcFalso.EmissorApple, "mz.co.exemplo.app", sub, claims, emitidoEm);
+            case "Microsoft":
+                claims.TryAdd("tid", InquilinoMicrosoftDeTeste);
+                claims.TryAdd("oid", Guid.NewGuid().ToString("D"));
+                return emissor.EmitirToken(EmissorOidcFalso.EmissorMicrosoft(Guid.Parse((string)claims["tid"])), ClientIdMicrosoftDeTeste, sub, claims, emitidoEm);
+            default:
+                throw new ArgumentOutOfRangeException(nameof(fornecedor));
+        }
+    }
+
+    /// <summary>Como <see cref="TokenOidc(EmissorOidcFalso, string, string, string, string?, IReadOnlyDictionary{string, object}?, DateTimeOffset?)"/>, com o <see cref="Emissor"/> do host.</summary>
+    public string TokenOidc(string fornecedor, string nonce, string sub, string? email = null, IReadOnlyDictionary<string, object>? afirmacoes = null, DateTimeOffset? emitidoEm = null) =>
+        TokenOidc(Emissor, fornecedor, nonce, sub, email, afirmacoes, emitidoEm);
+
     /// <summary>Grava um login externo do utilizador, com chave do fornecedor única, e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>
     public async Task<LoginExterno> GravarLoginExternoAsync(Guid utilizadorId, string fornecedor, bool removido = false)
     {
@@ -690,6 +745,7 @@ public sealed class HostApi : IAsyncDisposable
     {
         Cliente.Dispose();
         await _aplicacao.DisposeAsync();
+        Emissor.Dispose();
     }
 
     private static Utilizador NovoUtilizador(bool administradorInstalacao = false, string? nome = null) =>

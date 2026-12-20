@@ -78,6 +78,16 @@ public class LimitesIpTests
         Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/entrar", ip,
             JsonContent.Create(new PedidoEntrar("ana@exemplo.test", "qualquer"), SiGestaoJsonContext.Default.PedidoEntrar));
 
+    private static Task<HttpResponseMessage> OpcoesChaveAcessoAsync(HttpClient cliente, string? ip) =>
+        Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/chave-acesso/opcoes", ip);
+
+    private static Task<HttpResponseMessage> EntrarChaveAcessoAsync(HttpClient cliente, string? ip)
+    {
+        using var credencial = JsonDocument.Parse("{}");
+        return Pedir(cliente, HttpMethod.Post, "/v1/seguranca/autenticacao/chave-acesso", ip,
+            JsonContent.Create(new PedidoEntrarChaveAcesso(credencial.RootElement.Clone(), string.Empty), SiGestaoJsonContext.Default.PedidoEntrarChaveAcesso));
+    }
+
     private static Task<HttpResponseMessage> MetodosAsync(HttpClient cliente, string? ip) =>
         Pedir(cliente, HttpMethod.Get, "/v1/seguranca/autenticacao/metodos", ip);
 
@@ -111,6 +121,8 @@ public class LimitesIpTests
     [InlineData("renovar")]
     [InlineData("entrar")]
     [InlineData("metodos")]
+    [InlineData("chave-acesso-opcoes")]
+    [InlineData("chave-acesso")]
     public async Task Autenticacao_61PedidosNoMinuto_Responde429ComRetryAfter(string endpoint)
     {
         await using var aplicacao = await ConstruirAsync();
@@ -121,6 +133,8 @@ public class LimitesIpTests
         {
             "renovar" => await RenovarVazioAsync(cliente, "203.0.113.1"),
             "entrar" => await EntrarAsync(cliente, "203.0.113.1"),
+            "chave-acesso-opcoes" => await OpcoesChaveAcessoAsync(cliente, "203.0.113.1"),
+            "chave-acesso" => await EntrarChaveAcessoAsync(cliente, "203.0.113.1"),
             _ => await MetodosAsync(cliente, "203.0.113.1"),
         };
 

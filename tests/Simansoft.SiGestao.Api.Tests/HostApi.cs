@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -236,7 +238,7 @@ public sealed class HostApi : IAsyncDisposable
             JsonContent.Create(new PedidoRenovar(tokenRenovacao!), SiGestaoJsonContext.Default.PedidoRenovar),
             ip);
 
-    private Task<HttpResponseMessage> PostarAsync(string rota, HttpContent corpo, string? ip)
+    private Task<HttpResponseMessage> PostarAsync(string rota, HttpContent? corpo, string? ip)
     {
         var pedido = new HttpRequestMessage(HttpMethod.Post, rota) { Content = corpo };
         if (ip is not null)
@@ -407,6 +409,47 @@ public sealed class HostApi : IAsyncDisposable
     {
         var (opcoes, estado) = await OpcoesChaveAcessoAsync(acesso);
         return await RegistarChaveAcessoAsync(acesso, autenticador.CriarCredencial(opcoes), estado, nome);
+    }
+
+    /// <summary>Pede as opções de entrada com chave de acesso (anónimo). O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public Task<HttpResponseMessage> OpcoesEntradaChaveAcessoAsync(string? ip = null) =>
+        PostarAsync("/v1/seguranca/autenticacao/chave-acesso/opcoes", null, ip);
+
+    /// <summary>Pede as opções de entrada; falha se não responder 200. Devolve o texto JSON das opções e o estado.</summary>
+    public async Task<(string Opcoes, string Estado)> ObterOpcoesEntradaChaveAcessoAsync(string? ip = null)
+    {
+        using var resposta = await OpcoesEntradaChaveAcessoAsync(ip);
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await LerAsync(resposta);
+        return (corpo.RootElement.GetProperty("opcoes").GetRawText(), corpo.RootElement.GetProperty("estado").GetString()!);
+    }
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/autenticacao/chave-acesso</c>; a credencial (texto JSON) ou o estado podem faltar para testar a validação.</summary>
+    public static StringContent CorpoEntrarChaveAcesso(string? credencialJson, string? estado)
+    {
+        var corpo = new JsonObject();
+        if (credencialJson is not null)
+        {
+            corpo["credencial"] = JsonNode.Parse(credencialJson);
+        }
+
+        if (estado is not null)
+        {
+            corpo["estado"] = estado;
+        }
+
+        return new StringContent(corpo.ToJsonString(), Encoding.UTF8, "application/json");
+    }
+
+    /// <summary>Envia a entrada com chave de acesso com a credencial e o estado dados. O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public Task<HttpResponseMessage> EntrarChaveAcessoAsync(string? credencialJson, string? estado, string? ip = null) =>
+        PostarAsync("/v1/seguranca/autenticacao/chave-acesso", CorpoEntrarChaveAcesso(credencialJson, estado), ip);
+
+    /// <summary>Pede opções, cria a asserção com o <paramref name="autenticador"/> (já registado) e envia a entrada; devolve a resposta da entrada.</summary>
+    public async Task<HttpResponseMessage> EntrarChaveAcessoAsync(AutenticadorPasskeyFalso autenticador, string? ip = null)
+    {
+        var (opcoes, estado) = await ObterOpcoesEntradaChaveAcessoAsync(ip);
+        return await EntrarChaveAcessoAsync(autenticador.CriarAssercao(opcoes), estado, ip);
     }
 
     /// <summary>Grava um login externo do utilizador, com chave do fornecedor única, e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>

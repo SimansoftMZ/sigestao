@@ -635,6 +635,24 @@ public class SiGestaoJsonContextTests
     }
 
     [Fact]
+    public void IdaEVolta_PedidoEntrarChaveAcesso_MantemObjectoEmCamelCase()
+    {
+        using var credencial = JsonDocument.Parse("{\"id\":\"xyz\",\"type\":\"public-key\"}");
+        var pedido = new PedidoEntrarChaveAcesso(credencial.RootElement.Clone(), "estado-protegido");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoEntrarChaveAcesso);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoEntrarChaveAcesso)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(["credencial", "estado"], raiz.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("xyz", raiz.GetProperty("credencial").GetProperty("id").GetString());
+        Assert.Equal("estado-protegido", raiz.GetProperty("estado").GetString());
+        Assert.Equal("xyz", lido.Credencial.GetProperty("id").GetString());
+        Assert.Equal("estado-protegido", lido.Estado);
+    }
+
+    [Fact]
     public void IdaEVolta_PedidoRenomearChaveAcesso_MantemValoresEmCamelCase()
     {
         var pedido = new PedidoRenomearChaveAcesso("Portátil");

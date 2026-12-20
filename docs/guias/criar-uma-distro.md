@@ -204,7 +204,7 @@ Regras de validação, todas no arranque:
 
 **Chaves de acesso.** `Identidade:Passkeys:Dominio` é o RP ID: o domínio em que o cliente cria e usa as chaves. `Identidade:Passkeys:Origens` lista as origens que o servidor aceita nas cerimónias; uma origem fora da lista responde 400 «A chave de acesso não foi aceite.». Para o navegador e a app aceitarem o domínio, este publica a associação: `assetlinks.json` para Android e, em iOS, o domínio associado da app.
 
-**Várias instâncias.** O registo dos estados de uso único das chaves de acesso fica em memória, por instância: um estado usado numa instância pode voltar a ser usado noutra, nos 5 minutos da validade. As chaves da Data Protection têm de ser partilhadas por todas as instâncias (ver [API HTTP e OpenAPI](#api-http-e-openapi)); senão, um estado emitido por uma instância responde 400 noutra.
+**Várias instâncias.** Os estados de uso único das chaves de acesso, o do registo e o da entrada, ficam em memória, por instância: um estado usado numa instância pode voltar a ser usado noutra, nos 5 minutos da validade. As chaves da Data Protection têm de ser partilhadas por todas as instâncias (ver [API HTTP e OpenAPI](#api-http-e-openapi)); senão, um estado emitido por uma instância responde 400 (registo) ou 401 (entrada) noutra.
 
 **`AppSecret` fora da configuração versionada.** Nunca no `appsettings`, nem como argumento da linha de comandos. Define-se por variável de ambiente, como o `Email:Smtp:PalavraPasse`, ou em *user secrets* no desenvolvimento. A API não o devolve (nem o `GET metodos`), e o `ToString` das opções não o mostra.
 
@@ -257,7 +257,7 @@ app.UseSiGestao();
 
 A Comunidade faz isto com `ProxiesConfiaveis`: uma entrada por endereço IPv4 ou IPv6, sem redes CIDR, por exemplo `ProxiesConfiaveis:0=10.0.0.5` (ou `ProxiesConfiaveis__0=10.0.0.5` por variável de ambiente). Um endereço inválido impede o arranque, com a chave na mensagem. Sem a chave, o `X-Forwarded-For` ignora-se.
 
-**CAPTCHA.** A distro regista a sua verificação como `IFiltroCaptcha` (um `IEndpointFilter`), por exemplo com `builder.Services.AddScoped<IFiltroCaptcha, MeuFiltroCaptcha>()`. `entrar` passa por ele antes do corpo do endpoint, e a sua recusa é a resposta do filtro. Sem filtro registado, não corre nada.
+**CAPTCHA.** A distro regista a sua verificação como `IFiltroCaptcha` (um `IEndpointFilter`), por exemplo com `builder.Services.AddScoped<IFiltroCaptcha, MeuFiltroCaptcha>()`. `entrar` passa por ele antes do corpo do endpoint, e a sua recusa é a resposta do filtro; a entrada com chave de acesso não passa por ele. Sem filtro registado, não corre nada.
 
 **Limites em memória.** Os contadores vivem em cada instância: uma distro com várias instâncias atrás de um balanceador tem limites por instância, e os contadores perdem-se num reinício.
 

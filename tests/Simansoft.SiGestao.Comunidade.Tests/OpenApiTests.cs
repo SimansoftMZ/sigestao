@@ -139,6 +139,30 @@ public partial class OpenApiTests
     }
 
     [Fact]
+    public async Task Documento_EntrarChaveAcesso_TemEstadosESemSecurity()
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        const string EntrarChaveAcesso = "/v1/seguranca/autenticacao/chave-acesso";
+        var casos = new (string Caminho, int[] Estados)[]
+        {
+            (EntrarChaveAcesso + "/opcoes", [200, 404, 429]),
+            (EntrarChaveAcesso, [200, 400, 401, 404, 415, 429]),
+        };
+        foreach (var (caminho, estados) in casos)
+        {
+            var operacao = Operacao(documento, caminho, "post");
+            Assert.Equal(estados, Estados(operacao));
+            Assert.False(operacao.TryGetProperty("security", out _), $"post {caminho} com security");
+            Assert.Contains("Segurança — Autenticação", operacao.GetProperty("tags").EnumerateArray().Select(t => t.GetString()));
+        }
+
+        Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
+    }
+
+    [Fact]
     public async Task Documento_ConfirmacaoEmail_TemEstadosEHeaderRetryAfter()
     {
         await using var host = await HostComunidade.CriarAsync();

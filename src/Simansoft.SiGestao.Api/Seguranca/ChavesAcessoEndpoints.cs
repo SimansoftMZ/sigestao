@@ -53,8 +53,9 @@ internal static class ChavesAcessoEndpoints
             .Produces<IReadOnlyList<RespostaChaveAcesso>>(StatusCodes.Status200OK);
         grupo.MapPut("/{id:guid}", RenomearAsync)
             .WithSummary("Renomear uma chave de acesso")
-            .WithDescription("Muda o nome de uma chave de acesso do utilizador; o último nome ganha.")
-            .Produces<RespostaChaveAcesso>(StatusCodes.Status200OK);
+            .WithDescription("Muda o nome de uma chave de acesso do utilizador; uma alteração simultânea da mesma chave dá 409.")
+            .Produces<RespostaChaveAcesso>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status409Conflict);
         grupo.MapDelete("/{id:guid}", ApagarAsync)
             .WithSummary("Apagar uma chave de acesso")
             .WithDescription("Apaga a chave se a conta ficar com outra forma de entrar; exige sessão recente, termina as outras sessões e devolve um novo par de tokens.")
@@ -131,7 +132,7 @@ internal static class ChavesAcessoEndpoints
             return Recusar(StatusCodes.Status400BadRequest, MensagemEstado);
         }
 
-        if (!usados.TentarUsar(RegistoUsoUnico.PrefixoRegistoChaveAcesso, pedido.Estado, validoAte))
+        if (!usados.TentarUsar(RegistoUsoUnico.PrefixoRegistoChaveAcesso, estado, validoAte))
         {
             return Recusar(StatusCodes.Status400BadRequest, MensagemEstado);
         }
@@ -175,6 +176,11 @@ internal static class ChavesAcessoEndpoints
         }
 
         var passkey = atestacao.Passkey;
+        if (!passkey.CredentialId.AsSpan().SequenceEqual(credencialId))
+        {
+            return Recusar(StatusCodes.Status400BadRequest, MensagemNaoAceite);
+        }
+
         passkey.Name = pedido.Nome;
         try
         {

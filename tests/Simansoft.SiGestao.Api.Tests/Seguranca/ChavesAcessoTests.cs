@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
@@ -291,33 +292,35 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
         Assert.Equal("Chave", Assert.Single(await host.LerChavesAcessoAsync(id)).Nome);
     }
 
-    // Troca o último carácter por outro que descodifica para os mesmos bytes (só difere nos bits de enchimento).
+    // Troca o último carácter por outro que só difere nos bits de enchimento. Se o descodificador do
+    // Data Protection o aceitar com os mesmos bytes, é o registo de uso único que tem de o recusar; se o
+    // recusar (descodificador estrito), o texto não canónico tem de ser recusado na mesma.
     private static string AlterarBitsFinais(string estado)
     {
-        var original = Base64Url.DecodeFromChars(estado);
+        var original = WebEncoders.Base64UrlDecode(estado);
+        string? naoCanonico = null;
         foreach (var c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
         {
             var candidato = estado[..^1] + c;
-            if (c != estado[^1] && DescodificaComTamanho(candidato, original.Length))
+            if (c == estado[^1])
             {
-                return candidato;
+                continue;
+            }
+
+            try
+            {
+                if (WebEncoders.Base64UrlDecode(candidato).AsSpan().SequenceEqual(original))
+                {
+                    return candidato;
+                }
+            }
+            catch (FormatException)
+            {
+                naoCanonico ??= candidato;
             }
         }
 
-        throw new InvalidOperationException("O estado não tem bits de enchimento para alterar.");
-    }
-
-    // O Base64Url lança FormatException, em vez de devolver falso, quando os bits de enchimento não são zero.
-    private static bool DescodificaComTamanho(string candidato, int tamanho)
-    {
-        try
-        {
-            return Base64Url.TryDecodeFromChars(candidato, new byte[tamanho + 4], out var n) && n == tamanho;
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
+        return naoCanonico ?? throw new InvalidOperationException("O estado não tem bits de enchimento para alterar.");
     }
 
     [Theory]

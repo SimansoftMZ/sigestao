@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -54,6 +57,18 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         SemEstado,
     }
 
+    public enum Mal
+    {
+        SemResponse,
+        ResponseNaoObjecto,
+        AssinaturaNaoBase64Url,
+        AssinaturaComprimentoErrado,
+        DadosAutenticadorTruncados,
+        ClientDataNaoJson,
+        RawIdNaoBase64Url,
+        RawIdGrande,
+    }
+
     private const string Origem = "https://app.exemplo.co.mz";
     private const string RotaOpcoes = "/v1/seguranca/autenticacao/chave-acesso/opcoes";
     private const string RotaChaves = "/v1/seguranca/eu/chaves-acesso";
@@ -75,6 +90,8 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, Copia>> CasosCopia => Sgbds.Com(Copia.ApenasElegivel, Copia.ElegivelECopiada);
 
     public static IEnumerable<TheoryDataRow<string, Incompleto>> CasosIncompleto => Sgbds.Com(Incompleto.SemCredencial, Incompleto.SemEstado);
+
+    public static IEnumerable<TheoryDataRow<string, Mal>> CasosMal => Sgbds.Com(Enum.GetValues<Mal>());
 
     // Estado de entrada forjado com o propósito da entrada e o tempo dado (negativo = já expirado); não mexe no relógio do host (#143).
     private static string Forjar(HostApi host, TimeSpan validade) =>
@@ -261,19 +278,121 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
 
+    private static string Deformar(string assercao, Mal caso)
+    {
+        var raiz = JsonNode.Parse(assercao)!.AsObject();
+        var resposta = raiz["response"]!.AsObject();
+        switch (caso)
+        {
+            case Mal.SemResponse:
+                raiz.Remove("response");
+                break;
+            case Mal.ResponseNaoObjecto:
+                raiz["response"] = "texto";
+                break;
+            case Mal.AssinaturaNaoBase64Url:
+                resposta["signature"] = "@@@não é base64url!!!";
+                break;
+            case Mal.AssinaturaComprimentoErrado:
+                var assinatura = resposta["signature"]!.GetValue<string>();
+                resposta["signature"] = assinatura[..^4];
+                break;
+            case Mal.DadosAutenticadorTruncados:
+                resposta["authenticatorData"] = Base64Url.EncodeToString(Base64Url.DecodeFromChars(resposta["authenticatorData"]!.GetValue<string>()).AsSpan(0, 10));
+                break;
+            case Mal.ClientDataNaoJson:
+                resposta["clientDataJSON"] = Base64Url.EncodeToString("isto não é JSON"u8);
+                break;
+            case Mal.RawIdNaoBase64Url:
+                raiz["rawId"] = "@@@não é base64url!!!";
+                break;
+            default:
+                raiz["rawId"] = Base64Url.EncodeToString(new byte[1025]);
+                break;
+        }
+
+        return raiz.ToJsonString();
+    }
+
+    // Põe 19 falhas no contador do IP; a próxima falha real é a 20.ª e a seguinte já responde 429.
+    private static void PorDezanoveFalhas(HostApi host)
+    {
+        var contador = host.Servicos.GetRequiredService<LimitesPedidos>().FalhasEntrada;
+        for (var i = 0; i < 19; i++)
+        {
+            contador.Reservar(ChaveIp.De(IPAddress.Parse(Ip)), out _)!.Contar();
+        }
+    }
+
+    private static async Task ConferirContouAsync(HostApi host)
+    {
+        using var seguinte = await host.EntrarChaveAcessoAsync("{}", "estado-invalido", Ip);
+        Assert.Equal(429, (int)seguinte.StatusCode);
+    }
+
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Entrar_CredencialMalFormada_Responde401EConta(string sgbd)
+    [MemberData(nameof(CasosMal))]
+    public async Task Entrar_CredencialMalFormada_Responde401EConta(string sgbd, Mal caso)
     {
         await using var host = await CriarAsync(sgbd);
         var conta = await RegistarAsync(host);
         using var autenticador = conta.Autenticador;
-        var (_, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync();
+        autenticador.Contador = 6;
+        var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync(Ip);
+        var assercao = Deformar(autenticador.CriarAssercao(opcoes), caso);
+        PorDezanoveFalhas(host);
 
-        using var resposta = await host.EntrarChaveAcessoAsync("{\"id\":\"abc\",\"type\":\"public-key\"}", estado);
+        using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
 
         await ConferirNaoAceiteAsync(resposta);
+        await ConferirContouAsync(host);
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Entrar_RpIdErrado_Responde401EConta(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var conta = await RegistarAsync(host);
+        using var autenticador = conta.Autenticador;
+        autenticador.Contador = 6;
+        var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync(Ip);
+        var raiz = JsonNode.Parse(opcoes)!.AsObject();
+        raiz["rpId"] = "outro.co.mz";
+        var assercao = autenticador.CriarAssercao(raiz.ToJsonString());
+        PorDezanoveFalhas(host);
+
+        using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
+
+        await ConferirNaoAceiteAsync(resposta);
+        await ConferirContouAsync(host);
+        Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Entrar_CredencialDeOutroUtilizador_Responde401EConta(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var a = await RegistarAsync(host);
+        var b = await RegistarAsync(host);
+        using var autenticadorA = a.Autenticador;
+        using var autenticadorB = b.Autenticador;
+        autenticadorA.Contador = 6;
+        autenticadorB.Contador = 6;
+        var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync(Ip);
+        var assercaoA = JsonNode.Parse(autenticadorA.CriarAssercao(opcoes))!.AsObject();
+        var handleB = JsonNode.Parse(autenticadorB.CriarAssercao(opcoes))!["response"]!["userHandle"]!.GetValue<string>();
+        assercaoA["response"]!["userHandle"] = handleB;
+        PorDezanoveFalhas(host);
+
+        using var resposta = await host.EntrarChaveAcessoAsync(assercaoA.ToJsonString(), estado, Ip);
+
+        await ConferirNaoAceiteAsync(resposta);
+        await ConferirContouAsync(host);
+        Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(a.Utilizador.Id)).Contador);
+        Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(b.Utilizador.Id)).Contador);
     }
 
     [Theory]

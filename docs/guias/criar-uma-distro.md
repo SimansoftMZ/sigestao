@@ -213,6 +213,20 @@ $env:Identidade__Externos__Facebook__AppId = "123456789012345"
 $env:Identidade__Externos__Facebook__AppSecret = "<segredo>"
 ```
 
+**Fornecedores externos (Google, Apple e Microsoft).** Os client IDs são os que a instalação aceita: um ID token com outro `aud`, ou com um emissor que não seja o do fornecedor, é recusado. O nonce que o cliente pede antes do login (ver [API HTTP](api.md#nonce-de-fornecedor-externo)) só existe se houver pelo menos um fornecedor configurado.
+
+- **Microsoft e inquilinos.** `Identidade:Externos:Microsoft:Inquilinos` é a lista de GUID dos inquilinos aceites, e cada token traz o seu `tid`. Com a lista vazia ou ausente, aceita-se qualquer inquilino, incluindo as contas pessoais da Microsoft. Com inquilinos, só esses; um `tid` fora da lista é recusado.
+- **Metadados e chaves.** O servidor tem de chegar, por HTTPS, aos metadados `https://accounts.google.com/.well-known/openid-configuration`, `https://appleid.apple.com/.well-known/openid-configuration` e `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration`, e às chaves (`jwks_uri`) que eles indicam. Sem isso, nenhum token desses fornecedores se valida. A palavra-passe e as chaves de acesso não dependem disto.
+- **Cliente HTTP `Simansoft.SiGestao.Externos`.** `AddSiGestao` regista este cliente nomeado para esses pedidos. É aqui que a distro configura proxy ou handler. Só se aceitam endereços `https`: um endereço `http` faz a validação falhar.
+- **Nota.** A entrada com fornecedor (fase seguinte) vai ler também a afirmação opcional `xms_edov` da Microsoft. Esta fase não a lê.
+
+Exemplo de proxy de saída no cliente nomeado:
+
+```csharp
+builder.Services.AddHttpClient("Simansoft.SiGestao.Externos")
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { Proxy = new WebProxy("http://proxy.exemplo.test:8080") });
+```
+
 ## API HTTP e OpenAPI
 
 A Comunidade serve a API de `/v1/seguranca` ([API HTTP](api.md)) com estas chamadas no host. As três primeiras são as da API; a última serve o documento OpenAPI:

@@ -192,6 +192,8 @@ Qualquer outra URL responde 404. Uma URL de metadados diferente da lista dá 404
   - `debug_token?input_token=…&access_token=<AppIdFacebook>|<SegredoFacebook>`: com o `access_token` errado, responde 400. Com um token conhecido, 200 e `data` com `app_id`, `is_valid`, `user_id`, `issued_at` (sai com `semEmitidoEm`) e `expires_at`. Um token desconhecido dá `is_valid` falso. O `appId` serve para testar um token de outra app.
   - `me?fields=…&access_token=…&appsecret_proof=…`: a prova é o HMAC-SHA256 do token com o `SegredoFacebook`, em hexadecimal minúsculo. Sem prova ou com prova errada, 400 com o `error` do Graph. Senão, 200 com `id` (o `idNoMe`, se indicado), `name` e `email`; os valores nulos ficam de fora.
 
+- **No `HostApi`.** Cada host de `Api.Tests` cria um `EmissorOidcFalso` (com o relógio do sistema) e liga-o ao cliente nomeado `Simansoft.SiGestao.Externos` (`ValidadorTokensExternos.NomeCliente`) com `ConfigurePrimaryHttpMessageHandler(emissor.CriarHandler)`. O emissor fica em `host.Emissor` e liberta-se no `DisposeAsync` do host, por isso nenhum teste de endpoint chega à rede. O validador dos testes unitários monta o mesmo cliente à mão, com um `ServiceCollection`.
+
 Exemplo, com o `ConfigurationManager` do Microsoft.IdentityModel:
 
 ```csharp

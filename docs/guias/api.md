@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos` e a entrada com chave de acesso, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos` e a entrada com chave de acesso, anónimas), o nonce dos fornecedores externos (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -15,6 +15,7 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/chave-acesso/opcoes` | Anónimo, com o limite `autenticacao`; só com `Identidade:Passkeys:Dominio` (ver [Entrar com chave de acesso](#entrar-com-chave-de-acesso)) |
 | `POST /v1/seguranca/autenticacao/chave-acesso` | Anónimo, com os limites `autenticacao` e `falhas-entrada`; só com `Identidade:Passkeys:Dominio` |
 | `GET /v1/seguranca/autenticacao/metodos` | Anónimo, com o limite `autenticacao` (ver [Formas de entrar](#formas-de-entrar)) |
+| `POST /v1/seguranca/autenticacao/externo/nonce` | Anónimo, com o limite `autenticacao`; 404 sem fornecedor externo configurado (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)) |
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
 | `POST /v1/seguranca/autenticacao/recuperar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/redefinir` | Anónimo |
@@ -663,6 +664,31 @@ Resposta `200`:
 - Sem nenhuma forma configurada: `palavraPasse` `true`, `chavesAcesso` `false` e `fornecedores` vazio.
 
 **Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Usam-no as rotas de [chaves de acesso](#chaves-de-acesso) e as de [entrada com chave de acesso](#entrar-com-chave-de-acesso).
+
+## Nonce de fornecedor externo
+
+`POST /v1/seguranca/autenticacao/externo/nonce`, sem corpo. É anónimo e tem o limite `autenticacao` (ver [Limites de pedidos](#limites-de-pedidos)). O cliente pede o nonce, passa-o ao fornecedor (Microsoft, Google ou Apple) e devolve-o com o ID token que o fornecedor emitir.
+
+Resposta `200`:
+
+```json
+{
+  "nonce": "<nonce>"
+}
+```
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | pelo menos um fornecedor externo configurado; `RespostaNonceExterno` | — |
+| 404 | nenhum fornecedor externo configurado | Esta forma de entrar não está configurada nesta instalação. |
+| 429 | mais de 60 pedidos de autenticação no minuto, do mesmo IP | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+
+- **Validade.** O nonce vale **10 minutos**.
+- **Uso único.** O nonce gasta-se só quando um ID token válido o apresenta. Um token recusado (assinatura, emissor, audiência, validade, nonce em falta ou diferente) não o gasta, e o cliente pode tentar de novo com outro token dentro dos 10 minutos. Um nonce gasto ou expirado não serve.
+- **Afirmação `nonce` do token.** Pode trazer o nonce tal como veio, ou o seu SHA-256 em hexadecimal, sem distinguir maiúsculas. A Apple pede o hash no fluxo nativo.
+- **Facebook.** Com só o Facebook configurado, a rota responde 200, mas um token do Facebook é sempre recusado até à entrada com o Facebook.
+- **Por instância.** O registo dos nonces gastos fica em memória, por instância, como o das chaves de acesso (ver [criar uma distro](criar-uma-distro.md#formas-de-entrar)).
+- **Fases seguintes.** Esta rota só emite o nonce. A associação de um login externo à conta e a entrada com um fornecedor chegam nas fases seguintes.
 
 ## Administrador da instalação
 

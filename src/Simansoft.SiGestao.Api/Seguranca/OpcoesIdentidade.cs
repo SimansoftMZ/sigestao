@@ -19,34 +19,8 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
     public OpcoesFacebook? Facebook { get; init; }
 
     /// <summary>Fornecedores externos cuja forma de entrar está activa, pela ordem de <see cref="FormaEntrada"/>.</summary>
-    public IReadOnlyList<string> FornecedoresActivos
-    {
-        get
-        {
-            var activos = new List<string>();
-            if (Microsoft is not null)
-            {
-                activos.Add(nameof(FormaEntrada.Microsoft));
-            }
-
-            if (Google is not null)
-            {
-                activos.Add(nameof(FormaEntrada.Google));
-            }
-
-            if (Apple is not null)
-            {
-                activos.Add(nameof(FormaEntrada.Apple));
-            }
-
-            if (Facebook is not null)
-            {
-                activos.Add(nameof(FormaEntrada.Facebook));
-            }
-
-            return activos;
-        }
-    }
+    public IReadOnlyList<string> FornecedoresActivos =>
+        [.. Enum.GetValues<FormaEntrada>().Where(f => f != FormaEntrada.ChaveAcesso && Activa(f)).Select(f => f.ToString())];
 
     public bool Activa(FormaEntrada forma) => forma switch
     {

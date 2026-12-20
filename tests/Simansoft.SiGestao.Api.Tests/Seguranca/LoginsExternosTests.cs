@@ -90,7 +90,7 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
     private static Dictionary<string, string?> SemFornecedor(string fornecedor) =>
         HostApi.ConfiguracaoFormasEntrada.Where(p => !p.Key.StartsWith($"Identidade:Externos:{fornecedor}:", StringComparison.Ordinal)).ToDictionary(p => p.Key, p => p.Value);
 
-    private Task<HostApi> CriarAsync(string sgbd, IReadOnlyDictionary<string, string?>? configuracao = null, AntesDeGravar? interceptor = null) =>
+    private Task<HostApi> CriarAsync(string sgbd, IReadOnlyDictionary<string, string?>? configuracao = null, IInterceptor? interceptor = null) =>
         HostApi.CriarAsync(
             contentores,
             sgbd,
@@ -290,6 +290,75 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
         Assert.Equal(409, (int)resposta.StatusCode);
         Assert.Equal(rival.Id, Assert.Single(await host.LerLoginsExternosAsync("Google", chave)).UtilizadorId);
         Assert.Empty(await host.LerLoginsExternosAsync(id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Associar_ParGravadoEntreAsDuasLeituras_Responde409ENaoMuda(string sgbd)
+    {
+        var interceptor = new AntesDeConsultar();
+        await using var host = await CriarAsync(sgbd, interceptor: interceptor);
+        var (id, acesso) = await EntrarAsync(host);
+        var rival = await host.CriarUtilizadorAsync();
+        var chave = NovaChave();
+        var nonce = await host.NonceAsync();
+        var token = host.TokenOidc("Google", nonce, chave);
+        // A 1.ª consulta é a do UserManager (par livre); a 2.ª é a do store, depois de outro pedido gravar o mesmo par.
+        interceptor.Armar("LoginExterno", 2, async () =>
+        {
+            await using var ambito = host.Servicos.CreateAsyncScope();
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            contexto.Add(new LoginExterno(rival.Id, "Google", chave, null, host.Relogio.GetUtcNow().UtcDateTime));
+            await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+
+        using var resposta = await host.AssociarLoginExternoAsync(acesso, "Google", token, nonce);
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemJaAssociada);
+        Assert.Equal(rival.Id, Assert.Single(await host.LerLoginsExternosAsync("Google", chave)).UtilizadorId);
+        Assert.Empty(await host.LerLoginsExternosAsync(id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Remover_LoginAlteradoEntretanto_Responde409ENaoRemove(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await CriarAsync(sgbd, interceptor: interceptor);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var login = await host.GravarLoginExternoAsync(utilizador.Id, "Google");
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        interceptor.Armar<LoginExterno>(EntityState.Modified, async _ =>
+        {
+            // Entre a leitura e a gravação, outro contexto muda o login (a linha do utilizador está bloqueada pela transacção).
+            await using var ambito = host.Servicos.CreateAsyncScope();
+            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<LoginExterno>()
+                .Where(l => l.Id == login.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.Versao, l => l.Versao + 1), TestContext.Current.CancellationToken);
+        });
+
+        using var resposta = await RemoverAsync(host, acesso, login.Id);
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemConflito);
+        Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id)).RemovidoEm);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosTodasAsOperacoes))]
+    public async Task LoginsExternos_SemToken_Responde401(string sgbd, Operacao operacao)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var chave = NovaChave();
+
+        using var resposta = operacao switch
+        {
+            Operacao.Associar => await host.PedidoAsync(HttpMethod.Post, Rota, corpo: HostApi.CorpoAssociarLoginExterno("Google", "token", "nonce")),
+            Operacao.Listar => await host.PedidoAsync(HttpMethod.Get, Rota),
+            _ => await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{Guid.NewGuid()}"),
+        };
+
+        Assert.Equal(401, (int)resposta.StatusCode);
+        Assert.Empty(await host.LerLoginsExternosAsync("Google", chave));
     }
 
     [Theory]

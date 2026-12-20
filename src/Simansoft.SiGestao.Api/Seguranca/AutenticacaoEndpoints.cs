@@ -317,6 +317,11 @@ internal static class AutenticacaoEndpoints
         HttpContext http,
         CancellationToken ct)
     {
+        if (!CredencialBemFormada(pedido.Credencial))
+        {
+            return null;
+        }
+
         string estado;
         DateTimeOffset validoAte;
         try
@@ -338,7 +343,7 @@ internal static class AutenticacaoEndpoints
                 AssertionState = estado,
             });
         }
-        catch (Exception e) when (e is ArgumentException or FormatException or JsonException or InvalidOperationException)
+        catch (Exception e) when (e is ArgumentException or FormatException or JsonException or CryptographicException)
         {
             return null;
         }
@@ -373,6 +378,26 @@ internal static class AutenticacaoEndpoints
         }
 
         return resultado.User;
+    }
+
+    /// <summary>Forma da credencial: rawId base64url de 1 a 1024 bytes e a resposta com os três campos base64url.</summary>
+    private static bool CredencialBemFormada(JsonElement credencial)
+    {
+        static bool Base64UrlValido(JsonElement e, string nome, out int bytes)
+        {
+            bytes = 0;
+            return e.TryGetProperty(nome, out var v)
+                && v.ValueKind == JsonValueKind.String
+                && System.Buffers.Text.Base64Url.IsValid(v.GetString(), out bytes);
+        }
+
+        return Base64UrlValido(credencial, "rawId", out var tamanho)
+            && tamanho is >= 1 and <= 1024
+            && credencial.TryGetProperty("response", out var resposta)
+            && resposta.ValueKind == JsonValueKind.Object
+            && Base64UrlValido(resposta, "clientDataJSON", out _)
+            && Base64UrlValido(resposta, "authenticatorData", out _)
+            && Base64UrlValido(resposta, "signature", out _);
     }
 
     internal static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)

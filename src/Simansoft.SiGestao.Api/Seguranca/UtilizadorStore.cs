@@ -1,3 +1,5 @@
+using System.Text;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,13 +8,14 @@ using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
 
-/// <summary>Store do Identity sobre o <see cref="Utilizador"/> e as suas chaves de acesso. Os utilizadores não se apagam e o email não muda nesta versão.</summary>
+/// <summary>Store do Identity sobre o <see cref="Utilizador"/>, as suas chaves de acesso e os seus logins externos. Os utilizadores não se apagam e o email não muda nesta versão.</summary>
 internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorDescriber descritor, TimeProvider relogio) :
     IUserPasswordStore<Utilizador>,
     IUserEmailStore<Utilizador>,
     IUserLockoutStore<Utilizador>,
     IUserSecurityStampStore<Utilizador>,
-    IUserPasskeyStore<Utilizador>
+    IUserPasskeyStore<Utilizador>,
+    IUserLoginStore<Utilizador>
 {
     public void Dispose()
     {
@@ -233,6 +236,69 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
         }
     }
 
+    // Só marca no contexto: quem chama grava (o UserManager, pelo UpdateAsync).
+    public async Task AddLoginAsync(Utilizador user, UserLoginInfo login, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        ArgumentNullException.ThrowIfNull(login);
+        var agora = relogio.GetUtcNow().UtcDateTime;
+        var existente = await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>(), login.LoginProvider, login.ProviderKey).AsTracking()
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (existente is null)
+        {
+            contexto.Add(new LoginExterno(user.Id, login.LoginProvider, login.ProviderKey, (login as InformacaoLoginExterno)?.Email, agora));
+        }
+        else if (existente.RemovidoEm is not null)
+        {
+            existente.Reactivar(user.Id, agora);
+        }
+        else
+        {
+            throw new InvalidOperationException("O login externo já está associado.");
+        }
+    }
+
+    public async Task<Utilizador?> FindByLoginAsync(string loginProvider, string providerKey, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Guid? dono;
+        try
+        {
+            dono = await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), loginProvider, providerKey)
+                .Where(l => l.RemovidoEm == null)
+                .Select(l => (Guid?)l.UtilizadorId)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        return dono is { } id ? await contexto.Set<Utilizador>().FirstOrDefaultAsync(u => u.Id == id, cancellationToken).ConfigureAwait(false) : null;
+    }
+
+    public async Task<IList<UserLoginInfo>> GetLoginsAsync(Utilizador user, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        var logins = await contexto.Set<LoginExterno>().AsNoTracking()
+            .Where(l => l.UtilizadorId == user.Id && l.RemovidoEm == null)
+            .OrderBy(l => l.CriadoEm).ThenBy(l => l.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. logins.Select(l => new UserLoginInfo(l.Fornecedor, Encoding.UTF8.GetString(l.ChaveFornecedor), l.Fornecedor))];
+    }
+
+    // Marca como removido; quem chama grava.
+    public async Task RemoveLoginAsync(Utilizador user, string loginProvider, string providerKey, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        if (await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>(), loginProvider, providerKey)
+            .Where(l => l.UtilizadorId == user.Id && l.RemovidoEm == null).AsTracking()
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) is { } login)
+        {
+            login.Remover(relogio.GetUtcNow().UtcDateTime);
+        }
+    }
+
     private IQueryable<ChaveAcesso> ProcurarChave(Guid utilizadorId, byte[] credencialId)
     {
         ArgumentNullException.ThrowIfNull(credencialId);
@@ -252,7 +318,8 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
         if (contexto.ChangeTracker.Entries().Any(e =>
             e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
             && !(e.Entity is Utilizador u && u.Id == user.Id)
-            && !(e.Entity is ChaveAcesso c && c.UtilizadorId == user.Id)))
+            && !(e.Entity is ChaveAcesso c && c.UtilizadorId == user.Id)
+            && !(e.Entity is LoginExterno l && l.UtilizadorId == user.Id)))
         {
             throw new InvalidOperationException("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.");
         }
@@ -284,4 +351,10 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
             throw new NotSupportedException(mensagem);
         }
     }
+}
+
+/// <summary>Dados de um login externo a associar, com o email dado pelo fornecedor, que o <see cref="UserLoginInfo"/> não tem.</summary>
+internal sealed class InformacaoLoginExterno(string fornecedor, string chave, string? email) : UserLoginInfo(fornecedor, chave, fornecedor)
+{
+    public string? Email { get; } = email;
 }

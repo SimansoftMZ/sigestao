@@ -178,6 +178,7 @@ public static class SiGestaoExtensions
         v1.MapAutenticacao();
         v1.MapEu();
         v1.MapChavesAcesso();
+        v1.MapLoginsExternos();
         v1.MapEmpresas();
         v1.MapUtilizadores();
         v1.MapPerfis();

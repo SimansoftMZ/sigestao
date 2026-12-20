@@ -35,6 +35,12 @@ internal static class ModelosEmail
     public static MensagemEmail ChaveAcessoRemovida(string destinatario, string nome) =>
         Aviso("chave-acesso-removida", destinatario, "Foi removida uma chave de acesso da sua conta", nome, "Foi removida uma chave de acesso da sua conta.");
 
+    public static MensagemEmail FormaEntradaAssociada(string destinatario, string nome, string fornecedor) =>
+        Aviso("forma-entrada-associada", destinatario, "Foi associada uma conta externa à sua conta", nome, $"Foi associada uma conta {fornecedor} à sua conta.");
+
+    public static MensagemEmail FormaEntradaRemovida(string destinatario, string nome, string fornecedor) =>
+        Aviso("forma-entrada-removida", destinatario, "Foi removida uma conta externa da sua conta", nome, $"Foi removida a conta {fornecedor} das formas de entrar da sua conta.");
+
     public static MensagemEmail PalavraPasseRedefinida(string destinatario, string nome, string autor) =>
         Aviso("palavra-passe-redefinida", destinatario, "A sua palavra-passe foi redefinida", nome, $"A sua palavra-passe foi redefinida por {autor}.");
 

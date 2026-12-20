@@ -149,8 +149,8 @@ public partial class OpenApiTests
         var casos = new (string Caminho, string Metodo, int[] Estados)[]
         {
             (LoginsExternos, "post", [201, 400, 401, 403, 404, 409, 415]),
-            (LoginsExternos, "get", [200, 401, 403]),
-            (LoginsExternos + "/{id}", "delete", [200, 401, 403, 404, 409]),
+            (LoginsExternos, "get", [200, 400, 401, 403]),
+            (LoginsExternos + "/{id}", "delete", [200, 400, 401, 403, 404, 409]),
         };
         foreach (var (caminho, metodo, estados) in casos)
         {

@@ -356,4 +356,188 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
 
         Assert.Equal(EntityState.Detached, contexto.Entry(repetido).State);
     }
+
+    private static UserPasskeyInfo NovaInformacao(byte[] credencial, uint contador, bool verificado = true, bool copiavel = true, bool comCopia = false) =>
+        new(credencial, [7, 7, 7], new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero), contador, ["internal", "usb"], verificado, copiavel, comCopia, [1, 2], [3, 4]);
+
+    private static async Task<ChaveAcesso> GravarChaveAsync(HostApi host, Guid utilizadorId, byte[] credencial)
+    {
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var chave = new ChaveAcesso(utilizadorId, credencial, [9, 9], 1, "usb", new byte[16], true, false, true, [1], [2], "Chave", host.Relogio.GetUtcNow().UtcDateTime);
+        contexto.Add(chave);
+        await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return chave;
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddOrUpdatePasskeyAsync_Nova_GravaComContadorUintMax(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var credencial = Guid.NewGuid().ToByteArray();
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = (await gestor.FindByIdAsync(utilizador.Id.ToString()))!;
+            var informacao = NovaInformacao(credencial, uint.MaxValue);
+            informacao.Name = "Telemóvel";
+
+            var resultado = await gestor.AddOrUpdatePasskeyAsync(carregado, informacao);
+
+            Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        }
+
+        var chave = Assert.Single(await host.LerChavesAcessoAsync(utilizador.Id));
+        Assert.Equal("Telemóvel", chave.Nome);
+        Assert.Equal(credencial, chave.CredencialId);
+        Assert.Equal([7, 7, 7], chave.ChavePublica);
+        Assert.Equal(uint.MaxValue, chave.Contador);
+        Assert.Equal("internal,usb", chave.Transportes);
+        Assert.True(chave.UtilizadorVerificado);
+        Assert.True(chave.ElegivelCopia);
+        Assert.False(chave.ComCopia);
+        Assert.Equal(new byte[16], chave.Aaguid);
+        Assert.Equal([1, 2], chave.ObjectoAtestacao);
+        Assert.Equal([3, 4], chave.ClientDataJson);
+        Assert.Equal(DateTimeKind.Utc, chave.CriadaEm.Kind);
+        Assert.True(Math.Abs((chave.CriadaEm - host.Relogio.GetUtcNow().UtcDateTime).TotalSeconds) < 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddOrUpdatePasskeyAsync_SemNome_Lanca(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = (IUserPasskeyStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+        var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), TestContext.Current.CancellationToken))!;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.AddOrUpdatePasskeyAsync(carregado, NovaInformacao(Guid.NewGuid().ToByteArray(), 1), TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddOrUpdatePasskeyAsync_Existente_ActualizaContadorECopia(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var existente = await host.GravarChaveAcessoAsync(utilizador.Id);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = (await gestor.FindByIdAsync(utilizador.Id.ToString()))!;
+
+            var resultado = await gestor.AddOrUpdatePasskeyAsync(carregado, NovaInformacao(existente.CredencialId, 9, verificado: false, comCopia: true));
+
+            Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        }
+
+        var chave = Assert.Single(await host.LerChavesAcessoAsync(utilizador.Id));
+        Assert.Equal(existente.Id, chave.Id);
+        Assert.Equal(9, chave.Contador);
+        Assert.True(chave.ComCopia);
+        Assert.False(chave.UtilizadorVerificado);
+        Assert.Equal("Chave", chave.Nome);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task FindByPasskeyIdAsync_ValorComZeroADireita_Nulo(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        byte[] credencial = [5, 6, 7, 8, Guid.NewGuid().ToByteArray()[0]];
+        await GravarChaveAsync(host, utilizador.Id, credencial);
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = (IUserPasskeyStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+
+        var exacto = await store.FindByPasskeyIdAsync(credencial, ct);
+        var comZero = await store.FindByPasskeyIdAsync([.. credencial, 0], ct);
+
+        Assert.Equal(utilizador.Id, exacto?.Id);
+        Assert.Null(comZero);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task GetPasskeysAsync_SoAsDoUtilizador(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var minha = await host.GravarChaveAcessoAsync(utilizador.Id);
+        await host.GravarChaveAcessoAsync(outro.Id);
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = (IUserPasskeyStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+        var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+
+        var chaves = await store.GetPasskeysAsync(carregado, ct);
+
+        var chave = Assert.Single(chaves);
+        Assert.Equal(minha.CredencialId, chave.CredentialId);
+        Assert.Equal(1u, chave.SignCount);
+        Assert.Equal("Chave", chave.Name);
+        var procurada = await store.FindPasskeyAsync(carregado, minha.CredencialId, ct);
+        Assert.Equal(minha.CredencialId, procurada?.CredentialId);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RemovePasskeyAsync_SoADoUtilizador(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var minha = await host.GravarChaveAcessoAsync(utilizador.Id);
+        var alheia = await host.GravarChaveAcessoAsync(outro.Id);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = (IUserPasskeyStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+
+            await store.RemovePasskeyAsync(carregado, alheia.CredencialId, ct);
+            await contexto.SaveChangesAsync(ct);
+
+            Assert.Single(await host.LerChavesAcessoAsync(outro.Id));
+
+            await store.RemovePasskeyAsync(carregado, minha.CredencialId, ct);
+            await contexto.SaveChangesAsync(ct);
+        }
+
+        Assert.Empty(await host.LerChavesAcessoAsync(utilizador.Id));
+        Assert.Single(await host.LerChavesAcessoAsync(outro.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_ChaveDeOutroUtilizadorPendente_Lanca(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var alheia = await host.GravarChaveAcessoAsync(outro.Id);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+            var chave = await contexto.Set<ChaveAcesso>().SingleAsync(c => c.Id == alheia.Id, ct);
+            chave.Nome = "Nome alterado";
+
+            var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => store.UpdateAsync(carregado, ct));
+
+            Assert.Equal("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.", excepcao.Message);
+        }
+
+        Assert.Equal("Chave", Assert.Single(await host.LerChavesAcessoAsync(outro.Id)).Nome);
+    }
 }

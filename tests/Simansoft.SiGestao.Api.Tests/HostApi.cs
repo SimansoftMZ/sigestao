@@ -25,6 +25,7 @@ using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Passkeys;
 
 namespace Simansoft.SiGestao.Api.Tests;
 
@@ -366,6 +367,46 @@ public sealed class HostApi : IAsyncDisposable
         contexto.Add(chave);
         await contexto.SaveChangesAsync(TestContext.Current.CancellationToken);
         return chave;
+    }
+
+    /// <summary>Lê as chaves de acesso do utilizador, por <c>CriadaEm</c> e <c>Id</c>, num contexto novo e sem tracking.</summary>
+    public async Task<List<ChaveAcesso>> LerChavesAcessoAsync(Guid utilizadorId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var chaves = await contexto.Set<ChaveAcesso>().AsNoTracking().Where(c => c.UtilizadorId == utilizadorId).ToListAsync(TestContext.Current.CancellationToken);
+        return [.. chaves.OrderBy(c => c.CriadaEm).ThenBy(c => c.Id)];
+    }
+
+    /// <summary>Pede as opções de registo de chave de acesso; falha se não responder 200. Devolve o texto JSON das opções e o estado.</summary>
+    public async Task<(string Opcoes, string Estado)> OpcoesChaveAcessoAsync(string acesso)
+    {
+        using var resposta = await PedidoAsync(HttpMethod.Post, "/v1/seguranca/eu/chaves-acesso/opcoes", acesso);
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await LerAsync(resposta);
+        return (corpo.RootElement.GetProperty("opcoes").GetRawText(), corpo.RootElement.GetProperty("estado").GetString()!);
+    }
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/eu/chaves-acesso</c>; a credencial é o texto JSON do cliente e o nome pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoRegistarChaveAcesso(string credencialJson, string? estado, string? nome)
+    {
+        using var documento = JsonDocument.Parse(credencialJson);
+        return JsonContent.Create(new PedidoRegistarChaveAcesso(documento.RootElement.Clone(), estado!, nome!), SiGestaoJsonContext.Default.PedidoRegistarChaveAcesso);
+    }
+
+    /// <summary>Corpo de <c>PUT /v1/seguranca/eu/chaves-acesso/{id}</c>; o nome pode ser nulo para testar a validação.</summary>
+    public static JsonContent CorpoRenomearChaveAcesso(string? nome) =>
+        JsonContent.Create(new PedidoRenomearChaveAcesso(nome!), SiGestaoJsonContext.Default.PedidoRenomearChaveAcesso);
+
+    /// <summary>Envia o registo de uma chave de acesso com a credencial e o estado dados.</summary>
+    public Task<HttpResponseMessage> RegistarChaveAcessoAsync(string acesso, string credencialJson, string? estado, string? nome) =>
+        PedidoAsync(HttpMethod.Post, "/v1/seguranca/eu/chaves-acesso", acesso, corpo: CorpoRegistarChaveAcesso(credencialJson, estado, nome));
+
+    /// <summary>Pede opções, cria a credencial com o <paramref name="autenticador"/> e envia o registo; devolve a resposta do registo.</summary>
+    public async Task<HttpResponseMessage> RegistarChaveAcessoAsync(string acesso, AutenticadorPasskeyFalso autenticador, string nome)
+    {
+        var (opcoes, estado) = await OpcoesChaveAcessoAsync(acesso);
+        return await RegistarChaveAcessoAsync(acesso, autenticador.CriarCredencial(opcoes), estado, nome);
     }
 
     /// <summary>Grava um login externo do utilizador, com chave do fornecedor única, e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>

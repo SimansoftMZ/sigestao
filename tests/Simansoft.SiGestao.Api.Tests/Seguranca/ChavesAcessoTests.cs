@@ -320,7 +320,9 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
             }
         }
 
-        return naoCanonico ?? throw new InvalidOperationException("O estado não tem bits de enchimento para alterar.");
+        // Com comprimento múltiplo de 4 não há bits de enchimento: o caso não se aplica a este estado.
+        Assert.SkipWhen(naoCanonico is null, "O estado gerado não tem bits de enchimento para alterar.");
+        return naoCanonico;
     }
 
     [Theory]

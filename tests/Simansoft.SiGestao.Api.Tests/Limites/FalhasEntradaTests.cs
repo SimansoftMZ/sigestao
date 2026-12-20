@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Passkeys;
 
 namespace Simansoft.SiGestao.Api.Tests.Limites;
 
@@ -92,6 +93,79 @@ public class FalhasEntradaTests(ContentoresSgbd contentores)
         Assert.Equal(0, (await host.LerUtilizadorAsync(utilizador.Id))!.TentativasFalhadas);
         using var outroIp = await host.EntrarAsync(utilizador.Email, HostApi.PalavraPasseDeTeste, "203.0.113.51");
         Assert.Equal(200, (int)outroIp.StatusCode);
+    }
+
+    // Falhas na entrada com chave de acesso: credencial e estado inválidos, que respondem 401 e contam.
+    private static async Task FalharChaveAcessoAsync(HostApi host, int vezes)
+    {
+        for (var i = 0; i < vezes; i++)
+        {
+            using var resposta = await host.EntrarChaveAcessoAsync("{}", "estado-invalido", Ip);
+            Assert.Equal(401, (int)resposta.StatusCode);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarChaveAcesso_20Falhas_21aResponde429SemVerificar(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, configuracao: HostApi.ConfiguracaoFormasEntrada);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        using var autenticador = new AutenticadorPasskeyFalso("https://app.exemplo.co.mz") { Contador = 5 };
+        using (var registo = await host.RegistarChaveAcessoAsync(acesso, autenticador, "Chave"))
+        {
+            Assert.Equal(201, (int)registo.StatusCode);
+        }
+
+        var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync(Ip);
+        autenticador.Contador = 6;
+        var assercao = autenticador.CriarAssercao(opcoes);
+        await FalharChaveAcessoAsync(host, 20);
+        host.Comandos.Zerar();
+
+        using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
+
+        Assert.Equal(429, (int)resposta.StatusCode);
+        Assert.InRange(resposta.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 3590, 3600);
+        Assert.Equal(0, host.Comandos.Total);
+        Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(utilizador.Id)).Contador);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarChaveAcesso_PartilhaFalhasComPalavraPasse(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, configuracao: HostApi.ConfiguracaoFormasEntrada);
+        await FalharAsync(host, 10);
+        await FalharChaveAcessoAsync(host, 10);
+
+        using var chave = await host.EntrarChaveAcessoAsync("{}", "estado-invalido", Ip);
+        using var palavraPasse = await host.EntrarAsync(EmailNovo(), HostApi.PalavraPasseErrada, Ip);
+
+        Assert.Equal(429, (int)chave.StatusCode);
+        Assert.Equal(429, (int)palavraPasse.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarChaveAcesso_SucessoNaoConta(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, configuracao: HostApi.ConfiguracaoFormasEntrada);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        using var autenticador = new AutenticadorPasskeyFalso("https://app.exemplo.co.mz");
+        using (var registo = await host.RegistarChaveAcessoAsync(acesso, autenticador, "Chave"))
+        {
+            Assert.Equal(201, (int)registo.StatusCode);
+        }
+
+        for (var i = 1; i <= 21; i++)
+        {
+            autenticador.Contador = i;
+            using var entrou = await host.EntrarChaveAcessoAsync(autenticador, Ip);
+            Assert.Equal(200, (int)entrou.StatusCode);
+        }
     }
 
     [Theory]

@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar` e `metodos`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos` e a entrada com chave de acesso, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -12,6 +12,8 @@ Existem estas rotas:
 |---|---|
 | `POST /v1/seguranca/autenticacao/entrar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
+| `POST /v1/seguranca/autenticacao/chave-acesso/opcoes` | Anónimo, com o limite `autenticacao`; só com `Identidade:Passkeys:Dominio` (ver [Entrar com chave de acesso](#entrar-com-chave-de-acesso)) |
+| `POST /v1/seguranca/autenticacao/chave-acesso` | Anónimo, com os limites `autenticacao` e `falhas-entrada`; só com `Identidade:Passkeys:Dominio` |
 | `GET /v1/seguranca/autenticacao/metodos` | Anónimo, com o limite `autenticacao` (ver [Formas de entrar](#formas-de-entrar)) |
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
 | `POST /v1/seguranca/autenticacao/recuperar` | Anónimo |
@@ -103,7 +105,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 ## Autenticação por omissão
 
-O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). O grupo `/v1/seguranca/autenticacao` (`entrar`, `renovar`, `metodos`, `confirmar-email`, `recuperar` e `redefinir`) tem `AllowAnonymous()`, e essa marcação ganha. A rota `POST /v1/seguranca/convites/aceitar` também é anónima: tem um grupo próprio com `AllowAnonymous()`, fora do grupo dos convites, que exige `Acessos.Gerir`. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
+O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). O grupo `/v1/seguranca/autenticacao` (`entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `confirmar-email`, `recuperar` e `redefinir`) tem `AllowAnonymous()`, e essa marcação ganha. A rota `POST /v1/seguranca/convites/aceitar` também é anónima: tem um grupo próprio com `AllowAnonymous()`, fora do grupo dos convites, que exige `Acessos.Gerir`. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
 
 Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
 
@@ -373,7 +375,7 @@ A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pe
 
 - passam só os endpoints com `PermitePalavraPasseTemporaria`, que são as rotas de `eu` de `GET eu`, `POST eu/palavra-passe` e `POST eu/email/confirmar`; `GET eu/metodos` e `DELETE eu/palavra-passe` não passam;
 - os outros pedidos autenticados respondem 403 «Tem de mudar a palavra-passe antes de continuar.», também os de rotas que não existem e os que a distro acrescenta;
-- `entrar` e `renovar` não são afectados.
+- `entrar`, a entrada com chave de acesso e `renovar` não são afectados.
 
 A criação de utilizadores (`POST utilizadores`) e as redefinições de palavra-passe (`PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe`) ligam-na (ver [Administrador da instalação](#administrador-da-instalação) e [Acessos e redefinição](#acessos-e-redefinição)). `GET eu` mostra o valor em `mudarPalavraPasse`.
 
@@ -542,6 +544,64 @@ Um email que não se consegue pesquisar conta como inexistente: é o caso de um 
 
 **Tempo de resposta.** Quando não há palavra-passe para conferir (email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada), o endpoint confere a palavra-passe recebida contra um hash fixo, para o tempo se aproximar do de uma palavra-passe errada. O hash fixo calcula-se no primeiro pedido que precisa dele, que por isso demora mais. Não há teste de tempos: não se afirma que os tempos sejam iguais.
 
+### Entrar com chave de acesso
+
+Entra-se com uma chave de acesso (passkey) registada na conta, sem palavra-passe. São duas rotas anónimas, com os limites de [Limites de pedidos](#limites-de-pedidos). Sem `Identidade:Passkeys:Dominio`, as duas respondem 404.
+
+**Opções.** `POST /v1/seguranca/autenticacao/chave-acesso/opcoes`, sem corpo. Resposta `200`:
+
+```json
+{
+  "opcoes": { "…": "opções de pedido WebAuthn" },
+  "estado": "<estado de uso único>"
+}
+```
+
+- `opcoes` são as opções de pedido da credencial, que o cliente passa ao navegador (`parseRequestOptionsFromJSON`). Não trazem `allowCredentials`: a conta ainda não é conhecida, e o navegador escolhe a chave. A verificação do utilizador é obrigatória e o tempo limite é de 5 minutos.
+- `estado` vale **5 minutos** e usa-se uma só vez, na entrada. Não fica ligado a nenhum utilizador, e sem o autenticador da chave não serve de nada.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | — | — |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 429 | mais de 60 pedidos de autenticação no minuto, do mesmo IP (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+
+**Entrada.** `POST /v1/seguranca/autenticacao/chave-acesso`, com `PedidoEntrarChaveAcesso` no corpo (`application/json`):
+
+```json
+{
+  "credencial": { "…": "credencial do navegador, como objecto JSON" },
+  "estado": "<estado das opções>"
+}
+```
+
+Com sucesso, a resposta é o `AccessTokenResponse` de `entrar`, do mesmo formato, e o `momento_entrada` é o instante desta entrada (ver [Sessão recente](#sessão-recente)).
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | asserção válida; `AccessTokenResponse` | — |
+| 400 | `credencial` que não é um objecto, ou `estado` nulo ou vazio; não conta | Indique a credencial e o estado. |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 401 | qualquer falha da lista abaixo; conta para as falhas de entrada | A chave de acesso não foi aceite. |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+| 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+
+Depois da validação do corpo (credencial em objecto e estado preenchido), toda a falha responde a mesma 401 e conta para o `falhas-entrada` do IP. A resposta não diz o motivo e nada se regista em log. As falhas são:
+
+- o estado expirado (5 minutos), alterado, de outro propósito (por exemplo, o do registo de chave) ou já usado;
+- a credencial desconhecida ou já apagada, a assinatura errada, a origem fora de `Identidade:Passkeys:Origens`, o `userHandle` que não bate, ou uma credencial mal formada;
+- a conta inactiva, ou uma chave que não é da conta a que a asserção aponta;
+- um contador que não sobe (ver abaixo).
+
+- **Uso único do estado.** O estado gasta-se só quando a asserção passa. Uma asserção falsa não o gasta, e conta como falha. Depois de uma entrada com sucesso, o mesmo estado responde 401.
+- **Contador.** Um contador novo tem de ser maior do que o guardado na chave. A excepção é a chave que nunca teve contador (zero no guardado e no novo), que entra: as passkeys sincronizadas entre aparelhos costumam dar zero. Com sucesso, a chave guarda o contador, a marca de cópia, a verificação do utilizador e a data da última utilização.
+- **Falhas de palavra-passe.** A entrada com chave não olha para o bloqueio da conta (`BloqueadoAte`) e não toca na contagem de falhas de palavra-passe. Por isso, uma conta bloqueada por palavra-passe entra com a chave, e as falhas aqui não a bloqueiam (ver [Entrar](#entrar)).
+- **Palavra-passe temporária.** A entrada emite os tokens, mas a marca `MudarPalavraPasse` continua a valer em cada pedido: o utilizador só usa o que a [palavra-passe temporária](#palavra-passe-temporária) deixa.
+- **Sem CAPTCHA.** A entrada com chave não passa pelo `IFiltroCaptcha`: uma asserção não se adivinha, e o `falhas-entrada` trava o abuso.
+- **Estado por instância.** O registo dos estados usados fica em memória, como no registo de chaves; ver [criar uma distro](criar-uma-distro.md#formas-de-entrar).
+- **Logs.** Não trazem o estado, a credencial nem a asserção.
+
 ## Renovar
 
 `POST /v1/seguranca/autenticacao/renovar`
@@ -574,7 +634,7 @@ A renovação **não anula** o token de renovação anterior: esse continua a va
 
 Um endpoint que exige sessão recente responde 403 «Entre de novo para continuar.» quando o token não tem entrada recente: o `momento_entrada` tem mais de **10 minutos**, ou o token não o tem.
 
-- **O momento é o da entrada.** Conta a partir da emissão de tokens que não é uma renovação: `entrar`, a conclusão do registo (`registo/concluir`), a aceitação de um convite com conta nova (`convites/aceitar`) e a mudança da palavra-passe (`eu/palavra-passe`, com a actual). Definir e retirar a palavra-passe não são entrar: copiam o momento, não o refrescam (ver [Formas de entrar da conta](#formas-de-entrar-da-conta)).
+- **O momento é o da entrada.** Conta a partir da emissão de tokens que não é uma renovação: `entrar`, a entrada com chave de acesso, a conclusão do registo (`registo/concluir`), a aceitação de um convite com conta nova (`convites/aceitar`) e a mudança da palavra-passe (`eu/palavra-passe`, com a actual). Definir e retirar a palavra-passe não são entrar: copiam o momento, não o refrescam (ver [Formas de entrar da conta](#formas-de-entrar-da-conta)).
 - **A renovação não refresca.** Passados 10 minutos, `renovar` dá tokens novos com o mesmo `momento_entrada`, e o 403 continua. Para o recuperar, o utilizador entra de novo com `entrar`.
 - **Sem a afirmação, 403.** Um token sem `momento_entrada`, por exemplo um emitido antes desta versão, responde 403 do mesmo modo, e a renovação não lhe põe um.
 - **Ordem.** O 403 vem depois de o utilizador ser válido (401) e da palavra-passe temporária (403), e antes do `X-Empresa`.
@@ -582,7 +642,7 @@ Um endpoint que exige sessão recente responde 403 «Entre de novo para continua
 
 ## Formas de entrar
 
-`GET /v1/seguranca/autenticacao/metodos` é anónimo e não tem corpo. Diz que formas de entrar a instalação tem configuradas. Tem o limite `autenticacao`: 60 pedidos por minuto e por IP, partilhados com `entrar` e `renovar` (ver [Limites de pedidos](#limites-de-pedidos)).
+`GET /v1/seguranca/autenticacao/metodos` é anónimo e não tem corpo. Diz que formas de entrar a instalação tem configuradas. Tem o limite `autenticacao`: 60 pedidos por minuto e por IP, partilhados com `entrar`, `renovar` e as rotas de [entrada com chave de acesso](#entrar-com-chave-de-acesso) (ver [Limites de pedidos](#limites-de-pedidos)).
 
 Resposta `200`:
 
@@ -602,7 +662,7 @@ Resposta `200`:
 - **Nunca traz segredos.** O `AppSecret` do Facebook não sai na resposta.
 - Sem nenhuma forma configurada: `palavraPasse` `true`, `chavesAcesso` `false` e `fornecedores` vazio.
 
-**Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Usam-no as rotas de [chaves de acesso](#chaves-de-acesso).
+**Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Usam-no as rotas de [chaves de acesso](#chaves-de-acesso) e as de [entrada com chave de acesso](#entrar-com-chave-de-acesso).
 
 ## Administrador da instalação
 
@@ -1020,9 +1080,9 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 
 | Limite | Onde | Quando conta | Limite |
 |---|---|---|---|
-| `autenticacao` | `entrar`, `renovar` e `metodos`, com o mesmo contador | cada pedido | 60 por minuto, por IP |
+| `autenticacao` | `entrar`, `renovar`, `metodos`, `chave-acesso/opcoes` e `chave-acesso`, com o mesmo contador | cada pedido | 60 por minuto, por IP |
 | `publico` | `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
-| `falhas-entrada` | `entrar` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
+| `falhas-entrada` | `entrar` e `chave-acesso` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
 | envio por utilizador (`TentarEnvioAutenticado`, chave `utilizador:{id:N}`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
 | envio por destinatário da empresa (`TentarEnvioAutenticado`, chave `{empresa:N}:{email}`) | `POST convites` e `reenviar` (com envio); `POST acessos` com conta confirmada e envio | antes da operação, também quando ela acaba em recusa (403, 404 ou 409); no `reenviar`, não conta o convite inexistente (404) | 3 por hora, por empresa e email, em janela deslizante |
 | envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar` e `registo` | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
@@ -1030,10 +1090,10 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
-- **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe responde 400 antes da reserva.
-- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar`, `renovar` e `metodos` (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
+- **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar; a entrada com chave reserva-o antes de ler o estado e a asserção. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe, ou na entrada com chave sem credencial ou estado, responde 400 antes da reserva.
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar`, `renovar`, `metodos` e nas duas rotas de chave de acesso (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
 - **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar` e `registo`, com a chave `email:{normalizado}`; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
-- **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; sem filtro registado, não corre nada.
+- **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; a entrada com chave de acesso não passa por ele. Sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
 
 ## Erros
@@ -1092,7 +1152,7 @@ O documento traz:
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
-- um endpoint com limite de pedidos (`entrar`, `renovar`, `metodos`, `confirmar-email`, `recuperar`, `redefinir`, `registo` e `registo/concluir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
+- um endpoint com limite de pedidos (`entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `confirmar-email`, `recuperar`, `redefinir`, `registo` e `registo/concluir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -1114,6 +1174,7 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **O OpenAPI trata qualquer política como exigindo autenticação.** Uma rota com política (por exemplo, `RequireAuthorization(p => p.RequireAssertion(_ => true))`) fica documentada com o `Bearer` obrigatório, mesmo que a política aceite pedidos sem token: não se sabe, em geral, o que uma asserção aceita. Uma distro com uma política assim usa `AllowAnonymous()` ou documenta a operação ela própria.
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe` e em `DELETE eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
+- **Entrada com chave em simultâneo.** Duas entradas com a mesma chave ao mesmo tempo: a que grava primeiro ganha, e a outra responde 401 pelo contador ou pela versão da chave. Com contador zero (chave sincronizada que nunca o usou), uma entrada legítima pode cair assim; repete-se. O mesmo estado usado duas vezes ao mesmo tempo, na mesma instância, só passa uma vez.
 - **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.

@@ -14,6 +14,9 @@ internal sealed partial class RegistoUsoUnico(TimeProvider relogio, ILogger<Regi
     /// <summary>Prefixo do estado da entrada com chave de acesso.</summary>
     internal const string PrefixoEntradaChaveAcesso = "chave-acesso-entrada:";
 
+    /// <summary>Prefixo dos nonces da validação de tokens de fornecedores externos.</summary>
+    internal const string PrefixoNonceExterno = "nonce-externo:";
+
     // ponytail: bloqueio único e varrimento O(n) só no tecto; partilhar entre instâncias se for preciso escalar.
     private readonly Lock _bloqueio = new();
     private readonly Dictionary<string, DateTimeOffset> _usados = [];

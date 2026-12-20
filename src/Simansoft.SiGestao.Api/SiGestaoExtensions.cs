@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Dados;
@@ -102,6 +103,9 @@ public static class SiGestaoExtensions
         });
         servicos.TryAddScoped<IPasskeyHandler<Utilizador>, PasskeyHandler<Utilizador>>();
         servicos.TryAddSingleton<RegistoUsoUnico>();
+        // Cliente dos metadados e das chaves dos fornecedores externos; a distro configura-o (proxy) pelo nome.
+        servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente);
+        servicos.TryAddSingleton<ValidadorTokensExternos>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(1, ApiJsonContext.Default));
         servicos.AddOpenApi("v1", DocumentacaoOpenApi.Configurar);

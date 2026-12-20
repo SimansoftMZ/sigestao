@@ -14,6 +14,7 @@ using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
@@ -63,6 +64,13 @@ internal static class AutenticacaoEndpoints
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao);
+        grupo.MapPost("/externo/nonce", NonceExterno)
+            .WithSummary("Pedir um nonce para entrar com um fornecedor externo")
+            .WithDescription("Devolve um nonce de uso único, válido 10 minutos, para o cliente pedir ao fornecedor um ID token e o devolver com o nonce. Responde 404 se nenhum fornecedor externo estiver configurado.")
+            .Produces<RespostaNonceExterno>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Autenticacao);
@@ -260,6 +268,11 @@ internal static class AutenticacaoEndpoints
 
     private static ITimeLimitedDataProtector ProtectorEntrada(IDataProtectionProvider protecao) =>
         protecao.CreateProtector(PropositoEntradaChaveAcesso).ToTimeLimitedDataProtector();
+
+    private static IResult NonceExterno(OpcoesIdentidade opcoes, IDataProtectionProvider protecao) =>
+        opcoes.FornecedoresActivos.Count == 0
+            ? TypedResults.Problem(ExigenciaFormaEntrada.Mensagem, statusCode: StatusCodes.Status404NotFound)
+            : TypedResults.Ok(new RespostaNonceExterno(ValidadorTokensExternos.EmitirNonce(protecao)));
 
     private static async Task<IResult> OpcoesChaveAcessoAsync(IPasskeyHandler<Utilizador> passkeys, IDataProtectionProvider protecao, HttpContext http)
     {

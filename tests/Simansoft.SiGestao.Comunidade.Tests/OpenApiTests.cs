@@ -124,7 +124,7 @@ public partial class OpenApiTests
             (ChavesAcesso + "/opcoes", "post", [200, 400, 401, 403, 404, 409]),
             (ChavesAcesso, "post", [201, 400, 401, 403, 404, 409, 415]),
             (ChavesAcesso, "get", [200, 400, 401, 403, 404]),
-            (ChavesAcesso + "/{id}", "put", [200, 400, 401, 403, 404, 415]),
+            (ChavesAcesso + "/{id}", "put", [200, 400, 401, 403, 404, 409, 415]),
             (ChavesAcesso + "/{id}", "delete", [200, 400, 401, 403, 404, 409]),
         };
         foreach (var (caminho, metodo, estados) in casos)

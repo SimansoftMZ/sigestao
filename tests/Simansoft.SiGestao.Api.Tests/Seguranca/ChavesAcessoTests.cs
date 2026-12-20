@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,6 +37,18 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
         DeOutroUtilizador,
     }
 
+    public enum EstadoReescrito
+    {
+        EspacoNoFim,
+        BitsFinaisNaoCanonicos,
+    }
+
+    public enum IdentificadorTrocado
+    {
+        DeOutroUtilizador,
+        DoProprio,
+    }
+
     public enum ChaveAlheia
     {
         DeOutroUtilizador,
@@ -63,9 +76,13 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, Repetida>> CasosRepetida => Sgbds.Com(Repetida.DoProprio, Repetida.DeOutroUtilizador);
 
+    public static IEnumerable<TheoryDataRow<string, EstadoReescrito>> CasosEstadoReescrito => Sgbds.Com(EstadoReescrito.EspacoNoFim, EstadoReescrito.BitsFinaisNaoCanonicos);
+
+    public static IEnumerable<TheoryDataRow<string, IdentificadorTrocado>> CasosIdentificadorTrocado => Sgbds.Com(IdentificadorTrocado.DeOutroUtilizador, IdentificadorTrocado.DoProprio);
+
     public static IEnumerable<TheoryDataRow<string, ChaveAlheia>> CasosChaveAlheia => Sgbds.Com(ChaveAlheia.DeOutroUtilizador, ChaveAlheia.Inexistente);
 
-    public static IEnumerable<TheoryDataRow<string, string>> CasosNomeInvalido => Sgbds.Com(string.Empty, " Telemóvel", "Telemóvel ", new string('a', 101));
+    public static IEnumerable<TheoryDataRow<string, string>> CasosNomeInvalido => Sgbds.Com(string.Empty, " Telemóvel", "Telemóvel ", new string('a', 101), "Tele\0móvel");
 
     private static AutenticadorPasskeyFalso NovoAutenticador() => new(Origem);
 
@@ -216,6 +233,78 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
         await HostApi.ConferirProblemaAsync(resposta, 409, MensagemRepetida);
         Assert.Equal("Chave", Assert.Single(await host.LerChavesAcessoAsync(id)).Nome);
         Assert.Empty(await host.LerChavesAcessoAsync(outroId));
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosIdentificadorTrocado))]
+    public async Task Registar_IdentificadorDiferenteDoAtestado_RecusaSemMudarAChaveExistente(string sgbd, IdentificadorTrocado caso)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var (id, acesso) = await EntrarAsync(host);
+        var outro = await host.CriarUtilizadorAsync();
+        var existente = await host.GravarChaveAcessoAsync(caso == IdentificadorTrocado.DoProprio ? id : outro.Id);
+        using var autenticador = NovoAutenticador();
+        var (opcoes, estado) = await host.OpcoesChaveAcessoAsync(acesso);
+        var credencial = JsonNode.Parse(autenticador.CriarCredencial(opcoes))!.AsObject();
+        var alheio = Base64Url.EncodeToString(existente.CredencialId);
+        credencial["id"] = alheio;
+        credencial["rawId"] = alheio;
+
+        using var resposta = await host.RegistarChaveAcessoAsync(acesso, credencial.ToJsonString(), estado, "Chave nova");
+
+        var codigo = (int)resposta.StatusCode;
+        Assert.True(codigo is 400 or 409, $"Esperava 400 ou 409, veio {codigo}.");
+        var donoId = caso == IdentificadorTrocado.DoProprio ? id : outro.Id;
+        var intacta = Assert.Single(await host.LerChavesAcessoAsync(donoId));
+        Assert.Equal(existente.Id, intacta.Id);
+        Assert.Equal(existente.CredencialId, intacta.CredencialId);
+        Assert.Equal(existente.ChavePublica, intacta.ChavePublica);
+        Assert.Equal(existente.Contador, intacta.Contador);
+        Assert.Equal(existente.ElegivelCopia, intacta.ElegivelCopia);
+        Assert.Equal(existente.ComCopia, intacta.ComCopia);
+        Assert.Equal(existente.UtilizadorVerificado, intacta.UtilizadorVerificado);
+        Assert.Equal("Chave", intacta.Nome);
+        if (caso == IdentificadorTrocado.DeOutroUtilizador)
+        {
+            Assert.Empty(await host.LerChavesAcessoAsync(id));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosEstadoReescrito))]
+    public async Task Registar_EstadoUsadoComOutroTexto_Responde400(string sgbd, EstadoReescrito caso)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var (id, acesso) = await EntrarAsync(host);
+        using var autenticador = NovoAutenticador();
+        var (opcoes, estado) = await host.OpcoesChaveAcessoAsync(acesso);
+        var credencial = autenticador.CriarCredencial(opcoes);
+        using (var primeira = await host.RegistarChaveAcessoAsync(acesso, credencial, estado, "Chave"))
+        {
+            Assert.Equal(201, (int)primeira.StatusCode);
+        }
+
+        var reescrito = caso == EstadoReescrito.EspacoNoFim ? estado + " " : AlterarBitsFinais(estado);
+        using var resposta = await host.RegistarChaveAcessoAsync(acesso, credencial, reescrito, "Outra");
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, MensagemEstado);
+        Assert.Equal("Chave", Assert.Single(await host.LerChavesAcessoAsync(id)).Nome);
+    }
+
+    // Troca o último carácter por outro que descodifica para os mesmos bytes (só difere nos bits de enchimento).
+    private static string AlterarBitsFinais(string estado)
+    {
+        var original = Base64Url.DecodeFromChars(estado);
+        foreach (var c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        {
+            var candidato = estado[..^1] + c;
+            if (c != estado[^1] && Base64Url.TryDecodeFromChars(candidato, new byte[original.Length + 4], out var n) && n == original.Length)
+            {
+                return candidato;
+            }
+        }
+
+        throw new InvalidOperationException("O estado não tem bits de enchimento para alterar.");
     }
 
     [Theory]

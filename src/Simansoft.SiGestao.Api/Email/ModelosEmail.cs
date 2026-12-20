@@ -29,6 +29,12 @@ internal static class ModelosEmail
     public static MensagemEmail PalavraPasseRetirada(string destinatario, string nome) =>
         Aviso("palavra-passe-retirada", destinatario, "A palavra-passe da sua conta foi retirada", nome, "A palavra-passe da sua conta foi retirada.");
 
+    public static MensagemEmail ChaveAcessoRegistada(string destinatario, string nome) =>
+        Aviso("chave-acesso-registada", destinatario, "Foi registada uma chave de acesso na sua conta", nome, "Foi registada uma chave de acesso na sua conta.");
+
+    public static MensagemEmail ChaveAcessoRemovida(string destinatario, string nome) =>
+        Aviso("chave-acesso-removida", destinatario, "Foi removida uma chave de acesso da sua conta", nome, "Foi removida uma chave de acesso da sua conta.");
+
     public static MensagemEmail PalavraPasseRedefinida(string destinatario, string nome, string autor) =>
         Aviso("palavra-passe-redefinida", destinatario, "A sua palavra-passe foi redefinida", nome, $"A sua palavra-passe foi redefinida por {autor}.");
 

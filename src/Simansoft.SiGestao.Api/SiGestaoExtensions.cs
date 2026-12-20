@@ -84,6 +84,24 @@ public static class SiGestaoExtensions
         servicos.AddScoped<IUserClaimsPrincipalFactory<Utilizador>, FabricaPrincipaisUtilizador>();
         servicos.AddScoped<IUserConfirmation<Utilizador>, ConfirmacaoUtilizador>();
         servicos.AddScoped<IdentityErrorDescriber, DescritorErrosIdentity>();
+        // Secção 6 da especificação das passkeys; sem Identidade:Passkeys as rotas respondem 404 e a configuração não se usa.
+        servicos.AddOptions<IdentityPasskeyOptions>().Configure<OpcoesIdentidade>((o, identidade) =>
+        {
+            if (identidade.ChavesAcesso is not { } chaves)
+            {
+                return;
+            }
+
+            o.ServerDomain = chaves.Dominio;
+            o.UserVerificationRequirement = "required";
+            o.ResidentKeyRequirement = "required";
+            o.AttestationConveyancePreference = "none";
+            o.IsAllowedAlgorithm = algoritmo => algoritmo is -7 or -257;
+            o.AuthenticatorTimeout = TimeSpan.FromMinutes(5);
+            o.ValidateOrigin = contexto => ValueTask.FromResult(!contexto.CrossOrigin && chaves.Origens.Contains(contexto.Origin, StringComparer.Ordinal));
+        });
+        servicos.TryAddScoped<IPasskeyHandler<Utilizador>, PasskeyHandler<Utilizador>>();
+        servicos.TryAddSingleton<RegistoUsoUnico>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(1, ApiJsonContext.Default));
         servicos.AddOpenApi("v1", DocumentacaoOpenApi.Configurar);
@@ -155,6 +173,7 @@ public static class SiGestaoExtensions
         v1.RequireAuthorization().WithMetadata(ExigeAutenticacao.Instancia);
         v1.MapAutenticacao();
         v1.MapEu();
+        v1.MapChavesAcesso();
         v1.MapEmpresas();
         v1.MapUtilizadores();
         v1.MapPerfis();

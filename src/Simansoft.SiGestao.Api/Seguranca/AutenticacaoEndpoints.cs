@@ -1,15 +1,21 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Limites;
+using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
@@ -17,6 +23,9 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Endpoints <c>entrar</c> e <c>renovar</c>, anónimos; os tokens emitem-se sempre pelo <see cref="SignInManager{TUser}"/>.</summary>
 internal static class AutenticacaoEndpoints
 {
+    /// <summary>Propósito do estado da entrada com chave de acesso; sem sub-propósito, porque ainda não há utilizador.</summary>
+    internal const string PropositoEntradaChaveAcesso = "Simansoft.SiGestao.EntradaChaveAcesso";
+
     private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
     internal const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
@@ -40,6 +49,23 @@ internal static class AutenticacaoEndpoints
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .RequireRateLimiting(LimitesPedidos.Autenticacao)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
+        var chave = grupo.MapGroup("/chave-acesso").ExigeFormaEntrada(FormaEntrada.ChaveAcesso);
+        chave.MapPost("/opcoes", OpcoesChaveAcessoAsync)
+            .WithSummary("Pedir as opções para entrar com uma chave de acesso")
+            .WithDescription("Devolve as opções de pedido da credencial (WebAuthn) e um estado de uso único, válido 5 minutos, a devolver na entrada.")
+            .Produces<RespostaOpcoesChaveAcesso>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao);
+        chave.MapPost(string.Empty, EntrarChaveAcessoAsync)
+            .WithSummary("Entrar com uma chave de acesso")
+            .WithDescription("Valida a asserção contra o estado das opções e devolve o token de acesso e o de renovação. Toda a falha responde 401 e conta nas falhas de entrada do IP.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao);
         grupo.MapGet("/metodos", (OpcoesIdentidade o) => TypedResults.Ok(Metodos(o)))
             .WithSummary("Formas de entrar disponíveis")
             .WithDescription("Diz que formas de entrar a instalação tem configuradas e, para cada fornecedor externo, os client ID que aceita. Nunca devolve segredos.")
@@ -230,6 +256,123 @@ internal static class AutenticacaoEndpoints
 
         reserva.Contar();
         return Recusar(MensagemGenerica);
+    }
+
+    private static ITimeLimitedDataProtector ProtectorEntrada(IDataProtectionProvider protecao) =>
+        protecao.CreateProtector(PropositoEntradaChaveAcesso).ToTimeLimitedDataProtector();
+
+    private static async Task<IResult> OpcoesChaveAcessoAsync(IPasskeyHandler<Utilizador> passkeys, IDataProtectionProvider protecao, HttpContext http)
+    {
+        var resultado = await passkeys.MakeRequestOptionsAsync(null, http);
+        var estado = ProtectorEntrada(protecao).Protect(resultado.AssertionState ?? throw new InvalidOperationException("O handler não devolveu o estado."), TimeSpan.FromMinutes(5));
+        using var opcoes = JsonDocument.Parse(resultado.RequestOptionsJson);
+        return TypedResults.Ok(new RespostaOpcoesChaveAcesso(opcoes.RootElement.Clone(), estado));
+    }
+
+    /// <summary>Regra do contador (secção 6 da especificação): sobe, ou fica em zero se a chave nunca o usou.</summary>
+    internal static bool ContadorAceite(uint novo, long guardado) => (novo == 0 && guardado == 0) || novo > guardado;
+
+    private static async Task<IResult> EntrarChaveAcessoAsync(
+        PedidoEntrarChaveAcesso pedido,
+        SiGestaoDbContext contexto,
+        SignInManager<Utilizador> sessoes,
+        IPasskeyHandler<Utilizador> passkeys,
+        IDataProtectionProvider protecao,
+        RegistoUsoUnico usados,
+        LimitesPedidos limites,
+        TimeProvider relogio,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        if (pedido.Credencial.ValueKind != JsonValueKind.Object || string.IsNullOrEmpty(pedido.Estado))
+        {
+            return TypedResults.Problem("Indique a credencial e o estado.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        using var reserva = limites.FalhasEntrada.Reservar(ChaveIp.De(http.Connection.RemoteIpAddress), out var esperar);
+        if (reserva is null)
+        {
+            return LimitesPedidos.Recusar(http, esperar);
+        }
+
+        // Toda a falha conta e responde o mesmo, sem o motivo e sem log.
+        var utilizador = await ValidarAsync(pedido, contexto, sessoes, passkeys, protecao, usados, relogio, http, ct);
+        if (utilizador is null)
+        {
+            reserva.Contar();
+            return Recusar(ChavesAcessoEndpoints.MensagemNaoAceite);
+        }
+
+        return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
+    }
+
+    private static async Task<Utilizador?> ValidarAsync(
+        PedidoEntrarChaveAcesso pedido,
+        SiGestaoDbContext contexto,
+        SignInManager<Utilizador> sessoes,
+        IPasskeyHandler<Utilizador> passkeys,
+        IDataProtectionProvider protecao,
+        RegistoUsoUnico usados,
+        TimeProvider relogio,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        string estado;
+        DateTimeOffset validoAte;
+        try
+        {
+            estado = ProtectorEntrada(protecao).Unprotect(pedido.Estado, out validoAte);
+        }
+        catch (Exception e) when (e is CryptographicException or FormatException)
+        {
+            return null;
+        }
+
+        PasskeyAssertionResult<Utilizador> resultado;
+        try
+        {
+            resultado = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext
+            {
+                HttpContext = http,
+                CredentialJson = pedido.Credencial.GetRawText(),
+                AssertionState = estado,
+            });
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        // O estado só se gasta com uma asserção válida, para que só estas ocupem o registo.
+        if (!resultado.Succeeded
+            || !usados.TentarUsar(RegistoUsoUnico.PrefixoEntradaChaveAcesso, estado, validoAte)
+            || !await sessoes.CanSignInAsync(resultado.User))
+        {
+            return null;
+        }
+
+        // Lida com tracking depois do handler: a Versao fecha a corrida entre asserções simultâneas.
+        var chave = await ChaveAcesso.ProcurarPorCredencial(contexto.Set<ChaveAcesso>().AsTracking(), resultado.Passkey.CredentialId)
+            .FirstOrDefaultAsync(c => c.UtilizadorId == resultado.User.Id, ct);
+        if (chave is null || !ContadorAceite(resultado.Passkey.SignCount, chave.Contador))
+        {
+            return null;
+        }
+
+        chave.Contador = resultado.Passkey.SignCount;
+        chave.ComCopia = resultado.Passkey.IsBackedUp;
+        chave.UtilizadorVerificado = resultado.Passkey.IsUserVerified;
+        chave.UltimaUtilizacaoEm = relogio.GetUtcNow().UtcDateTime;
+        try
+        {
+            await contexto.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return null;
+        }
+
+        return resultado.User;
     }
 
     internal static bool PodePesquisar(UserManager<Utilizador> utilizadores, string email)

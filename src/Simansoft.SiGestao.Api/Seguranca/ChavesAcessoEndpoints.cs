@@ -27,7 +27,7 @@ internal static class ChavesAcessoEndpoints
 
     private const int Maximo = 20;
     private const string MensagemEstado = "O pedido expirou ou já foi usado. Peça opções novas.";
-    private const string MensagemNaoAceite = "A chave de acesso não foi aceite.";
+    internal const string MensagemNaoAceite = "A chave de acesso não foi aceite.";
     private const string MensagemRepetida = "Esta chave de acesso já está registada.";
     private const string MensagemLimite = "Já tem 20 chaves de acesso: apague uma antes de registar outra.";
     private const string MensagemInexistente = "A chave de acesso não existe.";

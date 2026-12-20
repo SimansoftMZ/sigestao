@@ -39,6 +39,7 @@ namespace Simansoft.SiGestao.Api.Contracts;
 [JsonSerializable(typeof(PedidoRetirarPalavraPasse))]
 [JsonSerializable(typeof(RespostaOpcoesChaveAcesso))]
 [JsonSerializable(typeof(PedidoRegistarChaveAcesso))]
+[JsonSerializable(typeof(PedidoEntrarChaveAcesso))]
 [JsonSerializable(typeof(PedidoRenomearChaveAcesso))]
 [JsonSerializable(typeof(RespostaChaveAcesso))]
 [JsonSerializable(typeof(IReadOnlyList<RespostaChaveAcesso>))]

@@ -29,7 +29,7 @@ internal sealed class ValidadorTokensExternos
     private const int MaximoEmail = 256;
     private const string PrefixoMicrosoft = "https://login.microsoftonline.com/";
 
-    private readonly Dictionary<FormaEntrada, (BaseConfigurationManager Gestor, TokenValidationParameters Parametros)> _fornecedores = [];
+    private readonly Dictionary<FormaEntrada, TokenValidationParameters> _fornecedores = [];
     private readonly ITimeLimitedDataProtector _protector;
     private readonly RegistoUsoUnico _usados;
 
@@ -58,14 +58,14 @@ internal sealed class ValidadorTokensExternos
         void Registar(FormaEntrada forma, string raiz, IReadOnlyList<string> audiencias, string[]? emissores, IssuerValidator? validador)
         {
             var gestor = new ConfigurationManager<OpenIdConnectConfiguration>(raiz + "/.well-known/openid-configuration", new OpenIdConnectConfigurationRetriever(), descarregador);
-            _fornecedores[forma] = (gestor, new TokenValidationParameters
+            _fornecedores[forma] = new TokenValidationParameters
             {
                 ConfigurationManager = gestor,
                 ValidAudiences = audiencias,
                 ValidAlgorithms = ["RS256"],
                 ValidIssuers = emissores,
                 IssuerValidator = validador,
-            });
+            };
         }
     }
 
@@ -110,7 +110,7 @@ internal sealed class ValidadorTokensExternos
     /// <returns>A identidade, ou nulo se o fornecedor estiver desligado ou algo falhar.</returns>
     public async Task<IdentidadeExterna?> ValidarAsync(FormaEntrada fornecedor, string token, string nonce, CancellationToken ct)
     {
-        if (!_fornecedores.TryGetValue(fornecedor, out var configuracao))
+        if (!_fornecedores.TryGetValue(fornecedor, out var parametros))
         {
             return null;
         }
@@ -129,7 +129,7 @@ internal sealed class ValidadorTokensExternos
         TokenValidationResult resultado;
         try
         {
-            resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, configuracao.Parametros).WaitAsync(ct);
+            resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros).WaitAsync(ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

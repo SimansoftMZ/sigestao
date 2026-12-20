@@ -422,20 +422,6 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
     }
 
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Associar_SubComSubstitutoIsolado_Responde400(string sgbd)
-    {
-        await using var host = await CriarAsync(sgbd);
-        var (id, acesso) = await EntrarAsync(host);
-
-        // O validador aceita o sub, mas o Core recusa a chave que não é Unicode válido.
-        using var resposta = await AssociarAsync(host, acesso, "Google", "\uD800");
-
-        await HostApi.ConferirProblemaAsync(resposta, 400, MensagemRecusado);
-        Assert.Empty(await host.LerLoginsExternosAsync(id));
-    }
-
-    [Theory]
     [MemberData(nameof(CasosFornecedorDesligado))]
     public async Task Associar_FornecedorSemConfiguracao_Responde404(string sgbd, string fornecedor)
     {

@@ -104,7 +104,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
             if (via == Via.AssociarLogin)
             {
                 var nonce = await host.NonceAsync();
-                resposta = await host.AssociarLoginExternoAsync(acesso, "Google", host.TokenOidc("Google", nonce, ChaveGoogle, "ana@exemplo.test"), nonce);
+                resposta = await host.AssociarLoginExternoAsync(acesso, "Google", host.TokenOidc("Google", nonce, $"{ChaveGoogle}-{Guid.NewGuid():N}", "ana@exemplo.test"), nonce);
             }
             else
             {

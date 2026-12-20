@@ -1,7 +1,10 @@
+using System.Text;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -539,5 +542,186 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
         }
 
         Assert.Equal("Chave", Assert.Single(await host.LerChavesAcessoAsync(outro.Id)).Nome);
+    }
+
+    public static IEnumerable<TheoryDataRow<string, string, string>> CasosParInvalido =>
+        Sgbds.Todos.SelectMany(t => new (string Fornecedor, string Chave)[] { ("Github", "chave"), ("Google", "a\0b") }
+            .Select(c => new TheoryDataRow<string, string, string>(t.Data, c.Fornecedor, c.Chave) { Traits = t.Traits }));
+
+    private static IUserLoginStore<Utilizador> LoginStore(AsyncServiceScope ambito) =>
+        (IUserLoginStore<Utilizador>)ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddLoginAsync_Novo_GravaChaveUtf8EEmail(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        const string Chave = "chave-ção-\U0001F600";
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = (await gestor.FindByIdAsync(utilizador.Id.ToString()))!;
+
+            var resultado = await gestor.AddLoginAsync(carregado, new InformacaoLoginExterno("Google", Chave, "ana@exemplo.test"));
+
+            Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        }
+
+        var login = Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id));
+        Assert.Equal("Google", login.Fornecedor);
+        Assert.Equal(Encoding.UTF8.GetBytes(Chave), login.ChaveFornecedor);
+        Assert.Equal("ana@exemplo.test", login.Email);
+        Assert.Null(login.RemovidoEm);
+        Assert.Equal(DateTimeKind.Utc, login.CriadoEm.Kind);
+        Assert.True(Math.Abs((login.CriadoEm - host.Relogio.GetUtcNow().UtcDateTime).TotalSeconds) < 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddLoginAsync_ParRemovido_Reactiva(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var removido = await host.GravarLoginExternoAsync(outro.Id, "Google", removido: true);
+        var chave = Encoding.UTF8.GetString(removido.ChaveFornecedor);
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            var carregado = (await gestor.FindByIdAsync(utilizador.Id.ToString()))!;
+
+            var resultado = await gestor.AddLoginAsync(carregado, new InformacaoLoginExterno("Google", chave, "nova@exemplo.test"));
+
+            Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        }
+
+        var login = Assert.Single(await host.LerLoginsExternosAsync("Google", chave));
+        Assert.Equal(removido.Id, login.Id);
+        Assert.Equal(utilizador.Id, login.UtilizadorId);
+        Assert.Null(login.RemovidoEm);
+        Assert.Equal("ana@exemplo.test", login.Email);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AddLoginAsync_ParActivo_Lanca(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var existente = await host.GravarLoginExternoAsync(utilizador.Id, "Google");
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = LoginStore(ambito);
+        var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.AddLoginAsync(carregado, new UserLoginInfo("Google", Encoding.UTF8.GetString(existente.ChaveFornecedor), "Google"), ct));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task FindByLoginAsync_Removido_Nulo(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var removido = await host.GravarLoginExternoAsync(utilizador.Id, "Google", removido: true);
+        var activo = await host.GravarLoginExternoAsync(utilizador.Id, "Microsoft");
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = LoginStore(ambito);
+
+        var doRemovido = await store.FindByLoginAsync("Google", Encoding.UTF8.GetString(removido.ChaveFornecedor), TestContext.Current.CancellationToken);
+        var doActivo = await store.FindByLoginAsync("Microsoft", Encoding.UTF8.GetString(activo.ChaveFornecedor), TestContext.Current.CancellationToken);
+
+        Assert.Null(doRemovido);
+        Assert.Equal(utilizador.Id, doActivo?.Id);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosParInvalido))]
+    public async Task FindByLoginAsync_ParInvalido_Nulo(string sgbd, string fornecedor, string chave)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = LoginStore(ambito);
+
+        Assert.Null(await store.FindByLoginAsync(fornecedor, chave, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task GetLoginsAsync_SoActivosDoUtilizador(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var meu = await host.GravarLoginExternoAsync(utilizador.Id, "Google");
+        await host.GravarLoginExternoAsync(utilizador.Id, "Microsoft", removido: true);
+        await host.GravarLoginExternoAsync(outro.Id, "Apple");
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var store = LoginStore(ambito);
+        var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+
+        var logins = await store.GetLoginsAsync(carregado, ct);
+
+        var login = Assert.Single(logins);
+        Assert.Equal("Google", login.LoginProvider);
+        Assert.Equal(Encoding.UTF8.GetString(meu.ChaveFornecedor), login.ProviderKey);
+        Assert.Equal("Google", login.ProviderDisplayName);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RemoveLoginAsync_SoODoUtilizador(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var meu = await host.GravarLoginExternoAsync(utilizador.Id, "Google");
+        var alheio = await host.GravarLoginExternoAsync(outro.Id, "Google");
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = LoginStore(ambito);
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+
+            await store.RemoveLoginAsync(carregado, "Google", Encoding.UTF8.GetString(alheio.ChaveFornecedor), ct);
+            await contexto.SaveChangesAsync(ct);
+
+            Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(outro.Id)).RemovidoEm);
+
+            await store.RemoveLoginAsync(carregado, "Google", Encoding.UTF8.GetString(meu.ChaveFornecedor), ct);
+            await contexto.SaveChangesAsync(ct);
+        }
+
+        Assert.NotNull(Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id)).RemovidoEm);
+        Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(outro.Id)).RemovidoEm);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_LoginDeOutroUtilizadorPendente_Lanca(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var utilizador = await host.CriarUtilizadorAsync();
+        var outro = await host.CriarUtilizadorAsync();
+        var alheio = await host.GravarLoginExternoAsync(outro.Id, "Google");
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(utilizador.Id.ToString(), ct))!;
+            var login = await contexto.Set<LoginExterno>().SingleAsync(l => l.Id == alheio.Id, ct);
+            login.UltimaUtilizacaoEm = host.Relogio.GetUtcNow().UtcDateTime;
+
+            var excepcao = await Assert.ThrowsAsync<InvalidOperationException>(() => store.UpdateAsync(carregado, ct));
+
+            Assert.Equal("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.", excepcao.Message);
+        }
+
+        Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(outro.Id)).UltimaUtilizacaoEm);
     }
 }

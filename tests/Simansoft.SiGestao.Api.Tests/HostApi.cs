@@ -524,6 +524,33 @@ public sealed class HostApi : IAsyncDisposable
         return login;
     }
 
+    /// <summary>Corpo de <c>POST /v1/seguranca/eu/logins-externos</c>; os textos podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoAssociarLoginExterno(string? fornecedor, string? token, string? nonce) =>
+        JsonContent.Create(new PedidoAssociarLoginExterno(fornecedor!, token!, nonce!), SiGestaoJsonContext.Default.PedidoAssociarLoginExterno);
+
+    /// <summary>Envia a associação de um login externo com o fornecedor, o token e o nonce dados.</summary>
+    public Task<HttpResponseMessage> AssociarLoginExternoAsync(string acesso, string? fornecedor, string? token, string? nonce) =>
+        PedidoAsync(HttpMethod.Post, "/v1/seguranca/eu/logins-externos", acesso, corpo: CorpoAssociarLoginExterno(fornecedor, token, nonce));
+
+    /// <summary>Lê os logins externos do utilizador (activos e removidos), por <c>CriadoEm</c> e <c>Id</c>, num contexto novo e sem tracking.</summary>
+    public async Task<List<LoginExterno>> LerLoginsExternosAsync(Guid utilizadorId)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var logins = await contexto.Set<LoginExterno>().AsNoTracking().Where(l => l.UtilizadorId == utilizadorId).ToListAsync(TestContext.Current.CancellationToken);
+        return [.. logins.OrderBy(l => l.CriadoEm).ThenBy(l => l.Id)];
+    }
+
+    /// <summary>Lê as linhas (de qualquer utilizador, activas ou removidas) com o par fornecedor e chave, num contexto novo e sem tracking.</summary>
+    public async Task<List<LoginExterno>> LerLoginsExternosAsync(string fornecedor, string chave)
+    {
+        var bytes = Encoding.UTF8.GetBytes(chave);
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        var logins = await contexto.Set<LoginExterno>().AsNoTracking().Where(l => l.Fornecedor == fornecedor).ToListAsync(TestContext.Current.CancellationToken);
+        return [.. logins.Where(l => l.ChaveFornecedor.AsSpan().SequenceEqual(bytes))];
+    }
+
     /// <summary>Marca o email como confirmado directo na base, sem mexer no carimbo.</summary>
     public async Task ConfirmarEmailAsync(Guid id)
     {

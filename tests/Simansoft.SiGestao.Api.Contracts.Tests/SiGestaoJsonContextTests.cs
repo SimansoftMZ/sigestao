@@ -594,4 +594,72 @@ public class SiGestaoJsonContextTests
         Assert.Equal("Apple", lida.Fornecedores[1].Fornecedor);
         Assert.Equal(["mz.co.exemplo.app"], lida.Fornecedores[1].ClientIds);
     }
+
+    [Fact]
+    public void IdaEVolta_RespostaOpcoesChaveAcesso_MantemObjectoEmCamelCase()
+    {
+        using var opcoes = JsonDocument.Parse("{\"challenge\":\"abc\",\"rp\":{\"id\":\"exemplo.co.mz\"}}");
+        var resposta = new RespostaOpcoesChaveAcesso(opcoes.RootElement.Clone(), "estado-protegido");
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaOpcoesChaveAcesso);
+        var lida = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaOpcoesChaveAcesso)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(["opcoes", "estado"], raiz.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(JsonValueKind.Object, raiz.GetProperty("opcoes").ValueKind);
+        Assert.Equal("exemplo.co.mz", raiz.GetProperty("opcoes").GetProperty("rp").GetProperty("id").GetString());
+        Assert.Equal("estado-protegido", raiz.GetProperty("estado").GetString());
+        Assert.Equal("abc", lida.Opcoes.GetProperty("challenge").GetString());
+        Assert.Equal("estado-protegido", lida.Estado);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoRegistarChaveAcesso_MantemObjectoEmCamelCase()
+    {
+        using var credencial = JsonDocument.Parse("{\"id\":\"xyz\",\"type\":\"public-key\"}");
+        var pedido = new PedidoRegistarChaveAcesso(credencial.RootElement.Clone(), "estado-protegido", "Telemóvel");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoRegistarChaveAcesso);
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoRegistarChaveAcesso)!;
+
+        using var documento = JsonDocument.Parse(json);
+        var raiz = documento.RootElement;
+        Assert.Equal(["credencial", "estado", "nome"], raiz.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("xyz", raiz.GetProperty("credencial").GetProperty("id").GetString());
+        Assert.Equal("estado-protegido", raiz.GetProperty("estado").GetString());
+        Assert.Equal("Telemóvel", raiz.GetProperty("nome").GetString());
+        Assert.Equal("xyz", lido.Credencial.GetProperty("id").GetString());
+        Assert.Equal("estado-protegido", lido.Estado);
+        Assert.Equal("Telemóvel", lido.Nome);
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoRenomearChaveAcesso_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoRenomearChaveAcesso("Portátil");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoRenomearChaveAcesso);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(["nome"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Portátil", documento.RootElement.GetProperty("nome").GetString());
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoRenomearChaveAcesso));
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaChaveAcessoEListaDeChaves_MantemValoresEmCamelCase()
+    {
+        var criada = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+        var chave = new RespostaChaveAcesso(Guid.NewGuid(), "Telemóvel", criada, null);
+
+        var jsonChave = JsonSerializer.Serialize(chave, SiGestaoJsonContext.Default.RespostaChaveAcesso);
+        var jsonLista = JsonSerializer.Serialize<IReadOnlyList<RespostaChaveAcesso>>([chave], SiGestaoJsonContext.Default.IReadOnlyListRespostaChaveAcesso);
+
+        Assert.Equal(chave, JsonSerializer.Deserialize(jsonChave, SiGestaoJsonContext.Default.RespostaChaveAcesso));
+        using var documento = JsonDocument.Parse(jsonLista);
+        var primeira = documento.RootElement.EnumerateArray().Single();
+        Assert.Equal(["id", "nome", "criadaEm", "ultimaUtilizacaoEm"], primeira.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(chave, Assert.Single(JsonSerializer.Deserialize(jsonLista, SiGestaoJsonContext.Default.IReadOnlyListRespostaChaveAcesso)!));
+    }
 }

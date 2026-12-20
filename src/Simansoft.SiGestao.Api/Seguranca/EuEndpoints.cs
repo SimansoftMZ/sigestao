@@ -21,7 +21,7 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Endpoints do próprio utilizador: <c>GET eu</c>, <c>POST eu/palavra-passe</c> e o email valem com a palavra-passe temporária; <c>GET eu/metodos</c> e <c>DELETE eu/palavra-passe</c> não.</summary>
 internal static class EuEndpoints
 {
-    private const string MensagemConflito = "A conta foi alterada entretanto. Tente de novo.";
+    internal const string MensagemConflito = "A conta foi alterada entretanto. Tente de novo.";
     private const string MensagemBloqueada = "A conta está temporariamente bloqueada por excesso de tentativas falhadas. Tente de novo mais tarde.";
 
     public static void MapEu(this RouteGroupBuilder v1)
@@ -171,7 +171,7 @@ internal static class EuEndpoints
     }
 
     // Definir e retirar não são entrar: o momento de entrada mantém-se.
-    private static async Task<IResult> EntrarComTokensAsync(SignInManager<Utilizador> sessoes, Utilizador utilizador, ClaimsPrincipal quem)
+    internal static async Task<IResult> EntrarComTokensAsync(SignInManager<Utilizador> sessoes, Utilizador utilizador, ClaimsPrincipal quem)
     {
         var novo = await sessoes.CreateUserPrincipalAsync(utilizador);
         FabricaPrincipaisUtilizador.CopiarMomento(quem, novo);

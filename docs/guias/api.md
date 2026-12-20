@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar` e `metodos`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar` e `metodos`, anónimas), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -23,6 +23,11 @@ Existem estas rotas:
 | `DELETE /v1/seguranca/eu/palavra-passe` | Autenticado, com sessão recente; sem a palavra-passe temporária |
 | `GET /v1/seguranca/eu/metodos` | Autenticado; sem a palavra-passe temporária |
 | `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
+| `POST /v1/seguranca/eu/chaves-acesso/opcoes` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `POST /v1/seguranca/eu/chaves-acesso` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `GET /v1/seguranca/eu/chaves-acesso` | Autenticado; sem a palavra-passe temporária |
+| `PUT /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado; sem a palavra-passe temporária |
+| `DELETE /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado, com sessão recente; sem a palavra-passe temporária |
 | `GET /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `POST /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `GET /v1/seguranca/utilizadores` | Administrador da instalação, sem `X-Empresa` |
@@ -264,6 +269,104 @@ Exige sessão recente (403 «Entre de novo para continuar.») e não aceita a pa
 - **Bloqueio e concorrência.** A actual confere-se antes da transacção, e uma falha conta para o bloqueio, como no mudar. Depois, a transacção bloqueia a linha do utilizador e relê-a. Se o hash relido não for o conferido, 409.
 - **Com sucesso,** a palavra-passe fica sem hash e sai o aviso `palavra-passe-retirada`. A resposta é um `AccessTokenResponse` com tokens novos e o `momento_entrada` copiado, não refrescado. O carimbo muda e os tokens anteriores, os desta sessão incluídos, respondem 401.
 
+### Chaves de acesso
+
+As chaves de acesso (passkeys) registam-se, listam-se, renomeiam-se e apagam-se em `/v1/seguranca/eu/chaves-acesso`. Só existem com `Identidade:Passkeys:Dominio` configurado (ver [criar uma distro](criar-uma-distro.md#formas-de-entrar)); sem ele, as rotas respondem 404. Não valem com a palavra-passe temporária. A ordem das recusas é a de `eu`: 401, depois 403 (palavra-passe temporária e sessão recente), e só então 404.
+
+| Método e rota | Faz | Sessão recente | Sucesso |
+|---|---|---|---|
+| `POST /v1/seguranca/eu/chaves-acesso/opcoes` | Pede as opções para registar uma chave e o estado | sim | 200, `RespostaOpcoesChaveAcesso` |
+| `POST /v1/seguranca/eu/chaves-acesso` | Regista a chave | sim | 201, `RespostaChaveAcesso` |
+| `GET /v1/seguranca/eu/chaves-acesso` | Lista as chaves da conta | não | 200, lista de `RespostaChaveAcesso` |
+| `PUT /v1/seguranca/eu/chaves-acesso/{id}` | Muda o nome de uma chave | não | 200, `RespostaChaveAcesso` |
+| `DELETE /v1/seguranca/eu/chaves-acesso/{id}` | Apaga uma chave | sim | 200, `AccessTokenResponse` |
+
+**Opções.** `POST …/chaves-acesso/opcoes`, sem corpo. Resposta `200`:
+
+```json
+{
+  "opcoes": { "…": "opções de criação WebAuthn" },
+  "estado": "<estado de uso único>"
+}
+```
+
+- `opcoes` são as opções de criação da credencial, que o cliente passa ao navegador (`parseCreationOptionsFromJSON`). O RP ID é o `Identidade:Passkeys:Dominio`; a verificação do utilizador e a chave residente são obrigatórias; a atestação é `none`; só se aceitam ES256 (-7) e RS256 (-257); o tempo limite é de 5 minutos.
+- `estado` vale **5 minutos** e usa-se uma só vez, no registo. Fica ligado ao utilizador: o estado de outro utilizador não serve.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | — | — |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 409 | a conta já tem 20 chaves | Já tem 20 chaves de acesso: apague uma antes de registar outra. |
+
+**Registo.** `POST /v1/seguranca/eu/chaves-acesso`, com `PedidoRegistarChaveAcesso` no corpo (`application/json`):
+
+```json
+{
+  "credencial": { "…": "credencial do navegador, como objecto JSON" },
+  "estado": "<estado das opções>",
+  "nome": "<nome>"
+}
+```
+
+O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 201 | chave registada; `RespostaChaveAcesso` | — |
+| 400 | nome inválido | O nome da chave deve ter entre 1 e 100 caracteres, sem espaços no início nem no fim. |
+| 400 | credencial ou estado nulos ou vazios | Indique a credencial e o estado. |
+| 400 | estado expirado, alterado, de outro utilizador ou já usado, ou registo de estados cheio nesta instância | O pedido expirou ou já foi usado. Peça opções novas. |
+| 400 | identificador da credencial que não se lê, ou credencial que o handler não aceita (também com origem não configurada) | A chave de acesso não foi aceite. |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 409 | a credencial já está registada, na conta ou em outra | Esta chave de acesso já está registada. |
+| 409 | a conta já tem 20 chaves | Já tem 20 chaves de acesso: apague uma antes de registar outra. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+| 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+
+- **Estado de uso único.** Um estado usa-se uma só vez nesta instância: um segundo pedido com o mesmo estado responde 400. O registo guarda só o hash, em memória, até 100 000 valores válidos. Cheio, recusa os pedidos com a mesma mensagem e a instância escreve um aviso (`Warning`) no registo, sem o valor. Com várias instâncias, ver [criar uma distro](criar-uma-distro.md#formas-de-entrar).
+- **Limite de 20.** A contagem faz-se antes de gravar, sem bloqueio. Dois pedidos em simultâneo podem deixar a conta com 21 chaves; não dá acesso a ninguém.
+- **Aviso.** Com sucesso, o email confirmado recebe o aviso `chave-acesso-registada`.
+
+**Listar.** `GET /v1/seguranca/eu/chaves-acesso`, sem corpo. Ordem: data de criação e depois o identificador. Cada item tem `id`, `nome`, `criadaEm` e `ultimaUtilizacaoEm`; a resposta não traz a chave pública nem a credencial.
+
+**Renomear.** `PUT /v1/seguranca/eu/chaves-acesso/{id}`, com `PedidoRenomearChaveAcesso` no corpo (`{ "nome": "<nome>" }`), com as mesmas regras de nome. Não tem `versao`: uma alteração simultânea da mesma chave responde 409 à segunda.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | nome mudado; `RespostaChaveAcesso` | — |
+| 400 | nome inválido | O nome da chave deve ter entre 1 e 100 caracteres, sem espaços no início nem no fim. |
+| 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | com a palavra-passe temporária | Tem de mudar a palavra-passe antes de continuar. |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 404 | a chave não existe, ou é de outro utilizador | A chave de acesso não existe. |
+| 409 | a mesma chave foi alterada entretanto | A conta foi alterada entretanto. Tente de novo. |
+| 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+
+**Apagar.** `DELETE /v1/seguranca/eu/chaves-acesso/{id}`, sem corpo.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | apagada; `AccessTokenResponse` com tokens novos | — |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
+| 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
+| 404 | a chave não existe, ou é de outro utilizador | A chave de acesso não existe. |
+| 409 | a chave é a última forma de entrar da conta | A conta tem de ficar com pelo menos uma forma de entrar. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+
+- **Nunca a última forma de entrar.** Contam as outras formas da conta, como no `DELETE eu/palavra-passe` (ver [Formas de entrar da conta](#formas-de-entrar-da-conta)). Se a chave é a única, 409 e nada muda.
+- **Com sucesso,** a chave sai e o carimbo de segurança muda: as outras sessões terminam (401). Os tokens novos levam o `momento_entrada` copiado, não refrescado (ver [Sessão recente](#sessão-recente)). Se a resposta se perder e o cliente repetir o pedido, a segunda chamada responde 404.
+- **Aviso.** Com sucesso, o email confirmado recebe o aviso `chave-acesso-removida`.
+
+**Avisos e registos.** Os avisos `chave-acesso-registada` e `chave-acesso-removida` seguem as regras dos [Avisos de segurança](#avisos-de-segurança): só para email confirmado, sem link nem token, e pela fila. Não trazem o nome da chave: quem a regista escolhe o texto, e o email de segurança não o repete. Os logs não trazem o estado, a credencial nem a chave pública.
+
 ## Palavra-passe temporária
 
 A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pessoa. Enquanto estiver ligada, o utilizador só usa o que o deixa mudá-la:
@@ -385,7 +488,7 @@ Quando a palavra-passe de uma conta muda, o email da conta recebe um aviso. Há 
 | quem tem o link | `POST autenticacao/redefinir` | `palavra-passe-mudada` | o utilizador do link | «A sua palavra-passe foi mudada.» |
 | o administrador (da instalação ou de uma empresa) | `PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe` | `palavra-passe-redefinida` | o utilizador redefinido | «A sua palavra-passe foi redefinida por *nome de quem redefiniu*.» |
 
-Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e fale com o administrador.»
+Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e fale com o administrador.» Os avisos de chaves de acesso (`chave-acesso-registada` e `chave-acesso-removida`) não estão nesta tabela: têm as mesmas regras e estão em [Chaves de acesso](#chaves-de-acesso).
 
 - **Só para email confirmado.** Uma conta com o email por confirmar não recebe aviso; a operação corre igual e responde como se o aviso existisse.
 - **Sem envio, não se avisa.** Sem envio de email disponível (ver [criar uma distro](criar-uma-distro.md#email)), a mudança faz-se e nada se envia. Não há recusa por isso.
@@ -475,7 +578,7 @@ Um endpoint que exige sessão recente responde 403 «Entre de novo para continua
 - **A renovação não refresca.** Passados 10 minutos, `renovar` dá tokens novos com o mesmo `momento_entrada`, e o 403 continua. Para o recuperar, o utilizador entra de novo com `entrar`.
 - **Sem a afirmação, 403.** Um token sem `momento_entrada`, por exemplo um emitido antes desta versão, responde 403 do mesmo modo, e a renovação não lhe põe um.
 - **Ordem.** O 403 vem depois de o utilizador ser válido (401) e da palavra-passe temporária (403), e antes do `X-Empresa`.
-- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`. Usa-a o `DELETE eu/palavra-passe`. A definição da palavra-passe em `eu/palavra-passe` confere a mesma regra no código (`PedidoMiddleware.EntrouHaPouco`), só para a conta sem palavra-passe.
+- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`. Usam-na o `DELETE eu/palavra-passe` e as rotas de [chaves de acesso](#chaves-de-acesso) que registam e apagam. A definição da palavra-passe em `eu/palavra-passe` confere a mesma regra no código (`PedidoMiddleware.EntrouHaPouco`), só para a conta sem palavra-passe.
 
 ## Formas de entrar
 
@@ -499,7 +602,7 @@ Resposta `200`:
 - **Nunca traz segredos.** O `AppSecret` do Facebook não sai na resposta.
 - Sem nenhuma forma configurada: `palavraPasse` `true`, `chavesAcesso` `false` e `fornecedores` vazio.
 
-**Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Como `ExigeSessaoRecente`, nenhum endpoint o usa ainda: chega com as fases seguintes.
+**Forma não configurada.** Um endpoint que exige uma forma de entrar (`ExigeFormaEntrada`, `internal`) responde 404 «Esta forma de entrar não está configurada nesta instalação.» quando ela não está configurada. Não exige autenticação. Usam-no as rotas de [chaves de acesso](#chaves-de-acesso).
 
 ## Administrador da instalação
 

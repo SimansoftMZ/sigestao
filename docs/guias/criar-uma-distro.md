@@ -202,6 +202,10 @@ Regras de validação, todas no arranque:
 - **GUID** no formato D, com hífenes, em `Microsoft:ClientId` e em cada `Inquilinos`. Inquilinos sem `ClientId` é erro.
 - **Facebook:** `AppId` e `AppSecret` vêm os dois ou nenhum.
 
+**Chaves de acesso.** `Identidade:Passkeys:Dominio` é o RP ID: o domínio em que o cliente cria e usa as chaves. `Identidade:Passkeys:Origens` lista as origens que o servidor aceita nas cerimónias; uma origem fora da lista responde 400 «A chave de acesso não foi aceite.». Para o navegador e a app aceitarem o domínio, este publica a associação: `assetlinks.json` para Android e, em iOS, o domínio associado da app.
+
+**Várias instâncias.** O registo dos estados de uso único das chaves de acesso fica em memória, por instância: um estado usado numa instância pode voltar a ser usado noutra, nos 5 minutos da validade. As chaves da Data Protection têm de ser partilhadas por todas as instâncias (ver [API HTTP e OpenAPI](#api-http-e-openapi)); senão, um estado emitido por uma instância responde 400 noutra.
+
 **`AppSecret` fora da configuração versionada.** Nunca no `appsettings`, nem como argumento da linha de comandos. Define-se por variável de ambiente, como o `Email:Smtp:PalavraPasse`, ou em *user secrets* no desenvolvimento. A API não o devolve (nem o `GET metodos`), e o `ToString` das opções não o mostra.
 
 ```

@@ -6,12 +6,13 @@ using Simansoft.SiGestao.Core.Identidade;
 
 namespace Simansoft.SiGestao.Api.Seguranca;
 
-/// <summary>Store do Identity sobre o <see cref="Utilizador"/>. Os utilizadores não se apagam e o email não muda nesta versão.</summary>
-internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorDescriber descritor) :
+/// <summary>Store do Identity sobre o <see cref="Utilizador"/> e as suas chaves de acesso. Os utilizadores não se apagam e o email não muda nesta versão.</summary>
+internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorDescriber descritor, TimeProvider relogio) :
     IUserPasswordStore<Utilizador>,
     IUserEmailStore<Utilizador>,
     IUserLockoutStore<Utilizador>,
-    IUserSecurityStampStore<Utilizador>
+    IUserSecurityStampStore<Utilizador>,
+    IUserPasskeyStore<Utilizador>
 {
     public void Dispose()
     {
@@ -159,13 +160,99 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
     public Task<string?> GetSecurityStampAsync(Utilizador user, CancellationToken cancellationToken) =>
         Ler(user, u => (string?)u.CarimboSeguranca, cancellationToken);
 
+    // Só marca no contexto: quem chama grava (o UserManager, pelo UpdateAsync).
+    public async Task AddOrUpdatePasskeyAsync(Utilizador user, UserPasskeyInfo passkey, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        ArgumentNullException.ThrowIfNull(passkey);
+        var existente = await ProcurarChave(user.Id, passkey.CredentialId).AsTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (existente is not null)
+        {
+            existente.Contador = passkey.SignCount;
+            existente.ComCopia = passkey.IsBackedUp;
+            existente.UtilizadorVerificado = passkey.IsUserVerified;
+            if (passkey.Name is { } nome)
+            {
+                existente.Nome = nome;
+            }
+
+            return;
+        }
+
+        var nomeNovo = passkey.Name ?? throw new InvalidOperationException("Uma chave de acesso nova tem de ter nome.");
+        contexto.Add(new ChaveAcesso(
+            user.Id,
+            passkey.CredentialId,
+            passkey.PublicKey,
+            passkey.SignCount,
+            passkey.Transports is { Length: > 0 } transportes ? string.Join(',', transportes) : null,
+            new byte[16],
+            passkey.IsBackupEligible,
+            passkey.IsBackedUp,
+            passkey.IsUserVerified,
+            passkey.AttestationObject,
+            passkey.ClientDataJson,
+            nomeNovo,
+            relogio.GetUtcNow().UtcDateTime));
+    }
+
+    public async Task<IList<UserPasskeyInfo>> GetPasskeysAsync(Utilizador user, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        var chaves = await contexto.Set<ChaveAcesso>().AsNoTracking()
+            .Where(c => c.UtilizadorId == user.Id)
+            .OrderBy(c => c.CriadaEm).ThenBy(c => c.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. chaves.Select(Informacao)];
+    }
+
+    public async Task<UserPasskeyInfo?> FindPasskeyAsync(Utilizador user, byte[] credentialId, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        var chave = await ProcurarChave(user.Id, credentialId).AsNoTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return chave is null ? null : Informacao(chave);
+    }
+
+    public async Task<Utilizador?> FindByPasskeyIdAsync(byte[] credentialId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(credentialId);
+        var dono = await ChaveAcesso.ProcurarPorCredencial(contexto.Set<ChaveAcesso>().AsNoTracking(), credentialId)
+            .Select(c => (Guid?)c.UtilizadorId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return dono is { } id ? await contexto.Set<Utilizador>().FirstOrDefaultAsync(u => u.Id == id, cancellationToken).ConfigureAwait(false) : null;
+    }
+
+    // Marca para apagar; quem chama grava.
+    public async Task RemovePasskeyAsync(Utilizador user, byte[] credentialId, CancellationToken cancellationToken)
+    {
+        Validar(user, cancellationToken);
+        if (await ProcurarChave(user.Id, credentialId).AsTracking().FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) is { } chave)
+        {
+            contexto.Remove(chave);
+        }
+    }
+
+    private IQueryable<ChaveAcesso> ProcurarChave(Guid utilizadorId, byte[] credencialId)
+    {
+        ArgumentNullException.ThrowIfNull(credencialId);
+        return ChaveAcesso.ProcurarPorCredencial(contexto.Set<ChaveAcesso>(), credencialId).Where(c => c.UtilizadorId == utilizadorId);
+    }
+
+    private static UserPasskeyInfo Informacao(ChaveAcesso c) =>
+        new(c.CredencialId, c.ChavePublica, new DateTimeOffset(DateTime.SpecifyKind(c.CriadaEm, DateTimeKind.Utc)), checked((uint)c.Contador), c.Transportes?.Split(','), c.UtilizadorVerificado, c.ElegivelCopia, c.ComCopia, c.ObjectoAtestacao, c.ClientDataJson)
+        {
+            Name = c.Nome,
+        };
+
     // O store grava o contexto do pedido: recusa-se gravar com outras alterações pendentes, que seriam gravadas às escondidas.
     private void ExigirSoOUtilizador(Utilizador user)
     {
         contexto.ChangeTracker.DetectChanges();
         if (contexto.ChangeTracker.Entries().Any(e =>
             e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-            && !(e.Entity is Utilizador u && u.Id == user.Id)))
+            && !(e.Entity is Utilizador u && u.Id == user.Id)
+            && !(e.Entity is ChaveAcesso c && c.UtilizadorId == user.Id)))
         {
             throw new InvalidOperationException("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.");
         }

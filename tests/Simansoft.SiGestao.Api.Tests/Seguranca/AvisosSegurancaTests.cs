@@ -7,6 +7,7 @@ using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Passkeys;
 
 namespace Simansoft.SiGestao.Api.Tests.Seguranca;
 
@@ -19,6 +20,8 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Retirar,
         Acessos,
         Utilizadores,
+        RegistarChave,
+        ApagarChave,
     }
 
     public enum SemAviso
@@ -28,13 +31,14 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     }
 
     private const string NomeAutor = "Ana Autora";
+    private const string NomeChave = "Chave secreta da Ana";
     private const string PalavraPasseNova = "palavra-passe-nova-1";
 
     public static IEnumerable<TheoryDataRow<string, Via>> CasosAdministrador =>
         Sgbds.Com(Via.Acessos, Via.Utilizadores);
 
     public static IEnumerable<TheoryDataRow<string, Via>> CasosTodasAsVias =>
-        Sgbds.Com(Via.Mudar, Via.Definir, Via.Retirar, Via.Acessos, Via.Utilizadores);
+        Sgbds.Com(Via.Mudar, Via.Definir, Via.Retirar, Via.Acessos, Via.Utilizadores, Via.RegistarChave, Via.ApagarChave);
 
     public static IEnumerable<TheoryDataRow<string, SemAviso>> CasosSemAviso =>
         Sgbds.Com(SemAviso.PorConfirmar, SemAviso.LimiteEsgotado);
@@ -64,6 +68,26 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
                 "/v1/seguranca/eu/palavra-passe",
                 acesso,
                 corpo: JsonContent.Create(new PedidoMudarPalavraPasse(HostApi.PalavraPasseDeTeste, PalavraPasseNova), SiGestaoJsonContext.Default.PedidoMudarPalavraPasse));
+        }
+        else if (via is Via.RegistarChave or Via.ApagarChave)
+        {
+            alvo = await host.CriarUtilizadorAsync();
+            if (confirmar)
+            {
+                await host.ConfirmarEmailAsync(alvo.Id);
+            }
+
+            var (acesso, _) = await host.ObterTokensAsync(alvo);
+            if (via == Via.RegistarChave)
+            {
+                using var autenticador = new AutenticadorPasskeyFalso("https://app.exemplo.co.mz");
+                resposta = await host.RegistarChaveAcessoAsync(acesso, autenticador, NomeChave);
+            }
+            else
+            {
+                var chave = await host.GravarChaveAcessoAsync(alvo.Id);
+                resposta = await host.PedidoAsync(HttpMethod.Delete, $"/v1/seguranca/eu/chaves-acesso/{chave.Id}", acesso);
+            }
         }
         else if (via is Via.Definir or Via.Retirar)
         {
@@ -119,7 +143,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
 
         using (resposta)
         {
-            Assert.True((int)resposta.StatusCode is 200 or 204, $"Estado {(int)resposta.StatusCode}.");
+            Assert.True((int)resposta.StatusCode is 200 or 201 or 204, $"Estado {(int)resposta.StatusCode}.");
         }
 
         return alvo;
@@ -162,6 +186,35 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
 
         Assert.Equal("palavra-passe-retirada", mensagem.Tipo);
         Assert.Equal(utilizador.Email, mensagem.Destinatario);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RegistarChave_EmailConfirmado_AvisaSemONomeDaChave(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.RegistarChave, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("chave-acesso-registada", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+        Assert.Contains("Foi registada uma chave de acesso na sua conta.", mensagem.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain(NomeChave, mensagem.Texto + mensagem.Html + mensagem.Assunto, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task ApagarChave_EmailConfirmado_Avisa(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.ApagarChave, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("chave-acesso-removida", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+        Assert.Contains("Foi removida uma chave de acesso da sua conta.", mensagem.Texto, StringComparison.Ordinal);
     }
 
     [Theory]

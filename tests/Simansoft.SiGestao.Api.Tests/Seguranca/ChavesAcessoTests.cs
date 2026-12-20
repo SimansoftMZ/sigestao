@@ -298,13 +298,26 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
         foreach (var c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
         {
             var candidato = estado[..^1] + c;
-            if (c != estado[^1] && Base64Url.TryDecodeFromChars(candidato, new byte[original.Length + 4], out var n) && n == original.Length)
+            if (c != estado[^1] && DescodificaComTamanho(candidato, original.Length))
             {
                 return candidato;
             }
         }
 
         throw new InvalidOperationException("O estado não tem bits de enchimento para alterar.");
+    }
+
+    // O Base64Url lança FormatException, em vez de devolver falso, quando os bits de enchimento não são zero.
+    private static bool DescodificaComTamanho(string candidato, int tamanho)
+    {
+        try
+        {
+            return Base64Url.TryDecodeFromChars(candidato, new byte[tamanho + 4], out var n) && n == tamanho;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     [Theory]

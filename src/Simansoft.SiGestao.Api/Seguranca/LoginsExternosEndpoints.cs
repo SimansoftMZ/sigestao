@@ -105,9 +105,10 @@ internal static class LoginsExternosEndpoints
             // O validador aceita, por exemplo, um sub com substituto UTF-16 isolado que o Core recusa.
             return Recusar(StatusCodes.Status400BadRequest, MensagemRecusado);
         }
-        catch (DbUpdateException)
+        catch (Exception e) when (e is DbUpdateException or InvalidOperationException)
         {
-            // Par gravado entretanto por outro pedido: o índice único recusa; qualquer outra falha segue.
+            // Par gravado entretanto por outro pedido: o índice único recusa ao gravar, ou o store já o vê activo
+            // depois da verificação do UserManager; qualquer outra falha segue.
             contexto.ChangeTracker.Clear();
             if (await ActivoAsync(contexto, identidade, ct))
             {

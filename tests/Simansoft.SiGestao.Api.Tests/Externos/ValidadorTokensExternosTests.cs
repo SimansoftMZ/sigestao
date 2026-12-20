@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
@@ -297,6 +300,103 @@ public sealed class ValidadorTokensExternosTests
         var identidade = await c.ValidarAsync("Google", c.Token("Google", nonce, sub: new string('a', tamanho)), nonce);
 
         Assert.Equal(aceite, identidade is not null);
+    }
+
+    [Theory]
+    [InlineData(512, true)]
+    [InlineData(513, false)]
+    public async Task ValidarAsync_SubMultibyte_AceitaAteMil24Bytes(int caracteres, bool aceite)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        // 'é' ocupa 2 bytes em UTF-8: 512 caracteres = 1024 bytes.
+        var identidade = await c.ValidarAsync("Google", c.Token("Google", nonce, sub: new string('é', caracteres)), nonce);
+
+        Assert.Equal(aceite, identidade is not null);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_NonceEmSimultaneo_SoUmaChamadaGanha()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var tokens = Enumerable.Range(0, 16).Select(_ => c.Token("Google", nonce)).ToList();
+
+        var resultados = await Task.WhenAll(tokens.Select(t => Task.Run(() => c.ValidarAsync("Google", t, nonce), TestContext.Current.CancellationToken)));
+
+        Assert.Equal(1, resultados.Count(r => r is not null));
+    }
+
+    // Token Google com o nonce dado, assinado com a chave e o algoritmo dados.
+    private static string Forjar(string nonce, SecurityKey chave, string algoritmo) =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = EmissorOidcFalso.EmissorGoogle,
+            Audience = "google-web.apps.googleusercontent.com",
+            Claims = new Dictionary<string, object> { ["sub"] = "sub-123", ["nonce"] = nonce },
+            Expires = DateTime.UtcNow.AddHours(1),
+            SigningCredentials = new SigningCredentials(chave, algoritmo),
+        });
+
+    private static string Base64Url(string json) => Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(json));
+
+    // Lê a chave pública que o emissor serve no JWKS: (kid, módulo).
+    private static async Task<(string Kid, byte[] Modulo)> LerJwksAsync(EmissorOidcFalso emissor)
+    {
+        using var cliente = new HttpClient(emissor.CriarHandler());
+        using var doc = JsonDocument.Parse(await cliente.GetStringAsync("https://jwks.exemplo.test/keys", TestContext.Current.CancellationToken));
+        var chave = doc.RootElement.GetProperty("keys")[0];
+        return (chave.GetProperty("kid").GetString()!, Base64UrlEncoder.DecodeBytes(chave.GetProperty("n").GetString()));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_AlgNone_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var agora = DateTimeOffset.UtcNow;
+        var cabecalho = Base64Url("""{"alg":"none","typ":"JWT"}""");
+        var corpo = Base64Url($$"""{"iss":"{{EmissorOidcFalso.EmissorGoogle}}","aud":"google-web.apps.googleusercontent.com","sub":"sub-123","nonce":"{{nonce}}","nbf":{{agora.ToUnixTimeSeconds()}},"exp":{{agora.AddHours(1).ToUnixTimeSeconds()}}}""");
+
+        Assert.Null(await c.ValidarAsync("Google", $"{cabecalho}.{corpo}.", nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_Hs256ComModuloPublicoComoSegredo_Nulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var (kid, modulo) = await LerJwksAsync(c.Emissor);
+        var token = Forjar(nonce, new SymmetricSecurityKey(modulo) { KeyId = kid }, SecurityAlgorithms.HmacSha256);
+
+        Assert.Null(await c.ValidarAsync("Google", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidarAsync_KidAusenteOuDesconhecidoComChaveForaDoJwks_Nulo(bool comKid)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        using var rsa = RSA.Create(2048);
+        var token = Forjar(nonce, new RsaSecurityKey(rsa) { KeyId = comKid ? "kid-desconhecido" : null }, SecurityAlgorithms.RsaSha256);
+
+        Assert.Null(await c.ValidarAsync("Google", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_KidDoJwksComAssinaturaDeOutraChave_Nulo()
+    {
+        // Sem a chave privada do emissor não se assina com a chave do JWKS; usa-se o kid do JWKS com outra chave (assinatura inválida).
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var (kid, _) = await LerJwksAsync(c.Emissor);
+        using var rsa = RSA.Create(2048);
+        var token = Forjar(nonce, new RsaSecurityKey(rsa) { KeyId = kid }, SecurityAlgorithms.RsaSha256);
+
+        Assert.Null(await c.ValidarAsync("Google", token, nonce));
     }
 
     [Theory]

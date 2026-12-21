@@ -152,6 +152,10 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
         return new OpcoesMicrosoft(clientId, inquilinos);
     }
 
+    // v<dígitos>.<dígitos>
+    private static bool VersaoGraphValida(string versao) =>
+        versao.Length > 0 && versao[0] == 'v' && versao[1..].Split('.') is [{ Length: > 0 } a, { Length: > 0 } b] && a.All(char.IsAsciiDigit) && b.All(char.IsAsciiDigit);
+
     private static OpcoesFacebook? LerFacebook(IConfiguration configuracao)
     {
         var appId = Texto(configuracao, "Identidade:Externos:Facebook:AppId");
@@ -166,9 +170,15 @@ internal sealed record OpcoesIdentidade(bool AutoRegisto = false, int RegistosPo
             throw Invalida("Identidade:Externos:Facebook", "tem de ter o AppId e o AppSecret, ou nenhum");
         }
 
-        return appId.All(char.IsAsciiDigit)
-            ? new OpcoesFacebook(appId, segredo)
-            : throw Invalida("Identidade:Externos:Facebook:AppId", "tem de ser numérico");
+        if (!appId.All(char.IsAsciiDigit))
+        {
+            throw Invalida("Identidade:Externos:Facebook:AppId", "tem de ser numérico");
+        }
+
+        var versao = Texto(configuracao, "Identidade:Externos:Facebook:VersaoGraph");
+        return versao is null || VersaoGraphValida(versao)
+            ? new OpcoesFacebook(appId, segredo) { VersaoGraph = versao ?? OpcoesFacebook.VersaoGraphOmissao }
+            : throw Invalida("Identidade:Externos:Facebook:VersaoGraph", "tem de ter o formato v<dígitos>.<dígitos>");
     }
 }
 
@@ -184,6 +194,12 @@ internal sealed record OpcoesMicrosoft(string ClientId, IReadOnlyList<Guid> Inqu
 /// <summary>Facebook: a aplicação; o segredo nunca sai no <see cref="object.ToString"/>.</summary>
 internal sealed record OpcoesFacebook(string AppId, string AppSecret)
 {
+    /// <summary>Versão da Graph API por omissão.</summary>
+    internal const string VersaoGraphOmissao = "v27.0";
+
+    /// <summary>Versão da Graph API usada nos pedidos.</summary>
+    public string VersaoGraph { get; init; } = VersaoGraphOmissao;
+
     private bool PrintMembers(StringBuilder construtor)
     {
         construtor.Append("AppId = ").Append(AppId);

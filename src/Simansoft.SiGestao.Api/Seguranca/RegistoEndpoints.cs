@@ -47,7 +47,7 @@ internal static class RegistoEndpoints
             .ExigeEnvioEmail();
         grupo.MapPost("/concluir", ConcluirAsync)
             .WithSummary("Concluir o registo")
-            .WithDescription("Com o token do link, cria numa transacção a conta (já confirmada), a empresa, o perfil Administrador e o acesso, e devolve os tokens. No máximo 5 registos concluídos por IP e por dia, por omissão (Identidade:RegistosPorIpPorDia).")
+            .WithDescription("Com o token do link (exige palavra-passe) ou o do registo com um fornecedor (sem palavra-passe; cria também o login externo, e responde 404 se o fornecedor foi desligado), cria numa transacção a conta (já confirmada), a empresa, o perfil Administrador e o acesso, e devolve os tokens. No máximo 5 registos concluídos por IP e por dia, por omissão (Identidade:RegistosPorIpPorDia).")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -150,7 +150,7 @@ internal static class RegistoEndpoints
         }
 
         // A conta nasceria sem forma de entrar se o fornecedor foi desligado entretanto.
-        if (externo is not null && (!ValidadorTokensExternos.TentarFornecedor(externo.Fornecedor, out var forma) || forma == FormaEntrada.ChaveAcesso || !opcoes.Activa(forma)))
+        if (externo is not null && (!ValidadorTokensExternos.TentarFornecedor(externo.Fornecedor, out var forma) || !opcoes.Activa(forma)))
         {
             return Recusar(StatusCodes.Status404NotFound, ExigenciaFormaEntrada.Mensagem);
         }

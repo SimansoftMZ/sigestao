@@ -76,10 +76,9 @@ internal static class AutenticacaoEndpoints
             .RequireRateLimiting(LimitesPedidos.Autenticacao);
         grupo.MapPost("/externo", EntradaExternaEndpoints.EntrarAsync)
             .WithSummary("Entrar com um fornecedor externo")
-            .WithDescription("Troca o ID token e o nonce do fornecedor pelo token de acesso e o de renovação: entra pelo login associado, ou associa-o a uma conta com o email confirmado se o fornecedor garante o email, e avisa por email. Token ou nonce recusado e conta não associada respondem 401 e contam nas falhas de entrada do IP; uma alteração simultânea responde 409 e pede um nonce novo.")
+            .WithDescription("Troca o ID token e o nonce do fornecedor pelo token de acesso e o de renovação: entra pelo login associado, ou associa-o a uma conta com o email confirmado se o fornecedor garante o email, e avisa por email. Sem conta nem login, com o email garantido e o auto-registo ligado, responde 202 com o token de registo para concluir em registo/concluir. Token ou nonce recusado e conta não associada respondem 401 e contam nas falhas de entrada do IP; uma alteração simultânea responde 409 e pede um nonce novo.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .Produces<RespostaRegistoExterno>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

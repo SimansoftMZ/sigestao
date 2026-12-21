@@ -46,6 +46,7 @@ namespace Simansoft.SiGestao.Api.Contracts;
 [JsonSerializable(typeof(IReadOnlyList<RespostaChaveAcesso>))]
 [JsonSerializable(typeof(PedidoAssociarLoginExterno))]
 [JsonSerializable(typeof(PedidoEntrarExterno))]
+[JsonSerializable(typeof(RespostaRegistoExterno))]
 [JsonSerializable(typeof(RespostaLoginExterno))]
 [JsonSerializable(typeof(IReadOnlyList<RespostaLoginExterno>))]
 [JsonSerializable(typeof(RespostaConvite))]

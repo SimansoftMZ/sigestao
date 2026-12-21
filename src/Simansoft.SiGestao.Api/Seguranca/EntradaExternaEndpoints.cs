@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
@@ -15,6 +16,8 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 /// <summary>Entrar com um ID token de um fornecedor externo: pelo login associado, ou associando-o a uma conta com o email confirmado quando o fornecedor garante o email (regra P6).</summary>
 internal static class EntradaExternaEndpoints
 {
+    private const int MaximoNome = 200;
+
     internal const string MensagemNaoAssociada = "Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se.";
 
     internal static async Task<IResult> EntrarAsync(
@@ -26,11 +29,13 @@ internal static class EntradaExternaEndpoints
         OpcoesIdentidade opcoes,
         FilaEmail fila,
         LimitesPedidos limites,
+        IDataProtectionProvider protecao,
         TimeProvider relogio,
         HttpContext http,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.Fornecedor) || string.IsNullOrEmpty(pedido.Token) || string.IsNullOrEmpty(pedido.Nonce)
+            || pedido.Nome?.Length > MaximoNome
             || pedido.Token.Length > LoginsExternosEndpoints.MaximoToken || pedido.Nonce.Length > LoginsExternosEndpoints.MaximoNonce
             || !ValidadorTokensExternos.TentarFornecedor(pedido.Fornecedor, out var forma) || forma == FormaEntrada.ChaveAcesso)
         {
@@ -56,9 +61,10 @@ internal static class EntradaExternaEndpoints
         }
 
         Utilizador? entrou;
+        bool registar;
         try
         {
-            entrou = await EntrarOuAssociarAsync(identidade, contexto, utilizadores, sessoes, fila, relogio, ct);
+            (entrou, registar) = await EntrarOuAssociarAsync(identidade, contexto, utilizadores, sessoes, opcoes, fila, relogio, ct);
         }
         catch (ArgumentException)
         {
@@ -78,6 +84,12 @@ internal static class EntradaExternaEndpoints
             return Recusar(StatusCodes.Status409Conflict, EuEndpoints.MensagemConflito);
         }
 
+        if (registar)
+        {
+            // Sem escrita e sem contar: o registo só se conclui com o token.
+            return TypedResults.Accepted((string?)null, new RespostaRegistoExterno(RegistoEndpoints.EmitirTokenExterno(protecao, identidade, pedido.Nome), identidade.Email!, pedido.Nome));
+        }
+
         if (entrou is null)
         {
             reserva.Contar();
@@ -87,11 +99,12 @@ internal static class EntradaExternaEndpoints
         return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(entrou), authenticationScheme: IdentityConstants.BearerScheme);
     }
 
-    private static async Task<Utilizador?> EntrarOuAssociarAsync(
+    private static async Task<(Utilizador? Entrou, bool Registar)> EntrarOuAssociarAsync(
         IdentidadeExterna identidade,
         SiGestaoDbContext contexto,
         UserManager<Utilizador> utilizadores,
         SignInManager<Utilizador> sessoes,
+        OpcoesIdentidade opcoes,
         FilaEmail fila,
         TimeProvider relogio,
         CancellationToken ct)
@@ -104,21 +117,31 @@ internal static class EntradaExternaEndpoints
                 || await utilizadores.FindByIdAsync(login.UtilizadorId.ToString()) is not { } dono
                 || !await sessoes.CanSignInAsync(dono))
             {
-                return null;
+                return (null, false);
             }
 
             login.UltimaUtilizacaoEm = relogio.GetUtcNow().UtcDateTime;
             await contexto.SaveChangesAsync(ct);
-            return dono;
+            return (dono, false);
         }
 
         if (!identidade.EmailGarantido
             || identidade.Email is not { } email
-            || !AutenticacaoEndpoints.PodePesquisar(utilizadores, email)
-            || await utilizadores.FindByEmailAsync(email) is not { EmailConfirmado: true } utilizador
-            || !await sessoes.CanSignInAsync(utilizador))
+            || !AutenticacaoEndpoints.PodePesquisar(utilizadores, email))
         {
-            return null;
+            return (null, false);
+        }
+
+        var existente = await utilizadores.FindByEmailAsync(email);
+        if (existente is null)
+        {
+            // Caso 4: sem conta nem par (um removido já saiu acima).
+            return (null, opcoes.AutoRegisto);
+        }
+
+        if (existente is not { EmailConfirmado: true } utilizador || !await sessoes.CanSignInAsync(utilizador))
+        {
+            return (null, false);
         }
 
         var resultado = await utilizadores.AddLoginAsync(utilizador, new InformacaoLoginExterno(identidade.Fornecedor, identidade.Chave, identidade.Email));
@@ -127,11 +150,11 @@ internal static class EntradaExternaEndpoints
             // Par gravado ou conta alterada entretanto é uma corrida; outro erro, conta não associada.
             return resultado.Errors.Any(e => e.Code is nameof(IdentityErrorDescriber.ConcurrencyFailure) or nameof(IdentityErrorDescriber.LoginAlreadyAssociated))
                 ? throw new CorridaException()
-                : null;
+                : (null, false);
         }
 
         fila.Avisar(utilizador, e => ModelosEmail.FormaEntradaAssociada(e, utilizador.Nome, identidade.Fornecedor));
-        return utilizador;
+        return (utilizador, false);
     }
 
     private sealed class CorridaException : Exception;

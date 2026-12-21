@@ -106,7 +106,7 @@ internal static class EmpresasEndpoints
     }
 
     /// <summary>Cria a empresa, o perfil Administrador e o acesso numa só transacção. O <paramref name="administrador"/> corre no âmbito sem empresa, depois de gravada a empresa, e dá o administrador (ou recusa).
-    /// Se a gravação ou o <paramref name="administrador"/> rebentar num índice único, <paramref name="outraCorrida"/> (depois do rollback) diz se foi a corrida da conta.</summary>
+    /// Se a gravação ou o <paramref name="administrador"/> rebentar num índice único, <paramref name="outraCorrida"/> (depois do rollback) dá a resposta da corrida (ou nulo, e a falha relança-se).</summary>
     internal static async Task<IResult> CriarEmpresaAsync(
         SiGestaoDbContext contexto,
         IServiceScopeFactory ambitos,
@@ -115,7 +115,7 @@ internal static class EmpresasEndpoints
         string numeroFiscal,
         string fuso,
         Func<IServiceProvider, CancellationToken, Task<(Guid AdministradorId, IResult? Recusa)>> administrador,
-        Func<SiGestaoDbContext, CancellationToken, Task<bool>>? outraCorrida,
+        Func<SiGestaoDbContext, CancellationToken, Task<IResult?>>? outraCorrida,
         CancellationToken ct) =>
         await contexto.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async ct =>
         {
@@ -161,9 +161,9 @@ internal static class EmpresasEndpoints
                     return Repetida();
                 }
 
-                if (outraCorrida is not null && await outraCorrida(contextoA, ct))
+                if (outraCorrida is not null && await outraCorrida(contextoA, ct) is { } resposta)
                 {
-                    return Recusar(StatusCodes.Status409Conflict, "Já existe uma conta com este email: entre, ou recupere a palavra-passe.");
+                    return resposta;
                 }
 
                 throw;

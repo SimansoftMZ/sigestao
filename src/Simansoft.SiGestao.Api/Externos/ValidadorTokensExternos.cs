@@ -17,7 +17,7 @@ namespace Simansoft.SiGestao.Api.Externos;
 /// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>. <c>EmailGarantido</c>: o fornecedor garante que o email é do titular (regra P6).</summary>
 internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email, bool EmailGarantido);
 
-/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple e tokens opacos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando o Graph não responde.</summary>
+/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google, da Apple e do Facebook (Limited Login, que é um JWT) e tokens de acesso clássicos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando o Graph não responde.</summary>
 internal sealed class ValidadorTokensExternos
 {
     /// <summary>Nome do cliente HTTP que descarrega os metadados e as chaves dos fornecedores.</summary>
@@ -31,6 +31,7 @@ internal sealed class ValidadorTokensExternos
     private const string PrefixoMicrosoft = "https://login.microsoftonline.com/";
 
     private readonly Dictionary<FormaEntrada, TokenValidationParameters> _fornecedores = [];
+    private readonly TokenValidationParameters? _limitado;
     private readonly ITimeLimitedDataProtector _protector;
     private readonly RegistoUsoUnico _usados;
     private readonly IHttpClientFactory _clientes;
@@ -62,18 +63,23 @@ internal sealed class ValidadorTokensExternos
             Registar(FormaEntrada.Microsoft, PrefixoMicrosoft + "common/v2.0", [microsoft.ClientId], null, (iss, token, _) => ValidarEmissorMicrosoft(iss, token, microsoft.Inquilinos));
         }
 
-        void Registar(FormaEntrada forma, string raiz, IReadOnlyList<string> audiencias, string[]? emissores, IssuerValidator? validador)
+        if (opcoes.Facebook is { } facebook)
         {
-            var gestor = new ConfigurationManager<OpenIdConnectConfiguration>(raiz + "/.well-known/openid-configuration", new OpenIdConnectConfigurationRetriever(), descarregador);
-            _fornecedores[forma] = new TokenValidationParameters
-            {
-                ConfigurationManager = gestor,
-                ValidAudiences = audiencias,
-                ValidAlgorithms = ["RS256"],
-                ValidIssuers = emissores,
-                IssuerValidator = validador,
-            };
+            // Limited Login (iOS): ID token OIDC; a Meta publica os metadados com a barra final.
+            _limitado = Parametros("https://limited.facebook.com/.well-known/openid-configuration/", [facebook.AppId], ["https://www.facebook.com"], null);
         }
+
+        void Registar(FormaEntrada forma, string raiz, IReadOnlyList<string> audiencias, string[]? emissores, IssuerValidator? validador) =>
+            _fornecedores[forma] = Parametros(raiz + "/.well-known/openid-configuration", audiencias, emissores, validador);
+
+        TokenValidationParameters Parametros(string metadados, IReadOnlyList<string> audiencias, string[]? emissores, IssuerValidator? validador) => new()
+        {
+            ConfigurationManager = new ConfigurationManager<OpenIdConnectConfiguration>(metadados, new OpenIdConnectConfigurationRetriever(), descarregador),
+            ValidAudiences = audiencias,
+            ValidAlgorithms = ["RS256"],
+            ValidIssuers = emissores,
+            IssuerValidator = validador,
+        };
     }
 
     /// <summary>Emite um nonce: 32 bytes aleatórios, protegidos, válidos 10 minutos.</summary>
@@ -111,11 +117,11 @@ internal sealed class ValidadorTokensExternos
 
     /// <summary>Valida o ID token e o nonce; o nonce só se gasta com um token válido.</summary>
     /// <param name="fornecedor">Fornecedor do token.</param>
-    /// <param name="token">ID token.</param>
+    /// <param name="token">ID token, ou token de acesso clássico do Facebook (qualquer texto que não seja um JWT).</param>
     /// <param name="nonce">Nonce emitido por <see cref="EmitirNonce"/>.</param>
     /// <param name="ct">Cancelamento.</param>
     /// <returns>A identidade, ou nulo se o fornecedor estiver desligado ou algo falhar.</returns>
-    /// <exception cref="FornecedorIndisponivelException">O Graph do Facebook não respondeu.</exception>
+    /// <exception cref="FornecedorIndisponivelException">O Graph do Facebook não respondeu (só no token clássico).</exception>
     public async Task<IdentidadeExterna?> ValidarAsync(FormaEntrada fornecedor, string token, string nonce, CancellationToken ct)
     {
         TokenValidationParameters? parametros = null;
@@ -135,7 +141,13 @@ internal sealed class ValidadorTokensExternos
             return null;
         }
 
-        if (fornecedor == FormaEntrada.Facebook)
+        var manipulador = new JsonWebTokenHandler();
+        if (fornecedor == FormaEntrada.Facebook && manipulador.CanReadToken(token))
+        {
+            // JWT compacto: Limited Login, pelo caminho OIDC (os erros dão nulo, nunca 503).
+            parametros = _limitado;
+        }
+        else if (fornecedor == FormaEntrada.Facebook)
         {
             // Token opaco, sem afirmação nonce: o nonce só se gasta com o token aceite.
             if (await ValidarFacebookAsync(_facebook!, token, ct) is not { } perfil || !_usados.TentarUsar(RegistoUsoUnico.PrefixoNonceExterno, valor, validoAte))
@@ -149,7 +161,7 @@ internal sealed class ValidadorTokensExternos
         TokenValidationResult resultado;
         try
         {
-            resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros!).WaitAsync(ct);
+            resultado = await manipulador.ValidateTokenAsync(token, parametros!).WaitAsync(ct);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {

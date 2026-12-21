@@ -34,7 +34,7 @@ internal static class LoginsExternosEndpoints
         var grupo = v1.MapGroup("/seguranca/eu/logins-externos").Exigir(new ExigenciaPedido()).WithTags("Segurança — Logins externos");
         grupo.MapPost(string.Empty, AssociarAsync)
             .WithSummary("Associar um login externo")
-            .WithDescription("Valida o ID token e o nonce do fornecedor e associa a conta externa ao utilizador; exige sessão recente e avisa o utilizador por email. Um login removido reactiva-se. O Facebook também pede o nonce (que não vai no token) e, se o Graph não responder, dá 503.")
+            .WithDescription("Valida o ID token e o nonce do fornecedor e associa a conta externa ao utilizador; exige sessão recente e avisa o utilizador por email. Um login removido reactiva-se. O Facebook aceita o token de acesso clássico ou o ID token do Limited Login; o clássico também pede o nonce (que não vai no token) e, se o Graph não responder, dá 503.")
             .Produces<RespostaLoginExterno>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)

@@ -694,4 +694,30 @@ public class SiGestaoJsonContextTests
         Assert.Equal(["id", "nome", "criadaEm", "ultimaUtilizacaoEm"], primeira.EnumerateObject().Select(p => p.Name));
         Assert.Equal(chave, Assert.Single(JsonSerializer.Deserialize(jsonLista, SiGestaoJsonContext.Default.IReadOnlyListRespostaChaveAcesso)!));
     }
+
+    [Fact]
+    public void IdaEVolta_PedidoAssociarLoginExterno_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAssociarLoginExterno("Google", "token-do-fornecedor", "nonce-emitido");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAssociarLoginExterno);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(["fornecedor", "token", "nonce"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAssociarLoginExterno));
+    }
+
+    [Fact]
+    public void IdaEVolta_ListaDeRespostaLoginExterno_MantemValoresEmCamelCase()
+    {
+        var criado = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+        var login = new RespostaLoginExterno(Guid.NewGuid(), "Google", "ana@exemplo.test", criado, null);
+
+        var json = JsonSerializer.Serialize<IReadOnlyList<RespostaLoginExterno>>([login], SiGestaoJsonContext.Default.IReadOnlyListRespostaLoginExterno);
+
+        using var documento = JsonDocument.Parse(json);
+        var primeiro = documento.RootElement.EnumerateArray().Single();
+        Assert.Equal(["id", "fornecedor", "email", "criadoEm", "ultimaUtilizacaoEm"], primeiro.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(login, Assert.Single(JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaLoginExterno)!));
+    }
 }

@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos` e a entrada com chave de acesso, anónimas), o nonce dos fornecedores externos (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos` e a entrada com chave de acesso, anónimas), o nonce dos fornecedores externos (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), a associação, a listagem e a remoção dos logins externos da conta (ver [Logins externos](#logins-externos)), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -31,6 +31,9 @@ Existem estas rotas:
 | `GET /v1/seguranca/eu/chaves-acesso` | Autenticado; sem a palavra-passe temporária |
 | `PUT /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado; sem a palavra-passe temporária |
 | `DELETE /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `POST /v1/seguranca/eu/logins-externos` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `GET /v1/seguranca/eu/logins-externos` | Autenticado; sem a palavra-passe temporária |
+| `DELETE /v1/seguranca/eu/logins-externos/{id}` | Autenticado, com sessão recente; sem a palavra-passe temporária |
 | `GET /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `POST /v1/seguranca/empresas` | Administrador da instalação, sem `X-Empresa` |
 | `GET /v1/seguranca/utilizadores` | Administrador da instalação, sem `X-Empresa` |
@@ -370,6 +373,66 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 
 **Avisos e registos.** Os avisos `chave-acesso-registada` e `chave-acesso-removida` seguem as regras dos [Avisos de segurança](#avisos-de-segurança): só para email confirmado, sem link nem token, e pela fila. Não trazem o nome da chave: quem a regista escolhe o texto, e o email de segurança não o repete. Os logs não trazem o estado, a credencial nem a chave pública.
 
+### Logins externos
+
+Os logins externos da conta (Microsoft, Google e Apple; o Facebook só na fase 12) associam-se, listam-se e removem-se em `/v1/seguranca/eu/logins-externos`. Não têm limite de pedidos próprio e não valem com a palavra-passe temporária. Os passos 1 a 3 do [tratamento do pedido](#tratamento-do-pedido) (401, 403 e 400 do `X-Empresa`) aplicam-se como em `eu`. Nenhuma resposta traz o token, o nonce nem a chave do fornecedor.
+
+**Associar.** `POST /v1/seguranca/eu/logins-externos`, com `PedidoAssociarLoginExterno` no corpo (`application/json`):
+
+```json
+{
+  "fornecedor": "Microsoft",
+  "token": "<ID token do fornecedor>",
+  "nonce": "<nonce>"
+}
+```
+
+O `nonce` é o que se pediu em [Nonce de fornecedor externo](#nonce-de-fornecedor-externo). Resposta `201` com a linha associada, `{ "id", "fornecedor", "email", "criadoEm", "ultimaUtilizacaoEm" }`, como os itens de `loginsExternos` em [Formas de entrar da conta](#formas-de-entrar-da-conta).
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 201 | associado | — |
+| 400 | campo vazio, token com mais de 16 KiB, nonce com mais de 1 KiB, ou fornecedor que não é Microsoft, Google nem Apple | Indique o fornecedor, o token e o nonce. |
+| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou Facebook (até à fase 12) | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | outra recusa do Identity | A descrição do erro, em português |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
+| 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
+| 409 | o par do fornecedor e da conta externa já está associado, à mesma conta ou a outra (sem dizer qual) | Esta conta externa já está associada. |
+| 409 | a associação mudou entretanto (concorrência, ou reactivação simultânea) | A conta foi alterada entretanto. Tente de novo. |
+| 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+
+- **Validação.** O token e o nonce validam-se como no [nonce](#nonce-de-fornecedor-externo): um token recusado não gasta o nonce, e um válido gasta-o. Se os metadados do fornecedor não chegarem à instalação, a associação responde 400 e não regista o motivo no log.
+- **Email.** O `email` é a afirmação `email` do token, se for texto de 1 a 256 caracteres; senão fica nulo. A instalação não o confirma.
+- **Reactivação.** Um par que já esteve associado e foi removido volta na mesma linha (o mesmo `id`), e pode passar para outra conta. O `criadoEm` passa a ser o da reactivação, e o `email` mantém o da primeira associação.
+- **Aviso.** Com sucesso, o email confirmado recebe o aviso `forma-entrada-associada` (ver [Avisos de segurança](#avisos-de-segurança)).
+
+**Listar.** `GET /v1/seguranca/eu/logins-externos`, sem corpo. Resposta `200` com a lista de `RespostaLoginExterno`, a mesma de `loginsExternos` em `eu/metodos`: os logins activos da conta de fornecedores configurados, por `criadoEm` e depois `id`.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | — | — |
+| 400 | `X-Empresa` repetido, vazio ou que não é GUID | O cabeçalho X-Empresa tem de ter um só identificador de empresa (GUID). |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | com a palavra-passe temporária | Tem de mudar a palavra-passe antes de continuar. |
+
+**Remover.** `DELETE /v1/seguranca/eu/logins-externos/{id}`, sem corpo.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 200 | removido; `AccessTokenResponse` com tokens novos | — |
+| 400 | `X-Empresa` repetido, vazio ou que não é GUID | O cabeçalho X-Empresa tem de ter um só identificador de empresa (GUID). |
+| 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
+| 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
+| 404 | o login não existe, é de outra conta, já foi removido ou é de um fornecedor desligado | O login externo não existe. |
+| 409 | o login é a última forma de entrar da conta | A conta tem de ficar com pelo menos uma forma de entrar. |
+| 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
+
+- **Nunca a última forma de entrar.** Contam a palavra-passe, as chaves de acesso e os outros logins activos da conta (ver [Formas de entrar da conta](#formas-de-entrar-da-conta)). Se o login é a única, 409 e nada muda.
+- **Com sucesso,** o login fica com a data de remoção e o carimbo de segurança muda: os tokens anteriores, desta e das outras sessões, respondem 401 no pedido seguinte. Os tokens novos da resposta levam o `momento_entrada` copiado, não refrescado (ver [Sessão recente](#sessão-recente)).
+- **Aviso.** Com sucesso, o email confirmado recebe o aviso `forma-entrada-removida`.
+- **Repetição.** Se a resposta se perder e o cliente repetir o pedido, a segunda chamada responde 404.
+
 ## Palavra-passe temporária
 
 A marca `MudarPalavraPasse` indica que a palavra-passe foi definida por outra pessoa. Enquanto estiver ligada, o utilizador só usa o que o deixa mudá-la:
@@ -491,7 +554,7 @@ Quando a palavra-passe de uma conta muda, o email da conta recebe um aviso. Há 
 | quem tem o link | `POST autenticacao/redefinir` | `palavra-passe-mudada` | o utilizador do link | «A sua palavra-passe foi mudada.» |
 | o administrador (da instalação ou de uma empresa) | `PUT utilizadores/{id}/palavra-passe` e `PUT acessos/{id}/palavra-passe` | `palavra-passe-redefinida` | o utilizador redefinido | «A sua palavra-passe foi redefinida por *nome de quem redefiniu*.» |
 
-Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e fale com o administrador.» Os avisos de chaves de acesso (`chave-acesso-registada` e `chave-acesso-removida`) não estão nesta tabela: têm as mesmas regras e estão em [Chaves de acesso](#chaves-de-acesso).
+Todos os avisos dizem, no fim: «Se não foi você, recupere a palavra-passe e fale com o administrador.» Os avisos de chaves de acesso (`chave-acesso-registada` e `chave-acesso-removida`) não estão nesta tabela: têm as mesmas regras e estão em [Chaves de acesso](#chaves-de-acesso). Os de logins externos (`forma-entrada-associada` e `forma-entrada-removida`) também têm as mesmas regras, estão em [Logins externos](#logins-externos), e dizem o nome do fornecedor.
 
 - **Só para email confirmado.** Uma conta com o email por confirmar não recebe aviso; a operação corre igual e responde como se o aviso existisse.
 - **Sem envio, não se avisa.** Sem envio de email disponível (ver [criar uma distro](criar-uma-distro.md#email)), a mudança faz-se e nada se envia. Não há recusa por isso.
@@ -639,7 +702,7 @@ Um endpoint que exige sessão recente responde 403 «Entre de novo para continua
 - **A renovação não refresca.** Passados 10 minutos, `renovar` dá tokens novos com o mesmo `momento_entrada`, e o 403 continua. Para o recuperar, o utilizador entra de novo com `entrar`.
 - **Sem a afirmação, 403.** Um token sem `momento_entrada`, por exemplo um emitido antes desta versão, responde 403 do mesmo modo, e a renovação não lhe põe um.
 - **Ordem.** O 403 vem depois de o utilizador ser válido (401) e da palavra-passe temporária (403), e antes do `X-Empresa`.
-- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`. Usam-na o `DELETE eu/palavra-passe` e as rotas de [chaves de acesso](#chaves-de-acesso) que registam e apagam. A definição da palavra-passe em `eu/palavra-passe` confere a mesma regra no código (`PedidoMiddleware.EntrouHaPouco`), só para a conta sem palavra-passe.
+- **Interna.** A exigência (`ExigeSessaoRecente`) é `internal`. Usam-na o `DELETE eu/palavra-passe`, as rotas de [chaves de acesso](#chaves-de-acesso) que registam e apagam, e as de [logins externos](#logins-externos) que associam e removem. A definição da palavra-passe em `eu/palavra-passe` confere a mesma regra no código (`PedidoMiddleware.EntrouHaPouco`), só para a conta sem palavra-passe.
 
 ## Formas de entrar
 
@@ -1191,7 +1254,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fora deste sub-projecto:** passkeys e logins externos (3c), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Fora deste sub-projecto:** a entrada com um fornecedor externo (fase 9 do 3c) e o Facebook (fase 12), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 - **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos

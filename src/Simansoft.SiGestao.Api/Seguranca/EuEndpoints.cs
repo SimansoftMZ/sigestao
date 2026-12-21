@@ -79,14 +79,20 @@ internal static class EuEndpoints
                 .Select(c => new RespostaChaveAcesso(c.Id, c.Nome, c.CriadaEm, c.UltimaUtilizacaoEm))
                 .ToListAsync(ct);
 
-        // Poucas linhas: o filtro por fornecedor faz-se em memória.
+        var logins = await LoginsActivosAsync(contexto, id, opcoes, ct);
+        return TypedResults.Ok(new RespostaMetodosEu(palavraPasse.Value, chaves, logins));
+    }
+
+    // Poucas linhas: o filtro por fornecedor faz-se em memória.
+    internal static async Task<IReadOnlyList<RespostaLoginExterno>> LoginsActivosAsync(SiGestaoDbContext contexto, Guid utilizadorId, OpcoesIdentidade opcoes, CancellationToken ct)
+    {
         var logins = await contexto.Set<LoginExterno>().AsNoTracking()
-            .Where(l => l.UtilizadorId == id && l.RemovidoEm == null)
+            .Where(l => l.UtilizadorId == utilizadorId && l.RemovidoEm == null)
             .OrderBy(l => l.CriadoEm).ThenBy(l => l.Id)
             .Select(l => new RespostaLoginExterno(l.Id, l.Fornecedor, l.Email, l.CriadoEm, l.UltimaUtilizacaoEm))
             .ToListAsync(ct);
         var activos = opcoes.FornecedoresActivos;
-        return TypedResults.Ok(new RespostaMetodosEu(palavraPasse.Value, chaves, [.. logins.Where(l => activos.Contains(l.Fornecedor))]));
+        return [.. logins.Where(l => activos.Contains(l.Fornecedor))];
     }
 
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, Description = "A conta foi alterada entretanto ou ficaria sem outra forma de entrar.")]

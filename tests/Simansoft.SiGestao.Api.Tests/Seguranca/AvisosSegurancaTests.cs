@@ -22,6 +22,8 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Utilizadores,
         RegistarChave,
         ApagarChave,
+        AssociarLogin,
+        RemoverLogin,
     }
 
     public enum SemAviso
@@ -31,6 +33,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
     }
 
     private const string NomeAutor = "Ana Autora";
+    private const string ChaveGoogle = "sub-google-da-ana";
     private const string NomeChave = "Chave secreta da Ana";
     private const string PalavraPasseNova = "palavra-passe-nova-1";
 
@@ -38,7 +41,7 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Sgbds.Com(Via.Acessos, Via.Utilizadores);
 
     public static IEnumerable<TheoryDataRow<string, Via>> CasosTodasAsVias =>
-        Sgbds.Com(Via.Mudar, Via.Definir, Via.Retirar, Via.Acessos, Via.Utilizadores, Via.RegistarChave, Via.ApagarChave);
+        Sgbds.Com(Via.Mudar, Via.Definir, Via.Retirar, Via.Acessos, Via.Utilizadores, Via.RegistarChave, Via.ApagarChave, Via.AssociarLogin, Via.RemoverLogin);
 
     public static IEnumerable<TheoryDataRow<string, SemAviso>> CasosSemAviso =>
         Sgbds.Com(SemAviso.PorConfirmar, SemAviso.LimiteEsgotado);
@@ -87,6 +90,26 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
             {
                 var chave = await host.GravarChaveAcessoAsync(alvo.Id);
                 resposta = await host.PedidoAsync(HttpMethod.Delete, $"/v1/seguranca/eu/chaves-acesso/{chave.Id}", acesso);
+            }
+        }
+        else if (via is Via.AssociarLogin or Via.RemoverLogin)
+        {
+            alvo = await host.CriarUtilizadorAsync();
+            if (confirmar)
+            {
+                await host.ConfirmarEmailAsync(alvo.Id);
+            }
+
+            var (acesso, _) = await host.ObterTokensAsync(alvo);
+            if (via == Via.AssociarLogin)
+            {
+                var nonce = await host.NonceAsync();
+                resposta = await host.AssociarLoginExternoAsync(acesso, "Google", host.TokenOidc("Google", nonce, $"{ChaveGoogle}-{Guid.NewGuid():N}", "ana@exemplo.test"), nonce);
+            }
+            else
+            {
+                var login = await host.GravarLoginExternoAsync(alvo.Id, "Google");
+                resposta = await host.PedidoAsync(HttpMethod.Delete, $"/v1/seguranca/eu/logins-externos/{login.Id}", acesso);
             }
         }
         else if (via is Via.Definir or Via.Retirar)
@@ -215,6 +238,35 @@ public class AvisosSegurancaTests(ContentoresSgbd contentores)
         Assert.Equal("chave-acesso-removida", mensagem.Tipo);
         Assert.Equal(utilizador.Email, mensagem.Destinatario);
         Assert.Contains("Foi removida uma chave de acesso da sua conta.", mensagem.Texto, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task AssociarLogin_EmailConfirmado_AvisaComOFornecedor(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.AssociarLogin, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("forma-entrada-associada", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+        Assert.Contains("Foi associada uma conta Google à sua conta.", mensagem.Texto, StringComparison.Ordinal);
+        Assert.DoesNotContain(ChaveGoogle, mensagem.Texto + mensagem.Html + mensagem.Assunto, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RemoverLogin_EmailConfirmado_AvisaComOFornecedor(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true, configuracao: HostApi.ConfiguracaoFormasEntrada);
+
+        var utilizador = await MudarAsync(host, Via.RemoverLogin, confirmar: true);
+        var mensagem = await EsperarAsync(host);
+
+        Assert.Equal("forma-entrada-removida", mensagem.Tipo);
+        Assert.Equal(utilizador.Email, mensagem.Destinatario);
+        Assert.Contains("Foi removida a conta Google das formas de entrar da sua conta.", mensagem.Texto, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -51,6 +51,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
+| Associação automática | — | Entrada com um fornecedor externo que, sem login associado, liga o login a uma conta com o email confirmado quando o fornecedor garante o email (regra P6); avisa a conta com `forma-entrada-associada`. Não se aplica a um login removido, que só volta pela associação manual |
 | Forma de entrar | `FormaEntrada` | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |
 | Gestor de formas de entrar | `GestorFormasEntrada` | Classe do `Core` que conta as formas de entrar de um utilizador e recusa retirar a última; corre na transacção do chamador, com o bloqueio do utilizador |
 | Momento de entrada | `momento_entrada` | Afirmação dos tokens com o instante, em segundos Unix UTC, da última emissão de tokens que não é uma renovação; a renovação, a definição e a retirada da palavra-passe copiam-na e não a refrescam |

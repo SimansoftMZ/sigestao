@@ -168,6 +168,54 @@ public class FalhasEntradaTests(ContentoresSgbd contentores)
         }
     }
 
+    // Falhas na entrada externa: token e nonce inválidos, que respondem 401 e contam.
+    private static async Task FalharExternoAsync(HostApi host, int vezes)
+    {
+        for (var i = 0; i < vezes; i++)
+        {
+            using var resposta = await host.EntrarExternoAsync("Google", "token-invalido", "nonce-invalido", Ip);
+            Assert.Equal(401, (int)resposta.StatusCode);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_20Falhas_21aResponde429SemVerificar(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, configuracao: HostApi.ConfiguracaoFormasEntrada);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var sub = Guid.NewGuid().ToString("N");
+        await host.GravarLoginExternoAsync(utilizador.Id, "Google", chave: sub);
+        var nonce = await host.NonceAsync();
+        var token = host.TokenOidc("Google", nonce, sub);
+        await FalharExternoAsync(host, 20);
+        host.Comandos.Zerar();
+
+        using var resposta = await host.EntrarExternoAsync("Google", token, nonce, Ip);
+
+        Assert.Equal(429, (int)resposta.StatusCode);
+        Assert.InRange(resposta.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 3590, 3600);
+        Assert.Equal(0, host.Comandos.Total);
+        Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id)).UltimaUtilizacaoEm);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_SucessoNaoConta(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, configuracao: HostApi.ConfiguracaoFormasEntrada);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var sub = Guid.NewGuid().ToString("N");
+        await host.GravarLoginExternoAsync(utilizador.Id, "Google", chave: sub);
+
+        for (var i = 0; i < 21; i++)
+        {
+            var nonce = await host.NonceAsync();
+            using var entrou = await host.EntrarExternoAsync("Google", host.TokenOidc("Google", nonce, sub), nonce, Ip);
+            Assert.Equal(200, (int)entrou.StatusCode);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task Entrar_SucessosNaoContam(string sgbd)

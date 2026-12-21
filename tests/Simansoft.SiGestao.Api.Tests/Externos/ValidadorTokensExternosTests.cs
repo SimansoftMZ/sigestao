@@ -446,6 +446,57 @@ public sealed class ValidadorTokensExternosTests
         Assert.Null(identidade.Email);
     }
 
+    // Regra P6: o fornecedor garante que o email é de quem entra. O Google só com email_verified e gmail.com ou hd igual ao domínio;
+    // a Apple com email_verified (que manda texto); a Microsoft com xms_edov. «verificado» nulo = afirmação ausente.
+    [Theory]
+    [InlineData("Google", "ana@gmail.com", true, null, true)]
+    [InlineData("Google", "ana@GMAIL.com", true, null, true)]
+    [InlineData("Google", "ana@gmail.com", "true", null, true)]
+    [InlineData("Google", "ana@gmail.com", "TRUE", null, true)]
+    [InlineData("Google", "ana@empresa.test", true, null, false)]
+    [InlineData("Google", "ana@empresa.test", true, "outra.test", false)]
+    [InlineData("Google", "ana@empresa.test", null, "empresa.test", false)]
+    [InlineData("Google", "ana@gmail.com", null, null, false)]
+    [InlineData("Google", "ana@gmail.com", false, null, false)]
+    [InlineData("Google", "ana@gmail.com", "false", null, false)]
+    [InlineData("Google", "ana@empresa.test", true, "empresa.test", true)]
+    [InlineData("Google", "ana@EMPRESA.test", true, "empresa.TEST", true)]
+    [InlineData("Google", "ana@x@empresa.test", true, "empresa.test", true)]
+    [InlineData("Google", "ana@sub.empresa.test", true, "empresa.test", false)]
+    [InlineData("Google", "ana@empresa.test", false, "empresa.test", false)]
+    [InlineData("Apple", "ana@empresa.test", true, null, true)]
+    [InlineData("Apple", "ana@empresa.test", "true", null, true)]
+    [InlineData("Apple", "ana@empresa.test", "false", null, false)]
+    [InlineData("Apple", "ana@empresa.test", null, null, false)]
+    [InlineData("Microsoft", "ana@empresa.test", true, null, true)]
+    [InlineData("Microsoft", "ana@empresa.test", "true", null, true)]
+    [InlineData("Microsoft", "ana@empresa.test", false, null, false)]
+    [InlineData("Microsoft", "ana@empresa.test", null, null, false)]
+    [InlineData("Google", null, true, "empresa.test", false)]
+    [InlineData("Apple", null, true, null, false)]
+    [InlineData("Microsoft", null, true, null, false)]
+    public async Task ValidarAsync_RegraP6_EmailGarantido(string fornecedor, string? email, object? verificado, string? hd, bool esperado)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var claims = Claims(nonce);
+        if (verificado is not null)
+        {
+            claims[fornecedor == "Microsoft" ? "xms_edov" : "email_verified"] = verificado;
+        }
+
+        if (hd is not null)
+        {
+            claims["hd"] = hd;
+        }
+
+        var identidade = await c.ValidarAsync(fornecedor, c.Token(fornecedor, nonce, email: email, afirmacoes: claims), nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal(email, identidade.Email);
+        Assert.Equal(esperado, identidade.EmailGarantido);
+    }
+
     [Fact]
     public async Task ValidarAsync_Email256Caracteres_Mantem()
     {

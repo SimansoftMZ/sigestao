@@ -68,9 +68,9 @@ internal static class EntradaExternaEndpoints
         }
         catch (Exception e) when (e is DbUpdateException or InvalidOperationException or CorridaException)
         {
-            // Corrida (DbUpdateConcurrencyException é um DbUpdateException): limpa o tracker (#157). Uma falha de gravação sem o par activo é outra e segue.
+            // Corrida: limpa o tracker (#157). A concorrência (Versao) é sempre corrida; outra falha de gravação sem o par activo segue.
             contexto.ChangeTracker.Clear();
-            if (e is not CorridaException && !await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null, ct))
+            if (e is not (CorridaException or DbUpdateConcurrencyException) && !await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null, ct))
             {
                 throw;
             }

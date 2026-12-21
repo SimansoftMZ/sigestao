@@ -78,6 +78,7 @@ internal static class ConvitesEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Publico)
+            .WithMetadata(CausaFornecedorExterno.Instancia)
             .ExigeEnvioEmail();
     }
 

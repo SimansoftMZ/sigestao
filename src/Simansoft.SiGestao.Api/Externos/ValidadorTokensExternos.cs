@@ -17,7 +17,7 @@ namespace Simansoft.SiGestao.Api.Externos;
 /// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>. <c>EmailGarantido</c>: o fornecedor garante que o email é do titular (regra P6).</summary>
 internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email, bool EmailGarantido);
 
-/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha.</summary>
+/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple e tokens opacos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando o Graph não responde.</summary>
 internal sealed class ValidadorTokensExternos
 {
     /// <summary>Nome do cliente HTTP que descarrega os metadados e as chaves dos fornecedores.</summary>
@@ -115,6 +115,7 @@ internal sealed class ValidadorTokensExternos
     /// <param name="nonce">Nonce emitido por <see cref="EmitirNonce"/>.</param>
     /// <param name="ct">Cancelamento.</param>
     /// <returns>A identidade, ou nulo se o fornecedor estiver desligado ou algo falhar.</returns>
+    /// <exception cref="FornecedorIndisponivelException">O Graph do Facebook não respondeu.</exception>
     public async Task<IdentidadeExterna?> ValidarAsync(FormaEntrada fornecedor, string token, string nonce, CancellationToken ct)
     {
         TokenValidationParameters? parametros = null;
@@ -150,7 +151,7 @@ internal sealed class ValidadorTokensExternos
         {
             resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros!).WaitAsync(ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return null;
         }
@@ -190,7 +191,7 @@ internal sealed class ValidadorTokensExternos
 
         var prova = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(opcoes.AppSecret), Encoding.UTF8.GetBytes(token)));
         var perfil = await GraphAsync(
-            raiz + $"me?fields=id,name,email&access_token={Uri.EscapeDataString(token)}&appsecret_proof={prova}",
+            raiz + $"me?fields=id,email&access_token={Uri.EscapeDataString(token)}&appsecret_proof={prova}",
             ApiJsonContext.Default.PerfilFacebook,
             ct);
         return perfil?.Id is { } id && string.Equals(id, userId, StringComparison.Ordinal) && ChaveValida(id) ? (id, perfil.Email) : null;
@@ -208,11 +209,20 @@ internal sealed class ValidadorTokensExternos
                 throw new FornecedorIndisponivelException();
             }
 
-            return resposta.IsSuccessStatusCode ? await resposta.Content.ReadFromJsonAsync(tipo, ct) : null;
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return null;
+            if (!resposta.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            try
+            {
+                return await resposta.Content.ReadFromJsonAsync(tipo, ct);
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
+            {
+                // Corpo mal formado ou charset inválido: o Graph recusou.
+                return null;
+            }
         }
         catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {

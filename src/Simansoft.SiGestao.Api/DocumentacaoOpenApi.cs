@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api;
@@ -35,8 +36,11 @@ internal static class DocumentacaoOpenApi
         ["422"] = "O pedido está bem formado, mas os dados não são válidos.",
         ["429"] = "Demasiados pedidos; espere o tempo indicado em Retry-After.",
         ["500"] = "Erro interno do servidor.",
-        ["503"] = "O envio de email não está disponível nesta instalação.",
     };
+
+    private const string Descricao503Email = "O envio de email não está disponível nesta instalação.";
+    private const string Descricao503Fornecedor = "O fornecedor externo não respondeu; tente de novo dentro de momentos.";
+    private const string Descricao503EmailOuFornecedor = "O envio de email não está disponível nesta instalação, ou o fornecedor externo não respondeu.";
 
     public static void Configurar(OpenApiOptions opcoes)
     {
@@ -102,6 +106,10 @@ internal static class DocumentacaoOpenApi
             causas400.Add("o corpo do pedido não se consegue ler ou falta algum campo");
         }
 
+        var comEnvioEmail = metadados.OfType<ExigenciaEnvioEmail>().Any();
+        var descricao503 = !comEnvioEmail ? Descricao503Fornecedor
+            : metadados.OfType<CausaFornecedorExterno>().Any() ? Descricao503EmailOuFornecedor
+            : Descricao503Email;
         var descricao400 = causas400.Count == 0 ? null : "O pedido está mal feito: " + string.Join("; ", causas400) + ".";
 
         // Os Produces/ProducesProblem dos endpoints trazem a frase inglesa do estado; troca-se por uma descrição própria.
@@ -111,7 +119,7 @@ internal static class DocumentacaoOpenApi
             if (resposta is OpenApiResponse r
                 && int.TryParse(codigo, System.Globalization.CultureInfo.InvariantCulture, out var estado)
                 && (string.IsNullOrWhiteSpace(r.Description) || r.Description == ReasonPhrases.GetReasonPhrase(estado))
-                && (codigo == "400" && descricao400 is not null ? descricao400 : Descricoes.GetValueOrDefault(codigo)) is { } texto)
+                && (codigo == "400" && descricao400 is not null ? descricao400 : codigo == "503" ? descricao503 : Descricoes.GetValueOrDefault(codigo)) is { } texto)
             {
                 r.Description = texto;
             }
@@ -163,9 +171,9 @@ internal static class DocumentacaoOpenApi
             await PorAsync(operacao, contexto, 404, ExigenciaFormaEntrada.Mensagem, ct);
         }
 
-        if (metadados.OfType<ExigenciaEnvioEmail>().Any())
+        if (comEnvioEmail)
         {
-            await PorAsync(operacao, contexto, 503, Descricoes["503"], ct);
+            await PorAsync(operacao, contexto, 503, descricao503, ct);
         }
 
         if (metadados.OfType<EnableRateLimitingAttribute>().Any())

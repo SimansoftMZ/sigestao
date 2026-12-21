@@ -15,5 +15,4 @@ internal sealed record DadosDebugTokenFacebook(
 /// <summary>Resposta do <c>/me</c> da Graph API.</summary>
 internal sealed record PerfilFacebook(
     [property: JsonPropertyName("id")] string? Id,
-    [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("email")] string? Email);

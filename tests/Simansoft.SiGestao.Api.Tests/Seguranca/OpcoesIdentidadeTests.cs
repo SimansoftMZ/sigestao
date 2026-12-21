@@ -72,6 +72,11 @@ public class OpcoesIdentidadeTests
         Caso("Identidade:Externos:Facebook", ("Identidade:Externos:Facebook:AppId", "abc")),
         Caso("Identidade:Externos:Facebook", ("Identidade:Externos:Facebook:AppSecret", null)),
         Caso("Identidade:Externos:Facebook", ("Identidade:Externos:Facebook:AppId", null)),
+        Caso("Identidade:Externos:Facebook:VersaoGraph", ("Identidade:Externos:Facebook:VersaoGraph", "23")),
+        Caso("Identidade:Externos:Facebook:VersaoGraph", ("Identidade:Externos:Facebook:VersaoGraph", "v27")),
+        Caso("Identidade:Externos:Facebook:VersaoGraph", ("Identidade:Externos:Facebook:VersaoGraph", "27.0")),
+        Caso("Identidade:Externos:Facebook:VersaoGraph", ("Identidade:Externos:Facebook:VersaoGraph", "v27.0/me")),
+        Caso("Identidade:Externos:Facebook:VersaoGraph", ("Identidade:Externos:Facebook:VersaoGraph", "v27.x")),
     ];
 
     private static TheoryDataRow<string, (string Chave, string? Valor)[]> Caso(string chave, params (string Chave, string? Valor)[] alteracoes) =>
@@ -129,6 +134,25 @@ public class OpcoesIdentidadeTests
 
         Assert.Equal(HostApi.ClientIdMicrosoftDeTeste, opcoes.Microsoft!.ClientId);
         Assert.Empty(opcoes.Microsoft.Inquilinos);
+    }
+
+    [Fact]
+    public void Ler_FacebookSemVersao_UsaOmissao()
+    {
+        var opcoes = OpcoesIdentidade.Ler(Configuracao(HostApi.ConfiguracaoFormasEntrada));
+
+        Assert.Equal("v27.0", OpcoesFacebook.VersaoGraphOmissao);
+        Assert.Equal(OpcoesFacebook.VersaoGraphOmissao, opcoes.Facebook!.VersaoGraph);
+    }
+
+    [Fact]
+    public void Ler_FacebookComVersao_UsaAConfigurada()
+    {
+        var valores = new Dictionary<string, string?>(HostApi.ConfiguracaoFormasEntrada) { ["Identidade:Externos:Facebook:VersaoGraph"] = "v28.1" };
+
+        var opcoes = OpcoesIdentidade.Ler(Configuracao(valores));
+
+        Assert.Equal("v28.1", opcoes.Facebook!.VersaoGraph);
     }
 
     [Theory]

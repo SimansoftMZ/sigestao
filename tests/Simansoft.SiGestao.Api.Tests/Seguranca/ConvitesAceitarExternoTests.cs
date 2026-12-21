@@ -48,6 +48,8 @@ public partial class ConvitesTests
 
     public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorExterno => Sgbds.Com("Google", "Apple", "Microsoft");
 
+    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorExternoDesligado => Sgbds.Com("Google", "Apple", "Microsoft", "Facebook");
+
     public static IEnumerable<TheoryDataRow<string, DivergenciaEmail>> CasosDivergenciaEmail =>
         Sgbds.Com(DivergenciaEmail.OutroEmail, DivergenciaEmail.SemEmail, DivergenciaEmail.GoogleSemHdNoutroDominio);
 
@@ -387,7 +389,32 @@ public partial class ConvitesTests
     }
 
     [Theory]
-    [MemberData(nameof(CasosFornecedorExterno))]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Aceitar_ExternoFacebook_CriaContaComLogin(string sgbd)
+    {
+        await using var host = await CriarExternoAsync(sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var email = NovoEmail();
+        var (convite, token) = await ConvidarComTokenAsync(host, c, email);
+        var conta = NovaContaExterna("Facebook");
+        var externo = await ExternoAsync(host, conta, null);
+
+        using var resposta = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        // O email do convite é o da conta, confirmado pelo link; o Facebook não garante nenhum.
+        var criada = (await LerContaAsync(host, email))!;
+        Assert.Null(criada.HashPalavraPasse);
+        Assert.True(criada.EmailConfirmado);
+        var login = Assert.Single(await host.LerLoginsExternosAsync(criada.Id));
+        Assert.Equal("Facebook", login.Fornecedor);
+        Assert.Equal(conta.Chave, Encoding.UTF8.GetString(login.ChaveFornecedor));
+        Assert.Null(login.RemovidoEm);
+        Assert.Equal(EstadoConvite.Aceite, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosFornecedorExternoDesligado))]
     public async Task Aceitar_ExternoFornecedorDesligado_Responde404(string sgbd, string fornecedor)
     {
         await using var host = await CriarExternoAsync(sgbd, semFornecedor: fornecedor);

@@ -74,6 +74,9 @@ public sealed class ValidadorTokensExternosTests
         SemNonce,
         NonceDeOutroPedido,
         OutraChave,
+        AlgNone,
+        Hs256ComChaveQualquer,
+        AssinaturaTruncada,
     }
 
     public enum GraphFalha
@@ -378,11 +381,11 @@ public sealed class ValidadorTokensExternosTests
     }
 
     // Token Google com o nonce dado, assinado com a chave e o algoritmo dados.
-    private static string Forjar(string nonce, SecurityKey chave, string algoritmo) =>
+    private static string Forjar(string nonce, SecurityKey chave, string algoritmo, string emissor = EmissorOidcFalso.EmissorGoogle, string audiencia = "google-web.apps.googleusercontent.com") =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
-            Issuer = EmissorOidcFalso.EmissorGoogle,
-            Audience = "google-web.apps.googleusercontent.com",
+            Issuer = emissor,
+            Audience = audiencia,
             Claims = new Dictionary<string, object> { ["sub"] = "sub-123", ["nonce"] = nonce },
             Expires = DateTime.UtcNow.AddHours(1),
             SigningCredentials = new SigningCredentials(chave, algoritmo),
@@ -397,6 +400,13 @@ public sealed class ValidadorTokensExternosTests
         using var doc = JsonDocument.Parse(await cliente.GetStringAsync("https://jwks.exemplo.test/keys", TestContext.Current.CancellationToken));
         var chave = doc.RootElement.GetProperty("keys")[0];
         return (chave.GetProperty("kid").GetString()!, Base64UrlEncoder.DecodeBytes(chave.GetProperty("n").GetString()));
+    }
+
+    private static string ForjarAlgNone(string nonce, string sub)
+    {
+        var agora = DateTimeOffset.UtcNow;
+        var corpo = Base64Url($$"""{"iss":"{{EmissorOidcFalso.EmissorFacebookLimitado}}","aud":"1234567890","sub":"{{sub}}","nonce":"{{nonce}}","nbf":{{agora.ToUnixTimeSeconds()}},"exp":{{agora.AddHours(1).ToUnixTimeSeconds()}}}""");
+        return $"{Base64Url("""{"alg":"none","typ":"JWT"}""")}.{corpo}.";
     }
 
     [Fact]
@@ -505,6 +515,9 @@ public sealed class ValidadorTokensExternosTests
     [InlineData(LimitadoMau.SemNonce)]
     [InlineData(LimitadoMau.NonceDeOutroPedido)]
     [InlineData(LimitadoMau.OutraChave)]
+    [InlineData(LimitadoMau.AlgNone)]
+    [InlineData(LimitadoMau.Hs256ComChaveQualquer)]
+    [InlineData(LimitadoMau.AssinaturaTruncada)]
     public async Task ValidarAsync_FacebookLimitadoRecusado_Nulo(LimitadoMau defeito)
     {
         using var c = new Cenario();
@@ -518,6 +531,9 @@ public sealed class ValidadorTokensExternosTests
             LimitadoMau.Expirado => HostApi.TokenOidc(c.Emissor, "FacebookLimitado", nonce, sub, null, null, DateTimeOffset.UtcNow.AddHours(-2)),
             LimitadoMau.SemNonce => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorFacebookLimitado, "1234567890", sub),
             LimitadoMau.NonceDeOutroPedido => c.Token("FacebookLimitado", c.Nonce(), sub),
+            LimitadoMau.AlgNone => ForjarAlgNone(nonce, sub),
+            LimitadoMau.Hs256ComChaveQualquer => Forjar(nonce, new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32)), SecurityAlgorithms.HmacSha256, EmissorOidcFalso.EmissorFacebookLimitado, "1234567890"),
+            LimitadoMau.AssinaturaTruncada => c.Token("FacebookLimitado", nonce, sub)[..^20],
             _ => HostApi.TokenOidc(outroEmissor, "FacebookLimitado", nonce, sub),
         };
 

@@ -217,7 +217,7 @@ $env:Identidade__Externos__Facebook__AppSecret = "<segredo>"
 **Fornecedores externos (Google, Apple e Microsoft).** Os client IDs são os que a instalação aceita: um ID token com outro `aud`, ou com um emissor que não seja o do fornecedor, é recusado. O nonce que o cliente pede antes do login (ver [API HTTP](api.md#nonce-de-fornecedor-externo)) só existe se houver pelo menos um fornecedor configurado.
 
 - **Microsoft e inquilinos.** `Identidade:Externos:Microsoft:Inquilinos` é a lista de GUID dos inquilinos aceites, e cada token traz o seu `tid`. Com a lista vazia ou ausente, aceita-se qualquer inquilino, incluindo as contas pessoais da Microsoft. Com inquilinos, só esses; um `tid` fora da lista é recusado.
-- **Metadados e chaves.** O servidor tem de chegar, por HTTPS, aos metadados `https://accounts.google.com/.well-known/openid-configuration`, `https://appleid.apple.com/.well-known/openid-configuration` e `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration`, e às chaves (`jwks_uri`) que eles indicam. Sem isso, nenhum token desses fornecedores se valida. A palavra-passe e as chaves de acesso não dependem disto.
+- **Metadados e chaves.** O servidor tem de chegar, por HTTPS, aos metadados `https://accounts.google.com/.well-known/openid-configuration`, `https://appleid.apple.com/.well-known/openid-configuration` e `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration`, e às chaves (`jwks_uri`) que eles indicam. Sem isso, nenhum token desses fornecedores se valida. Com o Facebook configurado, somam-se os metadados do Limited Login e as chaves do Facebook, ver [Facebook Limited Login](#facebook-limited-login-ios). A palavra-passe e as chaves de acesso não dependem disto.
 - **Cliente HTTP `Simansoft.SiGestao.Externos`.** `AddSiGestao` regista este cliente nomeado para esses pedidos. É aqui que a distro configura proxy ou handler. Só se aceitam endereços `https`: um endereço `http` faz a validação falhar. Este cliente tem timeout de 10 segundos e limite de 256 KiB por resposta, e esses valores valem também para os metadados e as chaves OIDC dos outros fornecedores. Não escreve logs de pedidos: o URI do Facebook leva o token.
 - **Nota.** A entrada com fornecedor (fase seguinte) vai ler também a afirmação opcional `xms_edov` da Microsoft. Esta fase não a lê.
 
@@ -230,12 +230,11 @@ builder.Services.AddHttpClient("Simansoft.SiGestao.Externos")
 
 ### Facebook clássico
 
-- **Rede de saída.** O servidor tem de chegar por HTTPS a `graph.facebook.com`, que é onde a validação do token faz `debug_token` e `/me`, na versão configurada. Sem essa saída, o login com Facebook responde 503 «O fornecedor não respondeu. Tente de novo dentro de momentos.», e a associação e o convite com Facebook também.
+- **Rede de saída.** O servidor tem de chegar por HTTPS a `graph.facebook.com`, que é onde a validação do token faz `debug_token` e `/me`, na versão configurada. Sem essa saída, o login com o token clássico do Facebook responde 503 «O fornecedor não respondeu. Tente de novo dentro de momentos.», e a associação e o convite com esse token também. O Limited Login não usa o Graph.
 - **Versão.** Por omissão, `v27.0`. Subir a versão não exige nova versão do pacote: basta `Identidade:Externos:Facebook:VersaoGraph`.
 - **Cliente HTTP.** Os pedidos ao Graph usam o cliente `Simansoft.SiGestao.Externos` acima, com timeout de 10 segundos e limite de 256 KiB por resposta.
-- **Login clássico apenas.** O Limited Login do iOS (fase 12B) ainda não existe: esta instalação só valida o login clássico.
 
-**Par `AppId`/`AppSecret` errado.** Um segredo errado, ou um `AppId` de outra app, faz o Graph recusar o `debug_token`. A instalação responde então 401 a todos os logins com Facebook, sem nenhuma linha no log, porque a recusa é igual à de um token mau. Para verificar o par antes de pôr a app em produção:
+**Par `AppId`/`AppSecret` errado.** Um segredo errado, ou um `AppId` de outra app, faz o Graph recusar o `debug_token`. A instalação responde então 401 a todos os logins com o token clássico do Facebook, sem nenhuma linha no log, porque a recusa é igual à de um token mau. Para verificar o par antes de pôr a app em produção:
 
 1. Obtenha um token de utilizador da própria app, por exemplo no Graph API Explorer da app. É um token de teste: use-o e deixe-o expirar.
 2. Peça o `debug_token` com o par lido das variáveis de ambiente acima, para o segredo não ficar escrito no terminal:
@@ -248,6 +247,16 @@ builder.Services.AddHttpClient("Simansoft.SiGestao.Externos")
    Use a `VersaoGraph` da instalação (por omissão, `v27.0`).
 
 3. Com o token de teste, `data.is_valid` tem de ser `true` e `data.app_id` tem de ser o `AppId` configurado. Uma resposta de erro, sem `data`, quer dizer que o `AppSecret` ou o `AppId` não estão certos: corrija a variável e repita.
+
+### Facebook Limited Login (iOS)
+
+O ID token do Limited Login entra pelos mesmos três caminhos do token clássico (associação, entrada com login associado e convite). Com `Identidade:Externos:Facebook` configurado, o pedido distingue o token pela forma: um JWT compacto segue o OIDC; qualquer outro texto segue o `debug_token` do clássico. O cliente não envia nenhum campo novo.
+
+- **Metadados e chaves.** O servidor tem de chegar por HTTPS a `https://limited.facebook.com/.well-known/openid-configuration/` (com a barra final, como a Meta publica) e às chaves que esse documento indica, em `https://www.facebook.com/.well-known/oauth/openid/jwks/`. Sem isso, nenhum ID token do Limited Login se valida, e a resposta é 401, nunca 503.
+- **Validação.** O emissor é `https://www.facebook.com`, só se aceita RS256, e a audiência é o `AppId`. O nonce é o da API, em claro ou em SHA-256, de uso único, como nos outros fornecedores OIDC.
+- **Nunca associa nem regista.** O Facebook não garante o email, por isso o Limited Login nunca regista uma conta nem associa sozinho a uma conta existente: só se associa a uma conta autenticada ou ao aceitar um convite.
+- **Mesma identidade do clássico.** O `sub` do Limited Login é tratado como o `id` do clássico, com âmbito da app. Por isso as duas formas dão o mesmo login «Facebook», e quem associou pelo clássico entra também pelo Limited Login.
+- **Risco que fica (decisão do responsável, dúvida 7).** A Meta não garante por escrito que o `sub` do Limited Login seja o `id` do clássico. O documento de descoberta declara `subject_types_supported: ["pairwise"]`, e a FAQ do Limited Login diz que o ASID vem incluído no token OIDC. Se a Meta mudar isso, a mesma pessoa ficaria com dois logins «Facebook» diferentes, e o Limited Login nunca entraria pela conta do clássico. Ver [o plano da fase](../planos/2026-12-21-facebook-limitado.md).
 
 ## API HTTP e OpenAPI
 

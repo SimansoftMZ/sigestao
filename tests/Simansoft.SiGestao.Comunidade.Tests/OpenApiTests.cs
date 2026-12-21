@@ -177,7 +177,7 @@ public partial class OpenApiTests
             (EntrarChaveAcesso + "/opcoes", [200, 404, 429]),
             (EntrarChaveAcesso, [200, 400, 401, 404, 415, 429]),
             ("/v1/seguranca/autenticacao/externo/nonce", [200, 404, 429]),
-            ("/v1/seguranca/autenticacao/externo", [200, 400, 401, 404, 409, 415, 429]),
+            ("/v1/seguranca/autenticacao/externo", [200, 202, 400, 401, 404, 409, 415, 429]),
         };
         foreach (var (caminho, estados) in casos)
         {

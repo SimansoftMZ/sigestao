@@ -2,7 +2,7 @@
 
 A API está em dois projectos: `Simansoft.SiGestao.Api`, a biblioteca do servidor (endpoints, Identity, tokens bearer e tratamento de cada pedido), e `Simansoft.SiGestao.Api.Contracts`, com os DTO e o contexto JSON, sem dependências. As decisões estão no [ADR 0029](../adr/0029-api-http.md), que substitui o 0020, e as rotas no [ADR 0022](../adr/0022-rotas-por-modulo.md).
 
-> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos`, a entrada com chave de acesso e a entrada com um fornecedor externo, anónimas), o nonce dos fornecedores externos (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)) e a entrada com um fornecedor externo (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor)), a associação, a listagem e a remoção dos logins externos da conta (ver [Logins externos](#logins-externos)), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
+> **O que existe.** As rotas de autenticação (`entrar`, `renovar`, `metodos`, a entrada com chave de acesso e a entrada com um fornecedor externo, anónimas), o nonce dos fornecedores externos (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)) e a entrada com um fornecedor externo (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor)), com o registo com um fornecedor, que cria a conta sem palavra-passe (ver [Registar com um fornecedor](#registar-com-um-fornecedor)), a associação, a listagem e a remoção dos logins externos da conta (ver [Logins externos](#logins-externos)), a confirmação do email por link (`eu/email/confirmar` e `autenticacao/confirmar-email`), a recuperação da palavra-passe por link (`autenticacao/recuperar` e `autenticacao/redefinir`) e os avisos de segurança (ver [Avisos de segurança](#avisos-de-segurança)), as de `eu`, com as formas de entrar da conta e as chaves de acesso, as do administrador da instalação (empresas e utilizadores), as da empresa actual, das permissões, dos perfis, dos acessos, da redefinição da palavra-passe por acesso e dos convites, com a aceitação do link, que é anónima (ver [Convites](#convites)), e o registo público, ligado por `Identidade:AutoRegisto` (ver [Registo público](#registo-público)); o `UseSiGestao()` que trata cada pedido, os limites de pedidos por IP com 429 (ver [Limites de pedidos](#limites-de-pedidos)), o cabeçalho `X-Empresa`, as exigências dos endpoints e o documento OpenAPI (ver [OpenAPI](#openapi)).
 
 ## Rotas
 
@@ -16,12 +16,12 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/chave-acesso` | Anónimo, com os limites `autenticacao` e `falhas-entrada`; só com `Identidade:Passkeys:Dominio` |
 | `GET /v1/seguranca/autenticacao/metodos` | Anónimo, com o limite `autenticacao` (ver [Formas de entrar](#formas-de-entrar)) |
 | `POST /v1/seguranca/autenticacao/externo/nonce` | Anónimo, com o limite `autenticacao`; 404 sem fornecedor externo configurado (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)) |
-| `POST /v1/seguranca/autenticacao/externo` | Anónimo, com o limite `autenticacao`, e `falhas-entrada` (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor)) |
+| `POST /v1/seguranca/autenticacao/externo` | Anónimo, com o limite `autenticacao`, e `falhas-entrada`; responde 202 com o token de registo quando há registo com um fornecedor (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor) e [Registar com um fornecedor](#registar-com-um-fornecedor)) |
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
 | `POST /v1/seguranca/autenticacao/recuperar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/redefinir` | Anónimo |
 | `POST /v1/seguranca/registo` | Anónimo, com envio de email; só com `Identidade:AutoRegisto` |
-| `POST /v1/seguranca/registo/concluir` | Anónimo; só com `Identidade:AutoRegisto` |
+| `POST /v1/seguranca/registo/concluir` | Anónimo; só com `Identidade:AutoRegisto`; aceita o link do email ou o token do registo com um fornecedor (ver [Registar com um fornecedor](#registar-com-um-fornecedor)) |
 | `GET /v1/seguranca/eu` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/palavra-passe` | Autenticado; também com a palavra-passe temporária. Numa conta sem palavra-passe, define-a (ver [Definir a palavra-passe](#definir-a-palavra-passe)) |
 | `DELETE /v1/seguranca/eu/palavra-passe` | Autenticado, com sessão recente; sem a palavra-passe temporária |
@@ -677,27 +677,30 @@ Pedido (`application/json`), `PedidoEntrarExterno`:
 {
   "fornecedor": "Google",
   "token": "<ID token do fornecedor>",
-  "nonce": "<nonce>"
+  "nonce": "<nonce>",
+  "nome": "<nome, opcional>"
 }
 ```
 
 - `fornecedor` é `Microsoft`, `Google`, `Apple` ou `Facebook`, com estas maiúsculas. Um nome fora da lista responde 400.
+- `nome` é opcional, até 200 caracteres. A Apple só o dá no primeiro login, por isso o cliente deve enviá-lo quando o tem. Só se usa se a entrada levar ao [registo com um fornecedor](#registar-com-um-fornecedor); um login associado ignora-o. O conteúdo valida-se só na conclusão do registo.
 - Com sucesso, a resposta é o `AccessTokenResponse` de `entrar`, do mesmo formato, e o `momento_entrada` é o instante desta entrada (ver [Sessão recente](#sessão-recente)).
 
-Resposta `200` com o `AccessTokenResponse`. Recusas, todas em `ProblemDetails`:
+Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, quando a entrada leva ao [registo com um fornecedor](#registar-com-um-fornecedor). Recusas, todas em `ProblemDetails`:
 
 | Estado | Quando | `detail` | Conta para as falhas |
 |---|---|---|---|
-| 400 | `fornecedor`, `token` ou `nonce` nulos ou vazios; `token` com mais de 16 KiB ou `nonce` com mais de 1 KiB; fornecedor fora da lista | Indique o fornecedor, o token e o nonce. | não |
+| 400 | `fornecedor`, `token` ou `nonce` nulos ou vazios; `token` com mais de 16 KiB ou `nonce` com mais de 1 KiB; fornecedor fora da lista; `nome` com mais de 200 caracteres | Indique o fornecedor, o token e o nonce. | não |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. | não |
+| 202 | não há login associado, o fornecedor garante o email, não há conta com esse email e o registo público está ligado (`Identidade:AutoRegisto`) | — (`RespostaRegistoExterno`, ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | não |
 | 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, o Facebook (até à fase 12), ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
-| 401 | login associado removido; conta associada inactiva; ou não há login e a entrada por associação automática não se aplica (ver abaixo) | Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se. | sim |
+| 401 | login associado removido; conta associada inactiva; ou não há login e nem a associação automática nem o registo se aplicam (ver abaixo) | Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se. | sim |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. | não |
 | 409 | a conta, o login ou o acesso mudou entre a leitura e a gravação, ou um par gravado em simultâneo | A conta foi alterada entretanto. Tente de novo. | não |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. | não |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) | não |
 
-- **Nonce.** Um token recusado não gasta o nonce, e um 400 ou um 404 nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
+- **Nonce.** Um token recusado não gasta o nonce, e um 400 ou um 404 nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
 - **Corrida.** O 409 vem de uma alteração simultânea da conta ou de um par que outro pedido acabou de gravar. A entrada limpa o estado da base antes de responder, e não conta como falha. Outra falha de gravação, sem o par activo, segue como erro do servidor.
 - **Facebook.** Um token do Facebook responde 401 com a mesma mensagem de token recusado, até à entrada com o Facebook (fase 12). O 404 só vale para um fornecedor que a instalação não configurou.
 
@@ -707,7 +710,8 @@ Com o login já associado, a entrada entra com a conta dele. Sem login associado
 
 1. **Login associado.** O par do fornecedor e do identificador da conta externa (`sub`; na Microsoft, `tid` e `oid`) procura-se, também nos logins removidos. Se o login estiver activo e a conta do dono puder entrar, entra-se e a última utilização grava-se. Se estiver removido, ou a conta do dono estiver inactiva, responde 401 e nada se associa: um login removido só volta pela associação manual (ver [Logins externos](#logins-externos)).
 2. **Sem login associado, com email garantido.** A conta é a do email do token, pesquisada como em [Email](#email). Associa-se o login e entra-se, e a conta recebe o aviso `forma-entrada-associada`, com o nome do fornecedor (ver [Avisos de segurança](#avisos-de-segurança)). A associação só se faz com a conta com o email confirmado e que pode entrar.
-3. **Em qualquer outro caso** sem login associado, responde 401 com a mensagem de conta não associada, e não diz porquê: sem conta, com o email por confirmar, sem garantia do email, ou com o email que não se pesquisa.
+3. **Sem conta para o email**, com o `Identidade:AutoRegisto` ligado, responde 202 e leva ao [registo com um fornecedor](#registar-com-um-fornecedor). Com o registo desligado, responde 401 com a mensagem de conta não associada.
+4. **Em qualquer outro caso** sem login associado, responde 401 com a mensagem de conta não associada, e não diz porquê: com o email por confirmar, sem garantia do email, ou com o email que não se pesquisa.
 
 O email é garantido assim, por fornecedor, com a afirmação `email` do token:
 
@@ -719,8 +723,70 @@ O email é garantido assim, por fornecedor, com a afirmação `email` do token:
 «Verdadeiro» é o booleano `true` ou o texto `"true"`, sem distinguir maiúsculas, porque a Apple manda texto. Sem a afirmação `email`, não há garantia.
 
 - **Bloqueio e palavra-passe.** Como a entrada com chave de acesso, a entrada com fornecedor não olha para o bloqueio (`BloqueadoAte`) e não toca na contagem de falhas de palavra-passe: uma conta bloqueada entra com o fornecedor. A palavra-passe temporária continua a valer em cada pedido (ver [Palavra-passe temporária](#palavra-passe-temporária)).
-- **Falhas de entrada.** A reserva faz-se depois das validações do pedido e antes de validar o token. Conta cada 401 das duas linhas acima; um 200, um 400, um 404, um 409, um 415 e um 429 não contam. Com 20 falhas na última hora, o pedido responde 429 sem validar o token, mesmo que esteja certo.
+- **Falhas de entrada.** A reserva faz-se depois das validações do pedido e antes de validar o token. Conta cada 401 das duas linhas acima; um 200, um 202, um 400, um 404, um 409, um 415 e um 429 não contam. Com 20 falhas na última hora, o pedido responde 429 sem validar o token, mesmo que esteja certo.
 - **Logs.** Não trazem o token, o nonce, a chave do fornecedor nem o motivo da recusa.
+
+## Registar com um fornecedor
+
+Quem não tem conta, e cujo email o fornecedor garante, cria a conta com o fornecedor, sem palavra-passe. É o registo público de [Registo público](#registo-público), com o token do fornecedor no lugar do link por email, e só existe com `Identidade:AutoRegisto=true`. Com o registo desligado, a entrada responde 401 como antes.
+
+**Quando há registo.** `POST /v1/seguranca/autenticacao/externo` responde 202 só quando se cumprem todas estas condições:
+
+- não há login associado para o par do fornecedor e do identificador da conta externa, nem removido;
+- o fornecedor garante o email (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor));
+- o email pesquisa-se e não tem conta;
+- `Identidade:AutoRegisto` está ligado.
+
+**Quando não há registo.** A entrada responde 401 com a mensagem de conta não associada, e nada se grava, nos casos seguintes: login removido (um login removido nunca regista nem se reactiva); conta com o email por confirmar, ou que não pode entrar (essa conta segue para a associação automática, que também recusa); fornecedor que não garante o email; e o Facebook, até à fase 12.
+
+**O 202.** Corpo `RespostaRegistoExterno` (`application/json`):
+
+```json
+{
+  "token": "<token do registo com o fornecedor>",
+  "email": "<email garantido pelo fornecedor>",
+  "nome": "<nome do pedido de entrada, ou null>"
+}
+```
+
+- `email` é o do token do fornecedor. `nome` é o campo `nome` do pedido de entrada, se o cliente o mandou, e `null` se não.
+- `token` vale **24 horas**, é protegido pela Data Protection com um propósito próprio, e não serve para o link do email nem o do email serve aqui. Leva o email, o fornecedor, o identificador da conta externa e o nome. Não se vê em claro.
+- O 202 não envia email, não grava nada e não conta nas falhas de entrada. Um token válido gasta o nonce, como em qualquer resposta depois da validação (ver [Nonce](#entrar-com-um-fornecedor)).
+- O cliente mostra o formulário com o email e o nome já preenchidos, e pede os dados da empresa.
+
+**Concluir.** `POST /v1/seguranca/registo/concluir` com o token do fornecedor, sem palavra-passe:
+
+```json
+{
+  "token": "<token do registo com o fornecedor>",
+  "nome": "<nome, opcional>",
+  "nomeEmpresa": "<nome da empresa>",
+  "pais": "MZ",
+  "numeroFiscal": "<número fiscal>",
+  "fuso": "Africa/Maputo"
+}
+```
+
+- A conclusão tenta primeiro o token do link do email, com o caminho de sempre, que exige palavra-passe. Se esse não abre, tenta o do fornecedor. Se nenhum abre, responde 400.
+- Com o token do fornecedor, a palavra-passe não se aceita: se vier `palavraPasse`, responde 400. A conta nasce sem palavra-passe, e quem a quiser define-a depois em `eu/palavra-passe` (ver [Definir a palavra-passe](#definir-a-palavra-passe)).
+- **Origem do nome.** Vale o `nome` do pedido de conclusão, se vier; senão, o `nome` do token, que veio do pedido de entrada. Se nenhum dos dois vier, responde 400.
+- Com sucesso, numa só transacção, criam-se a conta, confirmada e sem palavra-passe, o login externo do fornecedor com o email, a empresa, o perfil Administrador e o acesso. Responde **200** com o `AccessTokenResponse`, como no registo com link.
+- Um token do fornecedor não é de uso único. Depois de uma conclusão com sucesso, outra igual responde 409, pelo email ou pelo login.
+
+| Estado | Quando | `detail` |
+|---|---|---|
+| 400 | token do fornecedor com `palavraPasse` | O registo com um fornecedor não leva palavra-passe. |
+| 400 | token do fornecedor sem nome, no pedido nem no token, ou com dados da empresa em falta | Indique o nome e os dados da empresa (nome, país, número fiscal e fuso). |
+| 400 | token que não abre nem como link do email nem como token do fornecedor (alterado, expirado ou de outro propósito) | O link de registo é inválido ou expirou. |
+| 404 | o token é do fornecedor e esse fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
+| 409 | já existe conta com este email (criada depois do 202, ou numa corrida) | Já existe uma conta com este email: entre, ou recupere a palavra-passe. |
+| 409 | já existe login deste fornecedor e desta conta externa, activo ou removido (associado a outra conta, ou gravado entretanto) | Esta conta externa já foi associada a uma conta. Entre de outra forma. |
+| 429 | o IP já concluiu `Identidade:RegistosPorIpPorDia` registos nas últimas 24 horas (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
+
+- **Nada fica gravado numa recusa.** A conta, a empresa e o login voltam atrás, incluindo nos 409.
+- **O login removido não volta.** Um login removido da mesma conta externa responde 409, e a linha fica removida, com o dono antigo.
+- **Limite.** Os registos com um fornecedor contam no mesmo `Identidade:RegistosPorIpPorDia` do registo com link, e só os 200 gastam o lugar.
+- **Ordem das recusas:** token (400) → palavra-passe com token do fornecedor (400) → nome e dados da empresa (400) → fornecedor desligado (404) → limite do IP (429) → empresa (409) → conta ou login (409).
 
 ## Renovar
 
@@ -1159,7 +1225,7 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 
 ## Registo público
 
-Quem não tem conta cria a conta, a empresa e o acesso em dois passos, sem um administrador. As rotas só existem com `Identidade:AutoRegisto=true` (ver [criar uma distro](criar-uma-distro.md#auto-registo)). Desligado, `registo` e `registo/concluir` respondem 404, vindo do encaminhamento, e não aparecem no OpenAPI.
+Quem não tem conta cria a conta, a empresa e o acesso em dois passos, sem um administrador. As rotas só existem com `Identidade:AutoRegisto=true` (ver [criar uma distro](criar-uma-distro.md#auto-registo)). Desligado, `registo` e `registo/concluir` respondem 404, vindo do encaminhamento, e não aparecem no OpenAPI. Quem entra com um fornecedor externo sem conta conclui pelo mesmo `registo/concluir`, sem palavra-passe (ver [Registar com um fornecedor](#registar-com-um-fornecedor)).
 
 **Pedir o registo.** `POST /v1/seguranca/registo`, com `PedidoRegisto` no corpo (`application/json`):
 
@@ -1204,15 +1270,18 @@ Com sucesso, numa só transacção, criam-se a conta, a empresa, o perfil Admini
 | 200 | token válido, dados aceites, limite não esgotado | — (`AccessTokenResponse`) |
 | 400 | `token` nulo ou vazio | Indique o token. |
 | 400 | token que não confere, expirado ou de outra finalidade | O link de registo é inválido ou expirou. |
-| 400 | nome, palavra-passe, nome da empresa, país, número fiscal ou fuso em falta | Indique o nome, a palavra-passe e os dados da empresa (nome, país, número fiscal e fuso). |
+| 400 | com o token do link do email: nome, palavra-passe, nome da empresa, país, número fiscal ou fuso em falta | Indique o nome, a palavra-passe e os dados da empresa (nome, país, número fiscal e fuso). |
 | 400 | nome ou dados da empresa recusados pelo `Utilizador` ou pela `Empresa` | a mensagem do construtor, sem o nome do parâmetro |
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 404 | com o token do registo com um fornecedor, o fornecedor está desligado nesta instalação (ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | já existe conta com este email (criada depois do link, ou numa corrida) | Já existe uma conta com este email: entre, ou recupere a palavra-passe. |
 | 409 | já existe empresa com o mesmo número fiscal neste país (sem distinguir maiúsculas) | Já existe uma empresa com este número fiscal neste país. |
+| 409 | com o token do registo com um fornecedor, o login desse fornecedor já existe (ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | Esta conta externa já foi associada a uma conta. Entre de outra forma. |
 | 429 | o IP já concluiu `Identidade:RegistosPorIpPorDia` registos nas últimas 24 horas (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
 
-- **Ordem das recusas:** token (400) → dados (400) → limite do IP (429) → empresa (409) → conta (409 ou 400).
+- **Ordem das recusas:** token (400) → dados (400) → limite do IP (429) → empresa (409) → conta (409 ou 400). Com o token do fornecedor, a palavra-passe recusa-se logo a seguir ao token, e o desligado responde 404 antes do limite (ver [Registar com um fornecedor](#registar-com-um-fornecedor)).
+- **Dois tokens, um campo.** `token` aceita o do link do email, que exige `palavraPasse`, e o do registo com um fornecedor, que a recusa. A conclusão tenta o primeiro e depois o segundo.
 - **Só os sucessos gastam o limite.** `Identidade:RegistosPorIpPorDia` (5 por omissão) conta os registos concluídos por IP, em janela deslizante de 24 horas. O lugar reserva-se antes de criar, para pedidos em paralelo não passarem o limite; numa recusa ou excepção, o lugar volta. Um 400 do token ou dos dados nem chega a reservar.
 - **Uma conclusão por link.** Concluído o registo, o mesmo link responde 409 (a conta já existe). Antes da conclusão, o link pode repetir-se até expirar.
 - **Tokens uma vez.** Os tokens emitem-se depois do commit, e só na resposta de sucesso. Uma recusa não cria nada.

@@ -163,7 +163,7 @@ O registo público (ver [API HTTP](api.md#registo-público)) liga-se por configu
 
 | Chave | Por omissão | Notas |
 |---|---|---|
-| `Identidade:AutoRegisto` | `false` | `true` liga `POST /v1/seguranca/registo` e `POST /v1/seguranca/registo/concluir`. Desligado, as duas rotas respondem 404 e não aparecem no OpenAPI. Um valor que não seja `true` nem `false` impede o arranque |
+| `Identidade:AutoRegisto` | `false` | `true` liga `POST /v1/seguranca/registo` e `POST /v1/seguranca/registo/concluir`. Desligado, as duas rotas respondem 404 e não aparecem no OpenAPI, e a entrada com um fornecedor externo não oferece o registo (responde 401 em vez de 202). Um valor que não seja `true` nem `false` impede o arranque |
 | `Identidade:RegistosPorIpPorDia` | `5` | Máximo de registos concluídos por IP em 24 horas. Inteiro maior que zero; outro valor impede o arranque |
 
 ```

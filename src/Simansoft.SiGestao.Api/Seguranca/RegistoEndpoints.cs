@@ -127,7 +127,8 @@ internal static class RegistoEndpoints
             {
             }
 
-            if (externo is null)
+            // O Facebook nunca regista: um token forjado fecha-se como inválido.
+            if (externo is null || externo.Fornecedor == nameof(FormaEntrada.Facebook))
             {
                 return Recusar(StatusCodes.Status400BadRequest, "O link de registo é inválido ou expirou.");
             }

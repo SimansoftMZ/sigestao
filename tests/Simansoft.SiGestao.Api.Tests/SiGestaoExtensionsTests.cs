@@ -137,6 +137,21 @@ public class SiGestaoExtensionsTests
         Depois,
     }
 
+    [Fact]
+    public void ClienteExternos_TimeoutELimite_10SegundosE256KiB()
+    {
+        // Sem handler de prova: lê-se só a configuração do cliente nomeado que o AddSiGestao regista.
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSiGestao<ContextoApiTeste>();
+        using var fornecedor = servicos.BuildServiceProvider();
+
+        using var cliente = fornecedor.GetRequiredService<IHttpClientFactory>().CreateClient(Simansoft.SiGestao.Api.Externos.ValidadorTokensExternos.NomeCliente);
+
+        Assert.Equal(TimeSpan.FromSeconds(10), cliente.Timeout);
+        Assert.Equal(262_144, cliente.MaxResponseContentBufferSize);
+    }
+
     [Theory]
     [MemberData(nameof(Metodos))]
     public void DescritorErros_CadaErro_MensagemEmPortuguesComCodigoOriginal(string metodo)

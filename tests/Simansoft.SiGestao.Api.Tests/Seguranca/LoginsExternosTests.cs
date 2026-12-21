@@ -78,7 +78,7 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
             Defeito.FornecedorVazio, Defeito.TokenVazio, Defeito.NonceVazio, Defeito.CorpoSemCampos,
             Defeito.FornecedorDesconhecido, Defeito.FornecedorEmMinusculas, Defeito.TokenGrande, Defeito.NonceGrande);
 
-    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorDesligado => Sgbds.Com("Apple", "Microsoft");
+    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorDesligado => Sgbds.Com("Apple", "Microsoft", "Facebook");
 
     public static IEnumerable<TheoryDataRow<string, Operacao>> CasosSemSessaoRecente => Sgbds.Com(Operacao.Associar, Operacao.Remover);
 
@@ -431,20 +431,6 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
         using var resposta = await AssociarAsync(host, acesso, fornecedor, NovaChave());
 
         await HostApi.ConferirProblemaAsync(resposta, 404, ExigenciaFormaEntrada.Mensagem);
-        Assert.Empty(await host.LerLoginsExternosAsync(id));
-    }
-
-    [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Associar_Facebook_Responde400ComoTokenRecusado(string sgbd)
-    {
-        await using var host = await CriarAsync(sgbd);
-        var (id, acesso) = await EntrarAsync(host);
-        var nonce = await host.NonceAsync();
-
-        using var resposta = await host.AssociarLoginExternoAsync(acesso, "Facebook", host.TokenOidc("Google", nonce, NovaChave()), nonce);
-
-        await HostApi.ConferirProblemaAsync(resposta, 400, MensagemRecusado);
         Assert.Empty(await host.LerLoginsExternosAsync(id));
     }
 

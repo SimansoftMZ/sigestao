@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Api.Tests.Externos;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -47,6 +49,8 @@ public partial class ConvitesTests
     private const string MensagemIndiqueNome = "Indique o nome.";
 
     public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorExterno => Sgbds.Com("Google", "Apple", "Microsoft");
+
+    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorExternoDesligado => Sgbds.Com("Google", "Apple", "Microsoft", "Facebook");
 
     public static IEnumerable<TheoryDataRow<string, DivergenciaEmail>> CasosDivergenciaEmail =>
         Sgbds.Com(DivergenciaEmail.OutroEmail, DivergenciaEmail.SemEmail, DivergenciaEmail.GoogleSemHdNoutroDominio);
@@ -387,7 +391,71 @@ public partial class ConvitesTests
     }
 
     [Theory]
-    [MemberData(nameof(CasosFornecedorExterno))]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Aceitar_ExternoFacebook_CriaContaComLogin(string sgbd)
+    {
+        await using var host = await CriarExternoAsync(sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var email = NovoEmail();
+        var (convite, token) = await ConvidarComTokenAsync(host, c, email);
+        var conta = NovaContaExterna("Facebook");
+        var externo = await ExternoAsync(host, conta, null);
+
+        using var resposta = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        // O email do convite é o da conta, confirmado pelo link; o Facebook não garante nenhum.
+        var criada = (await LerContaAsync(host, email))!;
+        Assert.Null(criada.HashPalavraPasse);
+        Assert.True(criada.EmailConfirmado);
+        var login = Assert.Single(await host.LerLoginsExternosAsync(criada.Id));
+        Assert.Equal("Facebook", login.Fornecedor);
+        Assert.Equal(conta.Chave, Encoding.UTF8.GetString(login.ChaveFornecedor));
+        Assert.Null(login.RemovidoEm);
+        Assert.Equal(EstadoConvite.Aceite, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
+    }
+
+    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaGraph => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout);
+
+    [Theory]
+    [MemberData(nameof(CasosFalhaGraph))]
+    public async Task Aceitar_ExternoFacebookComGraphEmFalha_Responde503SemGastarConviteNemNonce(string sgbd, ModoGraph falha)
+    {
+        // O handler de prova falha o Graph no modo dado e, com o modo desligado, segue para o emissor falso do host.
+        HostApi? anfitriao = null;
+        HandlerGraphFalhado? graph = null;
+        var configuracao = HostApi.ConfiguracaoFormasEntrada.ToDictionary(p => p.Key, p => p.Value);
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            s => s.AddHttpClient(ValidadorTokensExternos.NomeCliente)
+                .ConfigurePrimaryHttpMessageHandler(() => graph = new HandlerGraphFalhado(anfitriao!.Emissor.CriarHandler()) { Modo = falha }),
+            email: true,
+            configuracao: configuracao);
+        anfitriao = host;
+        var c = await AcessosTests.PrepararAsync(host);
+        var email = NovoEmail();
+        var (convite, token) = await ConvidarComTokenAsync(host, c, email);
+        var conta = NovaContaExterna("Facebook");
+        var externo = await ExternoAsync(host, conta, null);
+
+        using var falhada = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        await HostApi.ConferirProblemaAsync(falhada, 503, "O fornecedor não respondeu. Tente de novo dentro de momentos.");
+        Assert.Null(await LerContaAsync(host, email));
+        Assert.Equal(EstadoConvite.Pendente, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
+
+        // O Graph volta: o mesmo bloco (mesmo nonce) ainda serve.
+        graph!.Modo = null;
+        using var segunda = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        Assert.Equal(200, (int)segunda.StatusCode);
+        Assert.NotNull(await LerContaAsync(host, email));
+        Assert.Equal(EstadoConvite.Aceite, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosFornecedorExternoDesligado))]
     public async Task Aceitar_ExternoFornecedorDesligado_Responde404(string sgbd, string fornecedor)
     {
         await using var host = await CriarExternoAsync(sgbd, semFornecedor: fornecedor);

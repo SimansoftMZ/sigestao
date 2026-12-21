@@ -148,7 +148,7 @@ public partial class OpenApiTests
         const string LoginsExternos = "/v1/seguranca/eu/logins-externos";
         var casos = new (string Caminho, string Metodo, int[] Estados)[]
         {
-            (LoginsExternos, "post", [201, 400, 401, 403, 404, 409, 415]),
+            (LoginsExternos, "post", [201, 400, 401, 403, 404, 409, 415, 503]),
             (LoginsExternos, "get", [200, 400, 401, 403]),
             (LoginsExternos + "/{id}", "delete", [200, 400, 401, 403, 404, 409]),
         };
@@ -164,6 +164,22 @@ public partial class OpenApiTests
         Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
     }
 
+    [Theory]
+    [InlineData("/v1/seguranca/autenticacao/externo", "O fornecedor externo não respondeu; tente de novo dentro de momentos.")]
+    [InlineData("/v1/seguranca/eu/logins-externos", "O fornecedor externo não respondeu; tente de novo dentro de momentos.")]
+    [InlineData("/v1/seguranca/convites/aceitar", "O envio de email não está disponível nesta instalação, ou o fornecedor externo não respondeu.")]
+    [InlineData(PedirConfirmacaoEmail, "O envio de email não está disponível nesta instalação.")]
+    [InlineData("/v1/seguranca/convites", "O envio de email não está disponível nesta instalação.")]
+    public async Task Documento_Resposta503_DescreveAsCausasDoEndpoint(string caminho, string descricao)
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var obtida = Operacao(documento, caminho, "post").GetProperty("responses").GetProperty("503").GetProperty("description").GetString();
+        Assert.Equal(descricao, obtida);
+    }
+
     [Fact]
     public async Task Documento_EntrarChaveAcesso_TemEstadosESemSecurity()
     {
@@ -177,7 +193,7 @@ public partial class OpenApiTests
             (EntrarChaveAcesso + "/opcoes", [200, 404, 429]),
             (EntrarChaveAcesso, [200, 400, 401, 404, 415, 429]),
             ("/v1/seguranca/autenticacao/externo/nonce", [200, 404, 429]),
-            ("/v1/seguranca/autenticacao/externo", [200, 202, 400, 401, 404, 409, 415, 429]),
+            ("/v1/seguranca/autenticacao/externo", [200, 202, 400, 401, 404, 409, 415, 429, 503]),
         };
         foreach (var (caminho, estados) in casos)
         {

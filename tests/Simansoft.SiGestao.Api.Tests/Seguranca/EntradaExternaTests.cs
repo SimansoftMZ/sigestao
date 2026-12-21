@@ -66,7 +66,7 @@ public class EntradaExternaTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedor => Sgbds.Com("Google", "Apple", "Microsoft");
 
-    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorDesligado => Sgbds.Com("Apple", "Microsoft");
+    public static IEnumerable<TheoryDataRow<string, string>> CasosFornecedorDesligado => Sgbds.Com("Apple", "Microsoft", "Facebook");
 
     public static IEnumerable<TheoryDataRow<string, Associacao>> CasosAssociacao =>
         Sgbds.Com(Associacao.GoogleGmail, Associacao.GoogleHd, Associacao.Apple, Associacao.MicrosoftXmsEdov);

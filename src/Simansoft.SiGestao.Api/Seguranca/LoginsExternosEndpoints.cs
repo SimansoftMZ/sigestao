@@ -21,6 +21,7 @@ namespace Simansoft.SiGestao.Api.Seguranca;
 internal static class LoginsExternosEndpoints
 {
     internal const string MensagemCampos = "Indique o fornecedor, o token e o nonce.";
+    internal const string MensagemIndisponivel = "O fornecedor não respondeu. Tente de novo dentro de momentos.";
     internal const string MensagemRecusado = "O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo.";
     internal const string MensagemJaAssociada = "Esta conta externa já está associada.";
     internal const string MensagemInexistente = "O login externo não existe.";
@@ -33,11 +34,12 @@ internal static class LoginsExternosEndpoints
         var grupo = v1.MapGroup("/seguranca/eu/logins-externos").Exigir(new ExigenciaPedido()).WithTags("Segurança — Logins externos");
         grupo.MapPost(string.Empty, AssociarAsync)
             .WithSummary("Associar um login externo")
-            .WithDescription("Valida o ID token e o nonce do fornecedor e associa a conta externa ao utilizador; exige sessão recente e avisa o utilizador por email. Um login removido reactiva-se.")
+            .WithDescription("Valida o ID token e o nonce do fornecedor e associa a conta externa ao utilizador; exige sessão recente e avisa o utilizador por email. Um login removido reactiva-se. O Facebook também pede o nonce (que não vai no token) e, se o Graph não responder, dá 503.")
             .Produces<RespostaLoginExterno>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ExigeSessaoRecente();
         grupo.MapGet(string.Empty, ListarAsync)
             .WithSummary("Listar os logins externos")
@@ -69,8 +71,7 @@ internal static class LoginsExternosEndpoints
             return Recusar(StatusCodes.Status400BadRequest, MensagemCampos);
         }
 
-        // O Facebook responde como token recusado até à fase 12.
-        if (forma != FormaEntrada.Facebook && !opcoes.Activa(forma))
+        if (!opcoes.Activa(forma))
         {
             return Recusar(StatusCodes.Status404NotFound, ExigenciaFormaEntrada.Mensagem);
         }
@@ -80,7 +81,17 @@ internal static class LoginsExternosEndpoints
             return Recusar(StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
         }
 
-        if (await validador.ValidarAsync(forma, pedido.Token, pedido.Nonce, ct) is not { } identidade)
+        IdentidadeExterna? validada;
+        try
+        {
+            validada = await validador.ValidarAsync(forma, pedido.Token, pedido.Nonce, ct);
+        }
+        catch (FornecedorIndisponivelException)
+        {
+            return Recusar(StatusCodes.Status503ServiceUnavailable, MensagemIndisponivel);
+        }
+
+        if (validada is not { } identidade)
         {
             return Recusar(StatusCodes.Status400BadRequest, MensagemRecusado);
         }

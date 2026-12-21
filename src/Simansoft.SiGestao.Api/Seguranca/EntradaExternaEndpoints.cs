@@ -42,8 +42,7 @@ internal static class EntradaExternaEndpoints
             return Recusar(StatusCodes.Status400BadRequest, LoginsExternosEndpoints.MensagemCampos);
         }
 
-        // O Facebook responde como token recusado até à fase 12.
-        if (forma != FormaEntrada.Facebook && !opcoes.Activa(forma))
+        if (!opcoes.Activa(forma))
         {
             return Recusar(StatusCodes.Status404NotFound, ExigenciaFormaEntrada.Mensagem);
         }
@@ -54,7 +53,18 @@ internal static class EntradaExternaEndpoints
             return LimitesPedidos.Recusar(http, esperar);
         }
 
-        if (await validador.ValidarAsync(forma, pedido.Token, pedido.Nonce, ct) is not { } identidade)
+        IdentidadeExterna? validada;
+        try
+        {
+            validada = await validador.ValidarAsync(forma, pedido.Token, pedido.Nonce, ct);
+        }
+        catch (FornecedorIndisponivelException)
+        {
+            // Sem contar: uma falha do fornecedor não gasta as tentativas do IP.
+            return Recusar(StatusCodes.Status503ServiceUnavailable, LoginsExternosEndpoints.MensagemIndisponivel);
+        }
+
+        if (validada is not { } identidade)
         {
             reserva.Contar();
             return Recusar(StatusCodes.Status401Unauthorized, LoginsExternosEndpoints.MensagemRecusado);

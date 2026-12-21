@@ -35,10 +35,10 @@ public sealed class EmissorOidcFalso(TimeProvider? relogio = null) : IDisposable
     private readonly Lock _assinatura = new();
 
     /// <summary>Identificador fixo da app do Facebook.</summary>
-    public string AppIdFacebook { get; } = "app-de-teste";
+    public string AppIdFacebook { get; init; } = "1234567890";
 
     /// <summary>Segredo da app do Facebook, aleatório por instância.</summary>
-    public string SegredoFacebook { get; } = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+    public string SegredoFacebook { get; init; } = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>Emissor da Microsoft para um inquilino.</summary>
     /// <param name="inquilino">Identificador do inquilino.</param>

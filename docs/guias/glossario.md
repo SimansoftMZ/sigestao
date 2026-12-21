@@ -51,6 +51,8 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Registo público | `AutoRegisto` | Criação de conta e empresa pelo próprio, em dois passos, quando a instalação o permite |
 | Chave de acesso | `ChaveAcesso` | Passkey: credencial guardada num dispositivo do utilizador, que entra sem palavra-passe, com biometria ou PIN |
 | Login externo | `LoginExterno` | Ligação de um utilizador a uma conta num fornecedor externo (Microsoft, Google, Apple, Facebook), com que pode entrar |
+| Facebook clássico | — | Login com o Facebook que valida o token no Graph (`debug_token` e `/me`), com o `AppId` e o `AppSecret` da aplicação; nunca associa sozinho nem regista, porque não garante o email |
+| Limited Login | — | Login do Facebook por OIDC, com nonce, pensado para iOS; ainda não existe (fase 12B) |
 | Associação automática | — | Entrada com um fornecedor externo que, sem login associado, liga o login a uma conta com o email confirmado quando o fornecedor garante o email (regra P6); avisa a conta com `forma-entrada-associada`. Não se aplica a um login removido, que só volta pela associação manual |
 | Registo com um fornecedor | `DadosRegistoExterno` | Registo de quem não tem conta e entra com um fornecedor externo que garante o email: a entrada responde 202 com um token de 24 horas, e a conclusão cria a conta confirmada, sem palavra-passe, com o login desse fornecedor |
 | Forma de entrar | `FormaEntrada` | Palavra-passe, chave de acesso ou login externo de um utilizador; uma conta tem sempre pelo menos uma |

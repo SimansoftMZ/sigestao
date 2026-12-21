@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Globalization;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -16,7 +17,7 @@ namespace Simansoft.SiGestao.Api.Externos;
 /// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>. <c>EmailGarantido</c>: o fornecedor garante que o email é do titular (regra P6).</summary>
 internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email, bool EmailGarantido);
 
-/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha.</summary>
+/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple e tokens opacos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando o Graph não responde.</summary>
 internal sealed class ValidadorTokensExternos
 {
     /// <summary>Nome do cliente HTTP que descarrega os metadados e as chaves dos fornecedores.</summary>
@@ -32,10 +33,16 @@ internal sealed class ValidadorTokensExternos
     private readonly Dictionary<FormaEntrada, TokenValidationParameters> _fornecedores = [];
     private readonly ITimeLimitedDataProtector _protector;
     private readonly RegistoUsoUnico _usados;
+    private readonly IHttpClientFactory _clientes;
+    private readonly OpcoesFacebook? _facebook;
+    private readonly TimeProvider _relogio;
 
-    public ValidadorTokensExternos(OpcoesIdentidade opcoes, IHttpClientFactory clientes, IDataProtectionProvider protecao, RegistoUsoUnico usados)
+    public ValidadorTokensExternos(OpcoesIdentidade opcoes, IHttpClientFactory clientes, IDataProtectionProvider protecao, RegistoUsoUnico usados, TimeProvider relogio)
     {
         ArgumentNullException.ThrowIfNull(opcoes);
+        _clientes = clientes;
+        _facebook = opcoes.Facebook;
+        _relogio = relogio;
         _protector = protecao.CreateProtector(PropositoNonce).ToTimeLimitedDataProtector();
         _usados = usados;
         var descarregador = new Descarregador(clientes);
@@ -108,9 +115,11 @@ internal sealed class ValidadorTokensExternos
     /// <param name="nonce">Nonce emitido por <see cref="EmitirNonce"/>.</param>
     /// <param name="ct">Cancelamento.</param>
     /// <returns>A identidade, ou nulo se o fornecedor estiver desligado ou algo falhar.</returns>
+    /// <exception cref="FornecedorIndisponivelException">O Graph do Facebook não respondeu.</exception>
     public async Task<IdentidadeExterna?> ValidarAsync(FormaEntrada fornecedor, string token, string nonce, CancellationToken ct)
     {
-        if (!_fornecedores.TryGetValue(fornecedor, out var parametros))
+        TokenValidationParameters? parametros = null;
+        if (fornecedor == FormaEntrada.Facebook ? _facebook is null : !_fornecedores.TryGetValue(fornecedor, out parametros))
         {
             return null;
         }
@@ -126,12 +135,23 @@ internal sealed class ValidadorTokensExternos
             return null;
         }
 
+        if (fornecedor == FormaEntrada.Facebook)
+        {
+            // Token opaco, sem afirmação nonce: o nonce só se gasta com o token aceite.
+            if (await ValidarFacebookAsync(_facebook!, token, ct) is not { } perfil || !_usados.TentarUsar(RegistoUsoUnico.PrefixoNonceExterno, valor, validoAte))
+            {
+                return null;
+            }
+
+            return new IdentidadeExterna(fornecedor.ToString(), perfil.Chave, EmailValido(perfil.Email), false);
+        }
+
         TokenValidationResult resultado;
         try
         {
-            resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros).WaitAsync(ct);
+            resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros!).WaitAsync(ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return null;
         }
@@ -145,9 +165,70 @@ internal sealed class ValidadorTokensExternos
             return null;
         }
 
-        var email = Texto(resultado, "email");
-        email = email is { Length: >= 1 and <= MaximoEmail } && !email.Contains('\0', StringComparison.Ordinal) ? email : null;
+        var email = EmailValido(Texto(resultado, "email"));
         return new IdentidadeExterna(fornecedor.ToString(), chave, email, email is not null && EmailGarantido(fornecedor, resultado, email));
+    }
+
+    private static string? EmailValido(string? email) =>
+        email is { Length: >= 1 and <= MaximoEmail } && !email.Contains('\0', StringComparison.Ordinal) ? email : null;
+
+    // debug_token e /me: nulo se o Graph recusa; FornecedorIndisponivelException se não responde.
+    private async Task<(string Chave, string? Email)?> ValidarFacebookAsync(OpcoesFacebook opcoes, string token, CancellationToken ct)
+    {
+        var raiz = $"https://graph.facebook.com/{opcoes.VersaoGraph}/";
+        var debug = await GraphAsync(
+            raiz + $"debug_token?input_token={Uri.EscapeDataString(token)}&access_token={Uri.EscapeDataString(opcoes.AppId + "|" + opcoes.AppSecret)}",
+            ApiJsonContext.Default.RespostaDebugTokenFacebook,
+            ct);
+        var agora = _relogio.GetUtcNow().ToUnixTimeSeconds();
+        if (debug?.Data is not { IsValid: true, UserId: { Length: > 0 } userId, IssuedAt: { } emitido } dados
+            || !string.Equals(dados.AppId, opcoes.AppId, StringComparison.Ordinal)
+            || agora - emitido >= 600
+            || emitido > agora + 300)
+        {
+            return null;
+        }
+
+        var prova = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(opcoes.AppSecret), Encoding.UTF8.GetBytes(token)));
+        var perfil = await GraphAsync(
+            raiz + $"me?fields=id,email&access_token={Uri.EscapeDataString(token)}&appsecret_proof={prova}",
+            ApiJsonContext.Default.PerfilFacebook,
+            ct);
+        return perfil?.Id is { } id && string.Equals(id, userId, StringComparison.Ordinal) && ChaveValida(id) ? (id, perfil.Email) : null;
+    }
+
+    private async Task<T?> GraphAsync<T>(string url, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> tipo, CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            using var cliente = _clientes.CreateClient(NomeCliente);
+            using var resposta = await cliente.GetAsync(url, ct);
+            if ((int)resposta.StatusCode >= 500)
+            {
+                throw new FornecedorIndisponivelException();
+            }
+
+            if (!resposta.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            try
+            {
+                return await resposta.Content.ReadFromJsonAsync(tipo, ct);
+            }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
+            {
+                // Corpo mal formado ou charset inválido: o Graph recusou.
+                return null;
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            // Sem a excepção original: a mensagem pode trazer o URI com os tokens.
+            throw new FornecedorIndisponivelException();
+        }
     }
 
     // Regra P6: Google só com email_verified e domínio gmail.com ou igual ao hd; Apple com email_verified; Microsoft com xms_edov.
@@ -184,8 +265,11 @@ internal sealed class ValidadorTokensExternos
             chave = Texto(resultado, "sub");
         }
 
-        return chave is { Length: > 0 } && !chave.Contains('\0', StringComparison.Ordinal) && Encoding.UTF8.GetByteCount(chave) <= MaximoChaveBytes ? chave : null;
+        return chave is not null && ChaveValida(chave) ? chave : null;
     }
+
+    private static bool ChaveValida(string chave) =>
+        chave.Length > 0 && !chave.Contains('\0', StringComparison.Ordinal) && Encoding.UTF8.GetByteCount(chave) <= MaximoChaveBytes;
 
     // O emissor da Microsoft leva o tid do próprio token; sem lista, qualquer inquilino.
     private static string ValidarEmissorMicrosoft(string emissor, SecurityToken token, IReadOnlyList<Guid> inquilinos) =>

@@ -104,7 +104,14 @@ public static class SiGestaoExtensions
         servicos.TryAddScoped<IPasskeyHandler<Utilizador>, PasskeyHandler<Utilizador>>();
         servicos.TryAddSingleton<RegistoUsoUnico>();
         // Cliente dos metadados e das chaves dos fornecedores externos; a distro configura-o (proxy) pelo nome.
-        servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente);
+        // O URI do Graph leva tokens: sem os loggers do cliente. Timeout e limite valem também para os metadados OIDC.
+        servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente)
+            .ConfigureHttpClient(c =>
+            {
+                c.Timeout = TimeSpan.FromSeconds(10);
+                c.MaxResponseContentBufferSize = 256 * 1024;
+            })
+            .RemoveAllLoggers();
         servicos.TryAddSingleton<ValidadorTokensExternos>();
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, SiGestaoJsonContext.Default));
         servicos.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(1, ApiJsonContext.Default));

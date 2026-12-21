@@ -52,6 +52,28 @@ public sealed class ValidadorTokensExternosTests
         NaoTexto,
     }
 
+    public enum FacebookMau
+    {
+        EmitidoHa10Minutos,
+        EmitidoDaqui6Minutos,
+        OutraApp,
+        SemIssuedAt,
+        IdDiferenteNoMe,
+        TokenDesconhecido,
+        SegredoErradoNaConfiguracao,
+        JsonInvalido,
+        IdComU0000,
+        IdCom1025Bytes,
+    }
+
+    public enum GraphFalha
+    {
+        Erro500,
+        Rede,
+        Timeout,
+        CorpoGrande,
+    }
+
     private const string OutroInquilino = "33333333-3333-3333-3333-333333333333";
     private const string InquilinoContasPessoais = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
@@ -61,16 +83,30 @@ public sealed class ValidadorTokensExternosTests
         {
             var configuracaoFinal = new ConfigurationBuilder().AddInMemoryCollection(configuracao ?? HostApi.ConfiguracaoFormasEntrada).Build();
             var servicos = new ServiceCollection();
-            servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente).ConfigurePrimaryHttpMessageHandler(Emissor.CriarHandler);
+            Graph = new HandlerGraphFalhado(Emissor.CriarHandler());
+            // O limite e o timeout do cliente de produção (AddSiGestao) provam-se no FacebookTests; aqui repetem-se para o corpo grande falhar como lá.
+            servicos.AddHttpClient(ValidadorTokensExternos.NomeCliente)
+                .ConfigureHttpClient(c =>
+                {
+                    c.Timeout = TimeSpan.FromSeconds(10);
+                    c.MaxResponseContentBufferSize = 256 * 1024;
+                })
+                .ConfigurePrimaryHttpMessageHandler(() => Graph);
             Servicos = servicos.BuildServiceProvider();
             Validador = new ValidadorTokensExternos(
                 OpcoesIdentidade.Ler(configuracaoFinal),
                 Servicos.GetRequiredService<IHttpClientFactory>(),
                 Protecao,
-                new RegistoUsoUnico(TimeProvider.System, NullLogger<RegistoUsoUnico>.Instance));
+                new RegistoUsoUnico(TimeProvider.System, NullLogger<RegistoUsoUnico>.Instance),
+                Relogio);
         }
 
-        public EmissorOidcFalso Emissor { get; } = new();
+        // Instante fixo, em segundos inteiros, para as margens do issued_at serem exactas.
+        public RelogioAjustavel Relogio { get; } = new() { Agora = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) };
+
+        public EmissorOidcFalso Emissor { get; } = new() { SegredoFacebook = HostApi.SegredoFacebookDeTeste };
+
+        public HandlerGraphFalhado Graph { get; }
 
         public IDataProtectionProvider Protecao { get; } = new EphemeralDataProtectionProvider();
 
@@ -85,6 +121,9 @@ public sealed class ValidadorTokensExternosTests
             Assert.True(ValidadorTokensExternos.TentarFornecedor(fornecedor, out var forma));
             return Validador.ValidarAsync(forma, token, nonce, TestContext.Current.CancellationToken);
         }
+
+        public string TokenFacebook(string id, string? email = "ana@exemplo.test", TimeSpan? ha = null, string? appId = null, bool semEmitidoEm = false, string? idNoMe = null) =>
+            Emissor.EmitirTokenFacebook(id, "Ana", email, appId, Relogio.GetUtcNow() - (ha ?? TimeSpan.Zero), semEmitidoEm, idNoMe);
 
         public string Token(string fornecedor, string nonce, string sub = "sub-123", string? email = "ana@exemplo.test", IReadOnlyDictionary<string, object>? afirmacoes = null) =>
             HostApi.TokenOidc(Emissor, fornecedor, nonce, sub, email, afirmacoes);
@@ -399,17 +438,171 @@ public sealed class ValidadorTokensExternosTests
         Assert.Null(await c.ValidarAsync("Google", token, nonce));
     }
 
-    [Theory]
-    [InlineData("GoogleDesligado")]
-    [InlineData("Facebook")]
-    public async Task ValidarAsync_FornecedorDesligadoOuFacebook_Nulo(string caso)
+    [Fact]
+    public async Task ValidarAsync_GoogleDesligado_Nulo()
     {
-        using var c = new Cenario(caso == "GoogleDesligado" ? ConfiguracaoSem("Identidade:Externos:Google") : null);
+        using var c = new Cenario(ConfiguracaoSem("Identidade:Externos:Google"));
         var nonce = c.Nonce();
-        var token = c.Token("Google", nonce);
-        var fornecedor = caso == "Facebook" ? "Facebook" : "Google";
 
-        Assert.Null(await c.ValidarAsync(fornecedor, token, nonce));
+        Assert.Null(await c.ValidarAsync("Google", c.Token("Google", nonce), nonce));
+    }
+
+    private static string NovoIdFacebook() => Guid.NewGuid().ToString("N");
+
+    [Fact]
+    public async Task ValidarAsync_FacebookValido_DevolveIdSemEmailGarantido()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var id = NovoIdFacebook();
+        var token = c.TokenFacebook(id);
+
+        var identidade = await c.ValidarAsync("Facebook", token, nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal("Facebook", identidade.Fornecedor);
+        Assert.Equal(id, identidade.Chave);
+        Assert.Equal("ana@exemplo.test", identidade.Email);
+        Assert.False(identidade.EmailGarantido);
+        // O nonce gastou-se com o token aceite.
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookSemEmail_EmailNulo()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        var identidade = await c.ValidarAsync("Facebook", c.TokenFacebook(NovoIdFacebook(), email: null), nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Null(identidade.Email);
+        Assert.False(identidade.EmailGarantido);
+    }
+
+    [Theory]
+    [InlineData(FacebookMau.EmitidoHa10Minutos)]
+    [InlineData(FacebookMau.EmitidoDaqui6Minutos)]
+    [InlineData(FacebookMau.OutraApp)]
+    [InlineData(FacebookMau.SemIssuedAt)]
+    [InlineData(FacebookMau.IdDiferenteNoMe)]
+    [InlineData(FacebookMau.TokenDesconhecido)]
+    [InlineData(FacebookMau.SegredoErradoNaConfiguracao)]
+    [InlineData(FacebookMau.JsonInvalido)]
+    [InlineData(FacebookMau.IdComU0000)]
+    [InlineData(FacebookMau.IdCom1025Bytes)]
+    public async Task ValidarAsync_FacebookRecusado_NuloSemGastarNonce(FacebookMau caso)
+    {
+        var configuracao = caso == FacebookMau.SegredoErradoNaConfiguracao
+            ? new Dictionary<string, string?>(HostApi.ConfiguracaoFormasEntrada) { ["Identidade:Externos:Facebook:AppSecret"] = "segredo-errado" }
+            : null;
+        using var c = new Cenario(configuracao);
+        var nonce = c.Nonce();
+        var id = NovoIdFacebook();
+        var mau = caso switch
+        {
+            FacebookMau.EmitidoHa10Minutos => c.TokenFacebook(id, ha: TimeSpan.FromMinutes(10)),
+            FacebookMau.EmitidoDaqui6Minutos => c.TokenFacebook(id, ha: TimeSpan.FromMinutes(-6)),
+            FacebookMau.OutraApp => c.TokenFacebook(id, appId: "999"),
+            FacebookMau.SemIssuedAt => c.TokenFacebook(id, semEmitidoEm: true),
+            FacebookMau.IdDiferenteNoMe => c.TokenFacebook(id, idNoMe: NovoIdFacebook()),
+            FacebookMau.IdComU0000 => c.TokenFacebook(id + "\0x"),
+            FacebookMau.IdCom1025Bytes => c.TokenFacebook(new string('a', 1025)),
+            _ => c.TokenFacebook(id),
+        };
+        if (caso == FacebookMau.TokenDesconhecido)
+        {
+            mau = "token-que-o-graph-nunca-emitiu";
+        }
+
+        if (caso == FacebookMau.JsonInvalido)
+        {
+            c.Graph.Modo = ModoGraph.TextoNaoJson;
+        }
+
+        Assert.Null(await c.ValidarAsync("Facebook", mau, nonce));
+
+        // O nonce não se gastou: um token bom com o mesmo nonce passa, se o segredo e o Graph estiverem certos.
+        c.Graph.Modo = null;
+        var bom = c.TokenFacebook(NovoIdFacebook());
+        var depois = await c.ValidarAsync("Facebook", bom, nonce);
+        if (caso == FacebookMau.SegredoErradoNaConfiguracao)
+        {
+            Assert.Null(depois);
+        }
+        else
+        {
+            Assert.NotNull(depois);
+        }
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookNoveMinutos_Aceita()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+
+        var identidade = await c.ValidarAsync("Facebook", c.TokenFacebook(NovoIdFacebook(), ha: TimeSpan.FromMinutes(9) + TimeSpan.FromSeconds(50)), nonce);
+
+        Assert.NotNull(identidade);
+    }
+
+    [Theory]
+    [InlineData(GraphFalha.Erro500)]
+    [InlineData(GraphFalha.Rede)]
+    [InlineData(GraphFalha.Timeout)]
+    [InlineData(GraphFalha.CorpoGrande)]
+    public async Task ValidarAsync_FacebookGraphIndisponivel_LancaSemGastarNonce(GraphFalha falha)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.TokenFacebook(NovoIdFacebook());
+        c.Graph.Modo = Enum.Parse<ModoGraph>(falha.ToString());
+
+        await Assert.ThrowsAsync<FornecedorIndisponivelException>(() => c.ValidarAsync("Facebook", token, nonce));
+
+        // O Graph volta e o mesmo nonce ainda serve.
+        c.Graph.Modo = null;
+        Assert.NotNull(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(ModoGraph.CharsetInvalidoDebugToken)]
+    [InlineData(ModoGraph.CharsetInvalidoMe)]
+    public async Task ValidarAsync_FacebookCharsetInvalido_NuloSemLancar(ModoGraph modo)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.TokenFacebook(NovoIdFacebook());
+        c.Graph.Modo = modo;
+
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+
+        // O nonce não se gastou.
+        c.Graph.Modo = null;
+        Assert.NotNull(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookPedidoAoMe_PedeSoIdEEmail()
+    {
+        using var c = new Cenario();
+
+        Assert.NotNull(await c.ValidarAsync("Facebook", c.TokenFacebook(NovoIdFacebook()), c.Nonce()));
+
+        var me = Assert.Single(c.Graph.Pedidos, u => u.AbsolutePath.EndsWith("/me", StringComparison.Ordinal));
+        Assert.Contains("fields=id,email&", me.Query + "&", StringComparison.Ordinal);
+        Assert.DoesNotContain("name", me.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookDesligado_Nulo()
+    {
+        using var c = new Cenario(ConfiguracaoSem("Identidade:Externos:Facebook"));
+        var nonce = c.Nonce();
+
+        Assert.Null(await c.ValidarAsync("Facebook", c.TokenFacebook(NovoIdFacebook()), nonce));
     }
 
     [Theory]

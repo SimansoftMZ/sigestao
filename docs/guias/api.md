@@ -376,7 +376,7 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 
 ### Logins externos
 
-Os logins externos da conta (Microsoft, Google e Apple; o Facebook só na fase 12) associam-se, listam-se e removem-se em `/v1/seguranca/eu/logins-externos`. Não têm limite de pedidos próprio e não valem com a palavra-passe temporária. Os passos 1 a 3 do [tratamento do pedido](#tratamento-do-pedido) (401, 403 e 400 do `X-Empresa`) aplicam-se como em `eu`. Nenhuma resposta traz o token, o nonce nem a chave do fornecedor.
+Os logins externos da conta (Microsoft, Google, Apple e Facebook clássico) associam-se, listam-se e removem-se em `/v1/seguranca/eu/logins-externos`. Não têm limite de pedidos próprio e não valem com a palavra-passe temporária. Os passos 1 a 3 do [tratamento do pedido](#tratamento-do-pedido) (401, 403 e 400 do `X-Empresa`) aplicam-se como em `eu`. Nenhuma resposta traz o token, o nonce nem a chave do fornecedor.
 
 **Associar.** `POST /v1/seguranca/eu/logins-externos`, com `PedidoAssociarLoginExterno` no corpo (`application/json`):
 
@@ -393,18 +393,20 @@ O `nonce` é o que se pediu em [Nonce de fornecedor externo](#nonce-de-fornecedo
 | Estado | Quando | `detail` |
 |---|---|---|
 | 201 | associado | — |
-| 400 | campo vazio, token com mais de 16 KiB, nonce com mais de 1 KiB, ou fornecedor que não é Microsoft, Google nem Apple | Indique o fornecedor, o token e o nonce. |
-| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou Facebook (até à fase 12) | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | campo vazio, token com mais de 16 KiB, nonce com mais de 1 KiB, ou fornecedor que não é Microsoft, Google, Apple nem Facebook | Indique o fornecedor, o token e o nonce. |
+| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou um Facebook que o Graph recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
 | 400 | outra recusa do Identity | A descrição do erro, em português |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
 | 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | o par do fornecedor e da conta externa já está associado, à mesma conta ou a outra (sem dizer qual) | Esta conta externa já está associada. |
 | 409 | a associação mudou entretanto (concorrência, ou reactivação simultânea) | A conta foi alterada entretanto. Tente de novo. |
+| 503 | o Graph do Facebook não responde: rede, tempo esgotado, 5xx ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
 
-- **Validação.** O token e o nonce validam-se como no [nonce](#nonce-de-fornecedor-externo): um token recusado não gasta o nonce, e um válido gasta-o. Se os metadados do fornecedor não chegarem à instalação, a associação responde 400 e não regista o motivo no log.
-- **Email.** O `email` é a afirmação `email` do token, se for texto de 1 a 256 caracteres; senão fica nulo. A instalação não o confirma.
+- **Validação.** O token e o nonce validam-se como no [nonce](#nonce-de-fornecedor-externo): um token recusado não gasta o nonce, e um válido gasta-o. Se os metadados do fornecedor não chegarem à instalação, a associação responde 400 e não regista o motivo no log. No Facebook, um Graph que não responde dá 503 e não gasta o nonce.
+- **Email.** O `email` é a afirmação `email` do token, ou, no Facebook, o `email` de `/me`, se for texto de 1 a 256 caracteres; senão fica nulo. A instalação não o confirma.
+- **Facebook sem email.** O Facebook pode não devolver o `email`: a associação faz-se na mesma, com o `email` nulo.
 - **Reactivação.** Um par que já esteve associado e foi removido volta na mesma linha (o mesmo `id`), e pode passar para outra conta. O `criadoEm` passa a ser o da reactivação, e o `email` mantém o da primeira associação.
 - **Aviso.** Com sucesso, o email confirmado recebe o aviso `forma-entrada-associada` (ver [Avisos de segurança](#avisos-de-segurança)).
 
@@ -693,16 +695,17 @@ Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, qua
 | 400 | `fornecedor`, `token` ou `nonce` nulos ou vazios; `token` com mais de 16 KiB ou `nonce` com mais de 1 KiB; fornecedor fora da lista; `nome` com mais de 200 caracteres | Indique o fornecedor, o token e o nonce. | não |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. | não |
 | 202 | não há login associado, o fornecedor garante o email, não há conta com esse email e o registo público está ligado (`Identidade:AutoRegisto`) | — (`RespostaRegistoExterno`, ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | não |
-| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, o Facebook (até à fase 12), ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
+| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, um Facebook que o Graph recusa, ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
 | 401 | login associado removido; conta associada inactiva; ou não há login e nem a associação automática nem o registo se aplicam (ver abaixo) | Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se. | sim |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. | não |
 | 409 | a conta, o login ou o acesso mudou entre a leitura e a gravação, ou um par gravado em simultâneo | A conta foi alterada entretanto. Tente de novo. | não |
+| 503 | o Graph do Facebook não responde: rede, tempo esgotado, 5xx ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. | não |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. | não |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) | não |
 
-- **Nonce.** Um token recusado não gasta o nonce, e um 400 ou um 404 nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
+- **Nonce.** Um token recusado não gasta o nonce, e um 400, um 404 ou um 503 do Graph nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
 - **Corrida.** O 409 vem de uma alteração simultânea da conta ou de um par que outro pedido acabou de gravar. A entrada limpa o estado da base antes de responder, e não conta como falha. Outra falha de gravação, sem o par activo, segue como erro do servidor.
-- **Facebook.** Um token do Facebook responde 401 com a mesma mensagem de token recusado, até à entrada com o Facebook (fase 12). O 404 só vale para um fornecedor que a instalação não configurou.
+- **Facebook.** O token do Facebook valida-se no Graph (ver [Facebook clássico](criar-uma-distro.md#facebook-clássico)): um token que o Graph recusa responde 401 com a mesma mensagem de token recusado, e um Graph que não responde, 503. Sem login associado, o Facebook responde 401 e nunca regista nem associa sozinho, porque não garante o email (ver [Associação automática](#associação-automática)). O 404 só vale para um fornecedor que a instalação não configurou. O Limited Login (fase 12B) ainda não existe.
 
 ### Associação automática
 
@@ -723,7 +726,7 @@ O email é garantido assim, por fornecedor, com a afirmação `email` do token:
 «Verdadeiro» é o booleano `true` ou o texto `"true"`, sem distinguir maiúsculas, porque a Apple manda texto. Sem a afirmação `email`, não há garantia.
 
 - **Bloqueio e palavra-passe.** Como a entrada com chave de acesso, a entrada com fornecedor não olha para o bloqueio (`BloqueadoAte`) e não toca na contagem de falhas de palavra-passe: uma conta bloqueada entra com o fornecedor. A palavra-passe temporária continua a valer em cada pedido (ver [Palavra-passe temporária](#palavra-passe-temporária)).
-- **Falhas de entrada.** A reserva faz-se depois das validações do pedido e antes de validar o token. Conta cada 401 das duas linhas acima; um 200, um 202, um 400, um 404, um 409, um 415 e um 429 não contam. Com 20 falhas na última hora, o pedido responde 429 sem validar o token, mesmo que esteja certo.
+- **Falhas de entrada.** A reserva faz-se depois das validações do pedido e antes de validar o token. Conta cada 401 das duas linhas acima; um 200, um 202, um 400, um 404, um 409, um 415, um 429 e um 503 não contam. Com 20 falhas na última hora, o pedido responde 429 sem validar o token, mesmo que esteja certo.
 - **Logs.** Não trazem o token, o nonce, a chave do fornecedor nem o motivo da recusa.
 
 ## Registar com um fornecedor
@@ -737,7 +740,7 @@ Quem não tem conta, e cujo email o fornecedor garante, cria a conta com o forne
 - o email pesquisa-se e não tem conta;
 - `Identidade:AutoRegisto` está ligado.
 
-**Quando não há registo.** A entrada responde 401 com a mensagem de conta não associada, e nada se grava, nos casos seguintes: login removido (um login removido nunca regista nem se reactiva); conta com o email por confirmar, ou que não pode entrar (essa conta segue para a associação automática, que também recusa); fornecedor que não garante o email; e o Facebook, até à fase 12.
+**Quando não há registo.** A entrada responde 401 com a mensagem de conta não associada, e nada se grava, nos casos seguintes: login removido (um login removido nunca regista nem se reactiva); conta com o email por confirmar, ou que não pode entrar (essa conta segue para a associação automática, que também recusa); fornecedor que não garante o email, como o Facebook, que nunca o garante.
 
 **O 202.** Corpo `RespostaRegistoExterno` (`application/json`):
 
@@ -778,6 +781,7 @@ Quem não tem conta, e cujo email o fornecedor garante, cria a conta com o forne
 | 400 | token do fornecedor com `palavraPasse` | O registo com um fornecedor não leva palavra-passe. |
 | 400 | token do fornecedor sem nome, no pedido nem no token, ou com dados da empresa em falta | Indique o nome e os dados da empresa (nome, país, número fiscal e fuso). |
 | 400 | token que não abre nem como link do email nem como token do fornecedor (alterado, expirado ou de outro propósito) | O link de registo é inválido ou expirou. |
+| 400 | token de registo com o fornecedor Facebook, que o registo nunca emite (um token forjado fecha-se assim, antes do 404 e do limite) | O link de registo é inválido ou expirou. |
 | 404 | o token é do fornecedor e esse fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | já existe conta com este email (criada depois do 202, ou numa corrida) | Já existe uma conta com este email: entre, ou recupere a palavra-passe. |
 | 409 | já existe login deste fornecedor e desta conta externa, activo ou removido (associado a outra conta, ou gravado entretanto) | Esta conta externa já foi associada a uma conta. Entre de outra forma. |
@@ -852,7 +856,7 @@ Resposta `200`:
 
 ## Nonce de fornecedor externo
 
-`POST /v1/seguranca/autenticacao/externo/nonce`, sem corpo. É anónimo e tem o limite `autenticacao` (ver [Limites de pedidos](#limites-de-pedidos)). O cliente pede o nonce, passa-o ao fornecedor (Microsoft, Google ou Apple) e devolve-o com o ID token que o fornecedor emitir.
+`POST /v1/seguranca/autenticacao/externo/nonce`, sem corpo. É anónimo e tem o limite `autenticacao` (ver [Limites de pedidos](#limites-de-pedidos)). O cliente pede o nonce, passa-o ao fornecedor (Microsoft, Google ou Apple) e devolve-o com o ID token que o fornecedor emitir. No Facebook, o nonce não vai no token: o cliente envia-o junto com o token no pedido.
 
 Resposta `200`:
 
@@ -871,7 +875,7 @@ Resposta `200`:
 - **Validade.** O nonce vale **10 minutos**.
 - **Uso único.** O nonce gasta-se só quando um ID token válido o apresenta. Um token recusado (assinatura, emissor, audiência, validade, nonce em falta ou diferente) não o gasta, e o cliente pode tentar de novo com outro token dentro dos 10 minutos. Um nonce gasto ou expirado não serve.
 - **Afirmação `nonce` do token.** Pode trazer o nonce tal como veio, ou o seu SHA-256 em hexadecimal, sem distinguir maiúsculas. A Apple pede o hash no fluxo nativo.
-- **Facebook.** Com só o Facebook configurado, a rota responde 200, mas um token do Facebook é sempre recusado até à entrada com o Facebook.
+- **Facebook.** Com só o Facebook configurado, a rota responde 200. No Facebook o nonce é obrigatório, mas não vai no token, que não traz a afirmação `nonce`: o nonce gasta-se só com um token que o Graph aceita.
 - **Por instância.** O registo dos nonces gastos fica em memória, por instância, como o das chaves de acesso (ver [criar uma distro](criar-uma-distro.md#formas-de-entrar)).
 - **Onde se usa.** Esta rota só emite o nonce. A associação de um login externo à conta está em [Logins externos](#logins-externos), e a entrada com um fornecedor em [Entrar com um fornecedor](#entrar-com-um-fornecedor).
 
@@ -1179,7 +1183,7 @@ Pedido (`application/json`), `PedidoAceitarConvite`:
 }
 ```
 
-O bloco `externo` é opcional e tem os três campos de `PedidoAssociarLoginExterno` (ver [Logins externos](#logins-externos)): o `fornecedor` é Microsoft, Google ou Apple, e o `token` e o `nonce` são os do fornecedor e do [nonce](#nonce-de-fornecedor-externo). Com ele, a conta nova não leva palavra-passe. A `palavraPasse` e o `externo` não se enviam juntos: os dois dão 400.
+O bloco `externo` é opcional e tem os três campos de `PedidoAssociarLoginExterno` (ver [Logins externos](#logins-externos)): o `fornecedor` é Microsoft, Google, Apple ou Facebook, e o `token` e o `nonce` são os do fornecedor e do [nonce](#nonce-de-fornecedor-externo). Com ele, a conta nova não leva palavra-passe. A `palavraPasse` e o `externo` não se enviam juntos: os dois dão 400.
 
 Com sucesso, há três casos:
 
@@ -1195,10 +1199,10 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 400 | token que não confere, de outra finalidade, com identificador ilegível, expirado pela Data Protection, ou de convite que já não existe | O link do convite é inválido ou expirou. |
 | 400 | `palavraPasse` e `externo` no mesmo pedido | Indique a palavra-passe ou o fornecedor, não os dois. |
 | 400 | `externo` sem fornecedor, token ou nonce; token acima de 16 KiB ou nonce acima de 1 KiB; fornecedor que não é Microsoft, Google, Apple nem Facebook; ou `ChaveAcesso` | Indique o fornecedor, o token e o nonce. |
-| 400 | token ou nonce do `externo` não aceites (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), ou o Facebook (até à fase 12); vale também com conta existente | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | token ou nonce do `externo` não aceites (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), ou um Facebook que o Graph recusa; vale também com conta existente | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
 | 400 | conta nova sem `palavraPasse` e sem `externo`, ou sem `nome` | Indique o nome e a palavra-passe. |
 | 400 | conta nova com `externo` e sem `nome` | Indique o nome. |
-| 404 | fornecedor do `externo` desligado nesta instalação (o Facebook não dá 404: dá 400) | Esta forma de entrar não está configurada nesta instalação. |
+| 404 | fornecedor do `externo` desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | o par do fornecedor já está associado a outra conta, activo; o convite fica `Pendente` e não se cria conta | Esta conta externa já está associada. |
 | 400 | `nome` recusado pelo `Utilizador` (por exemplo, com U+0000) | a mensagem do `Utilizador`, sem o nome do parâmetro |
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
@@ -1212,6 +1216,7 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 409 | o convite foi alterado entretanto (outro convite substituiu este, por exemplo) | O convite foi alterado entretanto; abra o link mais recente. |
 | 409 | outra via criou a conta com este email, deu acesso à conta, ou associou o par do `externo`, enquanto a aceitação corria; o convite fica `Pendente` | A conta mudou entretanto; abra o link de novo. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
+| 503 | o Graph do Facebook não responde, no `externo`; o convite fica `Pendente` e o nonce não se gasta | O fornecedor não respondeu. Tente de novo dentro de momentos. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Ordem das recusas:** token (400) → bloco `externo` (400 com palavra-passe junta ou campos inválidos; 404 com fornecedor desligado) → convite (400) → token do fornecedor (400) → conta nova sem nome ou palavra-passe (400) → regras do convite e da conta (409). Por isso, um convite já aceite com uma conta nova sem nome responde 400.
@@ -1284,7 +1289,7 @@ Com sucesso, numa só transacção, criam-se a conta, a empresa, o perfil Admini
 |---|---|---|
 | 200 | token válido, dados aceites, limite não esgotado | — (`AccessTokenResponse`) |
 | 400 | `token` nulo ou vazio | Indique o token. |
-| 400 | token que não confere, expirado ou de outra finalidade | O link de registo é inválido ou expirou. |
+| 400 | token que não confere, expirado ou de outra finalidade, ou de registo com o fornecedor Facebook (que nunca se emite) | O link de registo é inválido ou expirou. |
 | 400 | com o token do link do email: nome, palavra-passe, nome da empresa, país, número fiscal ou fuso em falta | Indique o nome, a palavra-passe e os dados da empresa (nome, país, número fiscal e fuso). |
 | 400 | nome ou dados da empresa recusados pelo `Utilizador` ou pela `Empresa` | a mensagem do construtor, sem o nome do parâmetro |
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
@@ -1394,7 +1399,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fora deste sub-projecto:** o Facebook (fase 12), e o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Fora deste sub-projecto:** o Limited Login do Facebook (fase 12B), que ainda não existe; o login clássico já está na fase 12A. E o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 - **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos

@@ -168,7 +168,7 @@ public sealed class HostApi : IAsyncDisposable
         construtor.Services.AddSiGestao<ContextoApiTeste>();
 
         // Depois do AddSiGestao, para que o handler primário do emissor falso prevaleça.
-        var emissor = new EmissorOidcFalso();
+        var emissor = new EmissorOidcFalso { SegredoFacebook = SegredoFacebookDeTeste };
         construtor.Services.AddHttpClient(ValidadorTokensExternos.NomeCliente).ConfigurePrimaryHttpMessageHandler(emissor.CriarHandler);
 
         // Esquema à parte (não é o esquema por omissão), para provar políticas que o usam.
@@ -472,7 +472,7 @@ public sealed class HostApi : IAsyncDisposable
     }
 
     /// <summary>
-    /// ID token do <paramref name="fornecedor"/> (<c>Microsoft</c>, <c>Google</c> ou <c>Apple</c>) com o emissor e a audiência da <see cref="ConfiguracaoFormasEntrada"/>.
+    /// ID token do <paramref name="fornecedor"/> (<c>Microsoft</c>, <c>Google</c> ou <c>Apple</c>; no <c>Facebook</c>, o token opaco do Graph, sem nonce) com o emissor e a audiência da <see cref="ConfiguracaoFormasEntrada"/>.
     /// A Microsoft leva <c>tid</c> (o <see cref="InquilinoMicrosoftDeTeste"/>) e <c>oid</c> (novo) se <paramref name="afirmacoes"/> não os trouxer, e o emissor segue o <c>tid</c>.
     /// </summary>
     public static string TokenOidc(EmissorOidcFalso emissor, string fornecedor, string nonce, string sub, string? email = null, IReadOnlyDictionary<string, object>? afirmacoes = null, DateTimeOffset? emitidoEm = null)
@@ -498,6 +498,9 @@ public sealed class HostApi : IAsyncDisposable
                 claims.TryAdd("tid", InquilinoMicrosoftDeTeste);
                 claims.TryAdd("oid", Guid.NewGuid().ToString("D"));
                 return emissor.EmitirToken(EmissorOidcFalso.EmissorMicrosoft(Guid.Parse((string)claims["tid"])), ClientIdMicrosoftDeTeste, sub, claims, emitidoEm);
+            case "Facebook":
+                // Token opaco do Graph: o nonce não vai no token; o sub é o id do utilizador.
+                return emissor.EmitirTokenFacebook(sub, email: email, emitidoEm: emitidoEm);
             default:
                 throw new ArgumentOutOfRangeException(nameof(fornecedor));
         }

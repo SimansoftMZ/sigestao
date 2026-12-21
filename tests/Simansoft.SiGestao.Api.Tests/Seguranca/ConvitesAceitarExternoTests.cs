@@ -73,10 +73,10 @@ public partial class ConvitesTests
         return new ContaExterna(fornecedor, $"{HostApi.InquilinoMicrosoftDeTeste}:{oid}", Guid.NewGuid().ToString("N"), new Dictionary<string, object> { ["oid"] = oid });
     }
 
-    private Task<HostApi> CriarExternoAsync(string sgbd, bool semGoogle = false, IInterceptor? interceptor = null, bool repeticao = false)
+    private Task<HostApi> CriarExternoAsync(string sgbd, string? semFornecedor = null, IInterceptor? interceptor = null, bool repeticao = false)
     {
         var configuracao = HostApi.ConfiguracaoFormasEntrada
-            .Where(p => !semGoogle || !p.Key.StartsWith("Identidade:Externos:Google:", StringComparison.Ordinal))
+            .Where(p => semFornecedor is null || !p.Key.StartsWith($"Identidade:Externos:{semFornecedor}:", StringComparison.Ordinal))
             .ToDictionary(p => p.Key, p => p.Value);
         return HostApi.CriarAsync(contentores, sgbd, interceptor is null ? null : s => s.AddSingleton(interceptor), repeticao: repeticao, email: true, configuracao: configuracao);
     }
@@ -387,21 +387,105 @@ public partial class ConvitesTests
     }
 
     [Theory]
-    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Aceitar_ExternoFornecedorDesligado_Responde404(string sgbd)
+    [MemberData(nameof(CasosFornecedorExterno))]
+    public async Task Aceitar_ExternoFornecedorDesligado_Responde404(string sgbd, string fornecedor)
     {
-        await using var host = await CriarExternoAsync(sgbd, semGoogle: true);
+        await using var host = await CriarExternoAsync(sgbd, semFornecedor: fornecedor);
         var c = await AcessosTests.PrepararAsync(host);
         var email = NovoEmail();
         var (convite, token) = await ConvidarComTokenAsync(host, c, email);
         var guardado = await LerConviteGuardadoAsync(host, c.Empresa, convite.Id);
-        var externo = await ExternoAsync(host, NovaContaExterna("Google"), email);
+        var externo = await ExternoAsync(host, NovaContaExterna(fornecedor), email);
 
         using var resposta = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
 
         await HostApi.ConferirProblemaAsync(resposta, 404, ExigenciaFormaEntrada.Mensagem);
         Assert.Null(await LerContaAsync(host, email));
         await ConferirConviteIntactoAsync(host, c, guardado);
+    }
+
+    public static IEnumerable<TheoryDataRow<string, NaoAceitavel>> CasosConviteQueJaNaoServe =>
+        Sgbds.Com(NaoAceitavel.Cancelado, NaoAceitavel.Aceite, NaoAceitavel.Expirado);
+
+    // O nonce só está gasto se o fornecedor o recusar com a mensagem de token recusado.
+    private static async Task ConferirNonceIntactoAsync(HostApi host, ContaExterna conta, PedidoAssociarLoginExterno externo)
+    {
+        using var entrada = await host.EntrarExternoAsync(conta.Fornecedor, externo.Token, externo.Nonce);
+        Assert.DoesNotContain(MensagemRecusadoExterno, await entrada.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Aceitar_ExternoLinkMau_NaoGastaONonce(string sgbd)
+    {
+        await using var host = await CriarExternoAsync(sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var email = NovoEmail();
+        var (_, token) = await ConvidarComTokenAsync(host, c, email);
+        var externo = await ExternoAsync(host, NovaContaExterna("Google"), email);
+
+        using var recusado = await AceitarLinkAsync(host, AlterarMeio(token), palavraPasse: null, externo: externo);
+
+        await HostApi.ConferirProblemaAsync(recusado, 400, MensagemTokenInvalido);
+        using var repetido = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+        Assert.Equal(200, (int)repetido.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosConviteQueJaNaoServe))]
+    public async Task Aceitar_ExternoConviteQueJaNaoServe_Responde409ENaoGastaONonce(string sgbd, NaoAceitavel caso)
+    {
+        await using var host = await CriarExternoAsync(sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var existente = await host.CriarUtilizadorAsync();
+        var (convite, token) = await ConvidarComTokenAsync(host, c, existente.Email);
+        await host.ConfirmarEmailAsync(existente.Id);
+        string esperada;
+        switch (caso)
+        {
+            case NaoAceitavel.Cancelado:
+                using (var cancelada = await host.PedidoAsync(HttpMethod.Delete, $"{Rota}/{convite.Id}", c.TokenAdministrador, c.Empresa.ToString()))
+                {
+                    Assert.Equal(204, (int)cancelada.StatusCode);
+                }
+
+                esperada = MensagemNaoPendente;
+                break;
+            case NaoAceitavel.Aceite:
+                await AceitarAsync(host, c.Empresa, convite.Id, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Versao, existente.Id);
+                esperada = MensagemNaoPendente;
+                break;
+            default:
+                await AvancarAsync(host, c, TimeSpan.FromDays(8));
+                esperada = MensagemExpirado;
+                break;
+        }
+
+        // Depois de mexer no relógio, para o nonce e o token não expirarem com ele.
+        var conta = NovaContaExterna("Google");
+        var externo = await ExternoAsync(host, conta, existente.Email);
+
+        using var resposta = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, esperada);
+        await ConferirNonceIntactoAsync(host, conta, externo);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Aceitar_ExternoContaPorConfirmar_Responde409ENaoGastaONonce(string sgbd)
+    {
+        await using var host = await CriarExternoAsync(sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var existente = await host.CriarUtilizadorAsync();
+        var (_, token) = await ConvidarComTokenAsync(host, c, existente.Email);
+        var conta = NovaContaExterna("Google");
+        var externo = await ExternoAsync(host, conta, existente.Email);
+
+        using var resposta = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
+
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemPorConfirmar);
+        await ConferirNonceIntactoAsync(host, conta, externo);
     }
 
     [Theory]

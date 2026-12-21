@@ -137,7 +137,7 @@ internal static class ConvitesEndpoints
         // Anónimo: sem empresa activa, lê-se o convite por cima do filtro para saber a empresa (ADR 0015).
         var convite = await contexto.Set<Convite>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]).AsNoTracking()
             .Where(c => c.Id == id)
-            .Select(c => new { c.EmpresaId, c.Email, c.EmailNormalizado, c.Versao })
+            .Select(c => new { c.EmpresaId, c.Email, c.EmailNormalizado, c.Versao, c.Estado, c.ExpiraEm })
             .FirstOrDefaultAsync(ct);
         if (convite is null)
         {
@@ -148,6 +148,22 @@ internal static class ConvitesEndpoints
         IdentidadeExterna? identidade = null;
         if (pedido.Externo is { } externo)
         {
+            // Recusas do 3b antes de gastar o nonce; as da transacção ficam, por causa das corridas.
+            if (convite.Estado != EstadoConvite.Pendente)
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemConviteNaoPendente);
+            }
+
+            if (relogio.GetUtcNow().UtcDateTime >= convite.ExpiraEm)
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemConviteExpirado);
+            }
+
+            if (await contexto.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado && !u.EmailConfirmado, ct))
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemContaPorConfirmar);
+            }
+
             identidade = await validador.ValidarAsync(forma, externo.Token, externo.Nonce, ct);
             if (identidade is null)
             {
@@ -200,7 +216,7 @@ internal static class ConvitesEndpoints
                         return UtilizadoresEndpoints.RecusarCriacao(criacao, MensagemCorridaConta);
                     }
 
-                    if (identidade is not null && await AssociarAsync(utilizadores, nova, identidade) is { } recusa)
+                    if (identidade is not null && await AssociarAsync(contextoEmpresa, utilizadores, nova, identidade) is { } recusa)
                     {
                         return recusa;
                     }
@@ -229,7 +245,7 @@ internal static class ConvitesEndpoints
     }
 
     // Mesmas traduções da associação autenticada; a conta nova ainda não tem outro login.
-    private static async Task<IResult?> AssociarAsync(UserManager<Utilizador> utilizadores, Utilizador nova, IdentidadeExterna identidade)
+    private static async Task<IResult?> AssociarAsync(SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, Utilizador nova, IdentidadeExterna identidade)
     {
         try
         {
@@ -254,7 +270,14 @@ internal static class ConvitesEndpoints
         }
         catch (InvalidOperationException)
         {
-            return Recusar(StatusCodes.Status409Conflict, LoginsExternosEndpoints.MensagemJaAssociada);
+            // Só é corrida se o par já está activo; qualquer outra falha segue.
+            contexto.ChangeTracker.Clear();
+            if (await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null))
+            {
+                return Recusar(StatusCodes.Status409Conflict, LoginsExternosEndpoints.MensagemJaAssociada);
+            }
+
+            throw;
         }
     }
 

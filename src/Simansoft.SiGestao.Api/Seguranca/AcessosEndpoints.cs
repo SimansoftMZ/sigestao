@@ -23,6 +23,9 @@ internal static class AcessosEndpoints
     private const string Etiqueta = "Segurança — Acessos";
     private const string MensagemNaoExiste = "O acesso não existe.";
     private const string MensagemVersao = "O acesso foi alterado entretanto; leia-o de novo.";
+    internal const string MensagemConviteNaoPendente = "O convite não está pendente.";
+    internal const string MensagemConviteExpirado = "O convite expirou.";
+    internal const string MensagemContaPorConfirmar = "Esta conta tem o email por confirmar: entre, confirme o email (POST /v1/seguranca/eu/email/confirmar) e volte a abrir o link.";
     private const string MensagemEmail = "Não existe um utilizador com este email.";
 
     public static void MapAcessos(this RouteGroupBuilder v1)
@@ -296,11 +299,11 @@ internal static class AcessosEndpoints
             }
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemNaoPendente)
             {
-                return Recusar(StatusCodes.Status409Conflict, "O convite não está pendente.");
+                return Recusar(StatusCodes.Status409Conflict, MensagemConviteNaoPendente);
             }
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemExpirado)
             {
-                return Recusar(StatusCodes.Status409Conflict, "O convite expirou.");
+                return Recusar(StatusCodes.Status409Conflict, MensagemConviteExpirado);
             }
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemPerfilApagado)
             {
@@ -308,7 +311,7 @@ internal static class AcessosEndpoints
             }
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemEmailPorConfirmar)
             {
-                return Recusar(StatusCodes.Status409Conflict, "Esta conta tem o email por confirmar: entre, confirme o email (POST /v1/seguranca/eu/email/confirmar) e volte a abrir o link.");
+                return Recusar(StatusCodes.Status409Conflict, MensagemContaPorConfirmar);
             }
             catch (InvalidOperationException e) when (e.Message == GestorConvites.MensagemConvidante)
             {

@@ -190,6 +190,7 @@ A palavra-passe está sempre disponível. As outras formas ligam-se por configur
 | `Identidade:Externos:Microsoft:Inquilinos` | Lista de GUID | Inquilinos aceites; vazia ou ausente, qualquer inquilino, incluindo contas pessoais |
 | `Identidade:Externos:Facebook:AppId` | Só dígitos | Entrada com Facebook; precisa de `AppSecret` |
 | `Identidade:Externos:Facebook:AppSecret` | Segredo | Idem; ver abaixo |
+| `Identidade:Externos:Facebook:VersaoGraph` | `v<dígitos>.<dígitos>`; por omissão `v27.0` | Versão da Graph API dos pedidos ao Facebook; opcional. Só se lê com o `AppId` e o `AppSecret` configurados |
 
 Regras de validação, todas no arranque:
 
@@ -200,7 +201,7 @@ Regras de validação, todas no arranque:
   - `https://host[:porta]` canónica: sem barra final, caminho ou query, sem a porta 443 (que é a omissão), com o host em minúsculas e sem utilizador (`utilizador@`). O host tem de ser o `Dominio` ou um subdomínio dele; ou
   - `android:apk-key-hash:` seguido de base64url.
 - **GUID** no formato D, com hífenes, em `Microsoft:ClientId` e em cada `Inquilinos`. Inquilinos sem `ClientId` é erro.
-- **Facebook:** `AppId` e `AppSecret` vêm os dois ou nenhum.
+- **Facebook:** `AppId` e `AppSecret` vêm os dois ou nenhum. Com eles, o `VersaoGraph`, se existir, tem de ser `v<dígitos>.<dígitos>`; fora desse formato, o arranque falha com a chave na mensagem.
 
 **Chaves de acesso.** `Identidade:Passkeys:Dominio` é o RP ID: o domínio em que o cliente cria e usa as chaves. `Identidade:Passkeys:Origens` lista as origens que o servidor aceita nas cerimónias; uma origem fora da lista responde 400 «A chave de acesso não foi aceite.». Para o navegador e a app aceitarem o domínio, este publica a associação: `assetlinks.json` para Android e, em iOS, o domínio associado da app.
 
@@ -217,7 +218,7 @@ $env:Identidade__Externos__Facebook__AppSecret = "<segredo>"
 
 - **Microsoft e inquilinos.** `Identidade:Externos:Microsoft:Inquilinos` é a lista de GUID dos inquilinos aceites, e cada token traz o seu `tid`. Com a lista vazia ou ausente, aceita-se qualquer inquilino, incluindo as contas pessoais da Microsoft. Com inquilinos, só esses; um `tid` fora da lista é recusado.
 - **Metadados e chaves.** O servidor tem de chegar, por HTTPS, aos metadados `https://accounts.google.com/.well-known/openid-configuration`, `https://appleid.apple.com/.well-known/openid-configuration` e `https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration`, e às chaves (`jwks_uri`) que eles indicam. Sem isso, nenhum token desses fornecedores se valida. A palavra-passe e as chaves de acesso não dependem disto.
-- **Cliente HTTP `Simansoft.SiGestao.Externos`.** `AddSiGestao` regista este cliente nomeado para esses pedidos. É aqui que a distro configura proxy ou handler. Só se aceitam endereços `https`: um endereço `http` faz a validação falhar.
+- **Cliente HTTP `Simansoft.SiGestao.Externos`.** `AddSiGestao` regista este cliente nomeado para esses pedidos. É aqui que a distro configura proxy ou handler. Só se aceitam endereços `https`: um endereço `http` faz a validação falhar. Este cliente tem timeout de 10 segundos e limite de 256 KiB por resposta, e esses valores valem também para os metadados e as chaves OIDC dos outros fornecedores. Não escreve logs de pedidos: o URI do Facebook leva o token.
 - **Nota.** A entrada com fornecedor (fase seguinte) vai ler também a afirmação opcional `xms_edov` da Microsoft. Esta fase não a lê.
 
 Exemplo de proxy de saída no cliente nomeado:
@@ -226,6 +227,27 @@ Exemplo de proxy de saída no cliente nomeado:
 builder.Services.AddHttpClient("Simansoft.SiGestao.Externos")
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { Proxy = new WebProxy("http://proxy.exemplo.test:8080") });
 ```
+
+### Facebook clássico
+
+- **Rede de saída.** O servidor tem de chegar por HTTPS a `graph.facebook.com`, que é onde a validação do token faz `debug_token` e `/me`, na versão configurada. Sem essa saída, o login com Facebook responde 503 «O fornecedor não respondeu. Tente de novo dentro de momentos.», e a associação e o convite com Facebook também.
+- **Versão.** Por omissão, `v27.0`. Subir a versão não exige nova versão do pacote: basta `Identidade:Externos:Facebook:VersaoGraph`.
+- **Cliente HTTP.** Os pedidos ao Graph usam o cliente `Simansoft.SiGestao.Externos` acima, com timeout de 10 segundos e limite de 256 KiB por resposta.
+- **Login clássico apenas.** O Limited Login do iOS (fase 12B) ainda não existe: esta instalação só valida o login clássico.
+
+**Par `AppId`/`AppSecret` errado.** Um segredo errado, ou um `AppId` de outra app, faz o Graph recusar o `debug_token`. A instalação responde então 401 a todos os logins com Facebook, sem nenhuma linha no log, porque a recusa é igual à de um token mau. Para verificar o par antes de pôr a app em produção:
+
+1. Obtenha um token de utilizador da própria app, por exemplo no Graph API Explorer da app. É um token de teste: use-o e deixe-o expirar.
+2. Peça o `debug_token` com o par lido das variáveis de ambiente acima, para o segredo não ficar escrito no terminal:
+
+   ```
+   $uri = "https://graph.facebook.com/<VersaoGraph>/debug_token?input_token=<token-de-teste>&access_token=$($env:Identidade__Externos__Facebook__AppId)|$($env:Identidade__Externos__Facebook__AppSecret)"
+   Invoke-RestMethod $uri
+   ```
+
+   Use a `VersaoGraph` da instalação (por omissão, `v27.0`).
+
+3. Com o token de teste, `data.is_valid` tem de ser `true` e `data.app_id` tem de ser o `AppId` configurado. Uma resposta de erro, sem `data`, quer dizer que o `AppSecret` ou o `AppId` não estão certos: corrija a variável e repita.
 
 ## API HTTP e OpenAPI
 

@@ -188,7 +188,7 @@ var respostaAssercao = autenticador.CriarAssercao(opcoesPedido); // JSON de Make
 
 Qualquer outra URL responde 404. Uma URL de metadados diferente da lista dá 404, e o teste falha logo.
 
-- **Graph do Facebook.** `AppIdFacebook` é `app-de-teste`, e `SegredoFacebook` é aleatório por instância; nenhum segredo fica escrito no código. `EmitirTokenFacebook(id, nome?, email?, appId?, emitidoEm?, semEmitidoEm?, idNoMe?)` devolve um token opaco, guardado no emissor, que o Graph falso aceita:
+- **Graph do Facebook.** `AppIdFacebook` é `1234567890` (numérico, como a configuração exige), e `SegredoFacebook` é aleatório por instância; nenhum segredo fica escrito no código. Ambos são `{ get; init; }`: um teste que precise de outro valor passa-os no inicializador, `new EmissorOidcFalso { AppIdFacebook = "…" }`. `EmitirTokenFacebook(id, nome?, email?, appId?, emitidoEm?, semEmitidoEm?, idNoMe?)` devolve um token opaco, guardado no emissor, que o Graph falso aceita:
   - `debug_token?input_token=…&access_token=<AppIdFacebook>|<SegredoFacebook>`: com o `access_token` errado, responde 400. Com um token conhecido, 200 e `data` com `app_id`, `is_valid`, `user_id`, `issued_at` (sai com `semEmitidoEm`) e `expires_at`. Um token desconhecido dá `is_valid` falso. O `appId` serve para testar um token de outra app.
   - `me?fields=…&access_token=…&appsecret_proof=…`: a prova é o HMAC-SHA256 do token com o `SegredoFacebook`, em hexadecimal minúsculo. Sem prova ou com prova errada, 400 com o `error` do Graph. Senão, 200 com `id` (o `idNoMe`, se indicado), `name` e `email`; os valores nulos ficam de fora.
 

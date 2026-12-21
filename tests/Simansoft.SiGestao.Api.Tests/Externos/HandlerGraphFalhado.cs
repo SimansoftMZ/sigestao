@@ -13,6 +13,10 @@ public enum ModoGraph
     TextoNaoJson,
     CharsetInvalidoDebugToken,
     CharsetInvalidoMe,
+    MetadadosLimitado500,
+    MetadadosLimitadoRede,
+    JwksLimitado500,
+    JwksLimitadoRede,
 }
 
 /// <summary>
@@ -56,20 +60,28 @@ public sealed class HandlerGraphFalhado(HttpMessageHandler? interno = null) : De
 
     private Task<HttpResponseMessage> Enviar(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Modo is not { } modo || request.RequestUri?.Host != "graph.facebook.com")
+        if (Modo is not { } modo || request.RequestUri?.Host != HostVisado(modo))
         {
             return base.SendAsync(request, cancellationToken);
         }
 
         return modo switch
         {
-            ModoGraph.Erro500 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
-            ModoGraph.Rede => Task.FromException<HttpResponseMessage>(new HttpRequestException("Sem rede.")),
+            ModoGraph.Erro500 or ModoGraph.MetadadosLimitado500 or ModoGraph.JwksLimitado500 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+            ModoGraph.Rede or ModoGraph.MetadadosLimitadoRede or ModoGraph.JwksLimitadoRede => Task.FromException<HttpResponseMessage>(new HttpRequestException("Sem rede.")),
             ModoGraph.Timeout => Task.FromException<HttpResponseMessage>(new TaskCanceledException("Tempo esgotado.", new TimeoutException())),
             ModoGraph.CorpoGrande => Task.FromResult(Resposta(new string('x', 300 * 1024), "application/json")),
             _ => Task.FromResult(Resposta("isto não é JSON", "text/plain")),
         };
     }
+
+    // Os modos do Limited Login falham os metadados (limited.facebook.com) ou o JWKS do emissor falso; os outros, o Graph.
+    private static string HostVisado(ModoGraph modo) => modo switch
+    {
+        ModoGraph.MetadadosLimitado500 or ModoGraph.MetadadosLimitadoRede => "limited.facebook.com",
+        ModoGraph.JwksLimitado500 or ModoGraph.JwksLimitadoRede => "jwks.exemplo.test",
+        _ => "graph.facebook.com",
+    };
 
     private static HttpResponseMessage Resposta(string corpo, string tipo) =>
         new(HttpStatusCode.OK) { Content = new StringContent(corpo, Encoding.UTF8, tipo) };

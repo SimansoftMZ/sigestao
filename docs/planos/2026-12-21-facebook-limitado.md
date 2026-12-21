@@ -1,6 +1,6 @@
 # Fase 12B do 3c — `facebook-limitado` (Limited Login)
 
-Segunda metade da fase 12 do [índice](2026-12-18-passkeys-externos.md) (P5; secção 7 «Facebook Limited Login»; dúvida 7) da [especificação](../especificacoes/2026-11-30-passkeys-externos-design.md); ADR 0023 e 0028. Assenta na [12A](2026-12-21-facebook.md). Branch `feat/facebook-limitado`. **Só começa depois de o responsável confirmar a dúvida 7 (decisão 1).**
+Segunda metade da fase 12 do [índice](2026-12-18-passkeys-externos.md) (P5; secção 7 «Facebook Limited Login»; dúvida 7) da [especificação](../especificacoes/2026-11-30-passkeys-externos-design.md); ADR 0023 e 0028. Assenta na [12A](2026-12-21-facebook.md). Branch `feat/facebook-limitado`. **Dúvida 7 decidida pelo responsável a 2026-12-21 (decisão 1): avança com o `sub` como ASID.**
 
 ## Objectivo
 
@@ -44,5 +44,5 @@ Testador. `sub` sempre `Guid.NewGuid().ToString("N")`, emails únicos. O `HostAp
 
 ## Decisões para o responsável
 
-1. **Dúvida 7.** O planeador não pôde consultar a documentação da Meta nesta sessão. Recomendação: o responsável confirma, com o link, que o `sub` do Limited Login é o `id` com âmbito da app do login clássico; com a confirmação, esta fase segue; sem ela, fornecedores distintos, numa fase com revisão de dados.
+1. **Dúvida 7.** Decidido pelo responsável: o `sub` do Limited Login é tratado como o ASID do clássico. A Meta não o diz por escrito, mas o documento de descoberta (`https://limited.facebook.com/.well-known/openid-configuration/`) declara `subject_types_supported: ["pairwise"]`, e a FAQ do Limited Login diz que o ASID vem incluído no token OIDC. O documento de descoberta também confirma o emissor `https://www.facebook.com`, só RS256, e o JWKS em `https://www.facebook.com/.well-known/oauth/openid/jwks/`: a instalação precisa de chegar a `limited.facebook.com` e a `www.facebook.com`. O risco de dois logins para a mesma pessoa, se a Meta mudar, fica documentado no guia.
 2. **Distinguir o token.** Recomendação: pela forma (JWT ou não), sem campo novo. Alternativa: um campo `Tipo` nos três DTO, que quebra o contrato do `Api.Contracts`.

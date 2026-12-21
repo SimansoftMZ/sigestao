@@ -376,7 +376,7 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 
 ### Logins externos
 
-Os logins externos da conta (Microsoft, Google, Apple e Facebook clássico) associam-se, listam-se e removem-se em `/v1/seguranca/eu/logins-externos`. Não têm limite de pedidos próprio e não valem com a palavra-passe temporária. Os passos 1 a 3 do [tratamento do pedido](#tratamento-do-pedido) (401, 403 e 400 do `X-Empresa`) aplicam-se como em `eu`. Nenhuma resposta traz o token, o nonce nem a chave do fornecedor.
+Os logins externos da conta (Microsoft, Google, Apple e Facebook, com o token clássico ou o ID token do Limited Login) associam-se, listam-se e removem-se em `/v1/seguranca/eu/logins-externos`. Não têm limite de pedidos próprio e não valem com a palavra-passe temporária. Os passos 1 a 3 do [tratamento do pedido](#tratamento-do-pedido) (401, 403 e 400 do `X-Empresa`) aplicam-se como em `eu`. Nenhuma resposta traz o token, o nonce nem a chave do fornecedor.
 
 **Associar.** `POST /v1/seguranca/eu/logins-externos`, com `PedidoAssociarLoginExterno` no corpo (`application/json`):
 
@@ -394,7 +394,7 @@ O `nonce` é o que se pediu em [Nonce de fornecedor externo](#nonce-de-fornecedo
 |---|---|---|
 | 201 | associado | — |
 | 400 | campo vazio, token com mais de 16 KiB, nonce com mais de 1 KiB, ou fornecedor que não é Microsoft, Google, Apple nem Facebook | Indique o fornecedor, o token e o nonce. |
-| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou um Facebook que o Graph recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou um token clássico do Facebook que o Graph recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
 | 400 | outra recusa do Identity | A descrição do erro, em português |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
 | 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
@@ -695,7 +695,7 @@ Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, qua
 | 400 | `fornecedor`, `token` ou `nonce` nulos ou vazios; `token` com mais de 16 KiB ou `nonce` com mais de 1 KiB; fornecedor fora da lista; `nome` com mais de 200 caracteres | Indique o fornecedor, o token e o nonce. | não |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. | não |
 | 202 | não há login associado, o fornecedor garante o email, não há conta com esse email e o registo público está ligado (`Identidade:AutoRegisto`) | — (`RespostaRegistoExterno`, ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | não |
-| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, um Facebook que o Graph recusa, ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
+| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, um token clássico do Facebook que o Graph recusa, ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
 | 401 | login associado removido; conta associada inactiva; ou não há login e nem a associação automática nem o registo se aplicam (ver abaixo) | Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se. | sim |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. | não |
 | 409 | a conta, o login ou o acesso mudou entre a leitura e a gravação, ou um par gravado em simultâneo | A conta foi alterada entretanto. Tente de novo. | não |
@@ -705,7 +705,7 @@ Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, qua
 
 - **Nonce.** Um token recusado não gasta o nonce, e um 400, um 404 ou um 503 do Graph nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
 - **Corrida.** O 409 vem de uma alteração simultânea da conta ou de um par que outro pedido acabou de gravar. A entrada limpa o estado da base antes de responder, e não conta como falha. Outra falha de gravação, sem o par activo, segue como erro do servidor.
-- **Facebook.** O token do Facebook valida-se no Graph (ver [Facebook clássico](criar-uma-distro.md#facebook-clássico)): um token que o Graph recusa responde 401 com a mesma mensagem de token recusado, e um Graph que não responde, 503. Sem login associado, o Facebook responde 401 e nunca regista nem associa sozinho, porque não garante o email (ver [Associação automática](#associação-automática)). O 404 só vale para um fornecedor que a instalação não configurou. O Limited Login (fase 12B) ainda não existe.
+- **Facebook.** O Facebook aceita o token de acesso clássico ou o ID token do Limited Login (iOS). O caminho escolhe-se pela forma do token: um JWT compacto valida-se por OIDC, com nonce, como a Microsoft, a Google e a Apple (ver [Facebook Limited Login](criar-uma-distro.md#facebook-limited-login-ios)); qualquer outro texto valida-se no Graph (ver [Facebook clássico](criar-uma-distro.md#facebook-clássico)). Um token clássico que o Graph recusa responde 401 com a mesma mensagem de token recusado, e um Graph que não responde, 503. O Limited Login não tem 503: os erros dele dão 401. Os dois tokens dão o mesmo login «Facebook», porque o `sub` do Limited Login é tratado como o `id` do clássico. Sem login associado, o Facebook responde 401 e nunca regista nem associa sozinho, nos dois tokens, porque não garante o email (ver [Associação automática](#associação-automática)). O 404 só vale para um fornecedor que a instalação não configurou.
 
 ### Associação automática
 
@@ -856,7 +856,7 @@ Resposta `200`:
 
 ## Nonce de fornecedor externo
 
-`POST /v1/seguranca/autenticacao/externo/nonce`, sem corpo. É anónimo e tem o limite `autenticacao` (ver [Limites de pedidos](#limites-de-pedidos)). O cliente pede o nonce, passa-o ao fornecedor (Microsoft, Google ou Apple) e devolve-o com o ID token que o fornecedor emitir. No Facebook, o nonce não vai no token: o cliente envia-o junto com o token no pedido.
+`POST /v1/seguranca/autenticacao/externo/nonce`, sem corpo. É anónimo e tem o limite `autenticacao` (ver [Limites de pedidos](#limites-de-pedidos)). O cliente pede o nonce, passa-o ao fornecedor (Microsoft, Google ou Apple) e devolve-o com o ID token que o fornecedor emitir. No token clássico do Facebook, o nonce não vai no token: o cliente envia-o junto com o token no pedido. O ID token do Limited Login traz o nonce, como os outros fornecedores OIDC.
 
 Resposta `200`:
 
@@ -875,7 +875,7 @@ Resposta `200`:
 - **Validade.** O nonce vale **10 minutos**.
 - **Uso único.** O nonce gasta-se só quando um ID token válido o apresenta. Um token recusado (assinatura, emissor, audiência, validade, nonce em falta ou diferente) não o gasta, e o cliente pode tentar de novo com outro token dentro dos 10 minutos. Um nonce gasto ou expirado não serve.
 - **Afirmação `nonce` do token.** Pode trazer o nonce tal como veio, ou o seu SHA-256 em hexadecimal, sem distinguir maiúsculas. A Apple pede o hash no fluxo nativo.
-- **Facebook.** Com só o Facebook configurado, a rota responde 200. No Facebook o nonce é obrigatório, mas não vai no token, que não traz a afirmação `nonce`: o nonce gasta-se só com um token que o Graph aceita.
+- **Facebook.** Com só o Facebook configurado, a rota responde 200. No token clássico do Facebook o nonce é obrigatório, mas não vai no token, que não traz a afirmação `nonce`: o nonce gasta-se só com um token que o Graph aceita. No ID token do Limited Login o nonce vai no token, e valida-se como nos outros OIDC.
 - **Por instância.** O registo dos nonces gastos fica em memória, por instância, como o das chaves de acesso (ver [criar uma distro](criar-uma-distro.md#formas-de-entrar)).
 - **Onde se usa.** Esta rota só emite o nonce. A associação de um login externo à conta está em [Logins externos](#logins-externos), e a entrada com um fornecedor em [Entrar com um fornecedor](#entrar-com-um-fornecedor).
 
@@ -1199,7 +1199,7 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 400 | token que não confere, de outra finalidade, com identificador ilegível, expirado pela Data Protection, ou de convite que já não existe | O link do convite é inválido ou expirou. |
 | 400 | `palavraPasse` e `externo` no mesmo pedido | Indique a palavra-passe ou o fornecedor, não os dois. |
 | 400 | `externo` sem fornecedor, token ou nonce; token acima de 16 KiB ou nonce acima de 1 KiB; fornecedor que não é Microsoft, Google, Apple nem Facebook; ou `ChaveAcesso` | Indique o fornecedor, o token e o nonce. |
-| 400 | token ou nonce do `externo` não aceites (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), ou um Facebook que o Graph recusa; vale também com conta existente | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | token ou nonce do `externo` não aceites (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), ou um token clássico do Facebook que o Graph recusa; vale também com conta existente | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
 | 400 | conta nova sem `palavraPasse` e sem `externo`, ou sem `nome` | Indique o nome e a palavra-passe. |
 | 400 | conta nova com `externo` e sem `nome` | Indique o nome. |
 | 404 | fornecedor do `externo` desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
@@ -1399,7 +1399,7 @@ Todas as rotas estão em `/v1`. Acrescentar endpoints ou campos opcionais não m
 
 Estes pontos chegam em fases seguintes, como está no [plano da identidade](../planos/2026-12-10-identidade.md):
 
-- **Fora deste sub-projecto:** o Limited Login do Facebook (fase 12B), que ainda não existe; o login clássico já está na fase 12A. E o `Api.Client`, previsto para a Fase 3 (ADR 0029).
+- **Fora deste sub-projecto:** o `Api.Client`, previsto para a Fase 3 (ADR 0029).
 - **Mudar o email.** Fica para depois (ver `docs/planos/2026-12-16-auto-registo.md`).
 
 ## Limites conhecidos

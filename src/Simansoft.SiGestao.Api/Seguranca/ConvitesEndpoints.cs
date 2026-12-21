@@ -71,7 +71,7 @@ internal static class ConvitesEndpoints
         v1.MapGroup(Rota).AllowAnonymous().WithTags("Segurança — Convites")
             .MapPost("/aceitar", AceitarAsync)
             .WithSummary("Aceitar um convite")
-            .WithDescription("Aceita o convite com o token do link. Se o email não tem conta, cria-a (com o nome e a palavra-passe do pedido, ou com o nome e o bloco «externo» de um fornecedor, sem palavra-passe; nunca os dois, 400; já confirmada) e devolve os tokens; um par fornecedor/chave já associado a outra conta dá 409. Se a conta já existe e está confirmada, dá o acesso e responde 200 sem corpo, sem mudar nada na conta, e o bloco «externo» ignora-se (mas um bloco inválido dá 400). Fornecedor desligado: 404. O Facebook também pede o nonce, nunca associa sozinho nem regista, e dá 503 se o Graph não responder.")
+            .WithDescription("Aceita o convite com o token do link. Se o email não tem conta, cria-a (com o nome e a palavra-passe do pedido, ou com o nome e o bloco «externo» de um fornecedor, sem palavra-passe; nunca os dois, 400; já confirmada) e devolve os tokens; um par fornecedor/chave já associado a outra conta dá 409. Se a conta já existe e está confirmada, dá o acesso e responde 200 sem corpo, sem mudar nada na conta, e o bloco «externo» ignora-se (mas um bloco inválido dá 400). Fornecedor desligado: 404. O Facebook aceita o token de acesso clássico ou o ID token do Limited Login; o clássico também pede o nonce. Nunca associa sozinho nem regista, e dá 503 se o Graph não responder (só no clássico).")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)

@@ -76,10 +76,10 @@ public partial class ConvitesTests
     public static IEnumerable<TheoryDataRow<string, PedidoMau>> CasosPedidoMau =>
         Sgbds.Com(PedidoMau.SemToken, PedidoMau.TokenAlterado, PedidoMau.OutroProposito, PedidoMau.SemNome, PedidoMau.NomeEmBranco, PedidoMau.NomeLongo, PedidoMau.PalavraPasseCurta);
 
-    private static Task<HttpResponseMessage> AceitarLinkAsync(HostApi host, string? token, string? nome = "Ana Nova", string? palavraPasse = PalavraPasseNova) =>
+    private static Task<HttpResponseMessage> AceitarLinkAsync(HostApi host, string? token, string? nome = "Ana Nova", string? palavraPasse = PalavraPasseNova, PedidoAssociarLoginExterno? externo = null) =>
         host.Cliente.PostAsync(
             new Uri(RotaAceitar, UriKind.Relative),
-            JsonContent.Create(new PedidoAceitarConvite(token!, nome, palavraPasse), SiGestaoJsonContext.Default.PedidoAceitarConvite),
+            JsonContent.Create(new PedidoAceitarConvite(token!, nome, palavraPasse, externo), SiGestaoJsonContext.Default.PedidoAceitarConvite),
             TestContext.Current.CancellationToken);
 
     // Convida pela API (a conta não pode estar confirmada) e devolve o convite e o token tirado do email.

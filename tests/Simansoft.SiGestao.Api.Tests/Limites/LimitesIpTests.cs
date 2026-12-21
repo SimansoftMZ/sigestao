@@ -392,7 +392,7 @@ public class LimitesIpTests
 
         var aceitar = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/convites/aceitar").GetProperty("post");
         var respostas = aceitar.GetProperty("responses");
-        foreach (var estado in new[] { "200", "400", "409", "429", "503" })
+        foreach (var estado in new[] { "200", "400", "404", "409", "429", "503" })
         {
             Assert.True(respostas.TryGetProperty(estado, out _), $"Falta o estado {estado}.");
         }

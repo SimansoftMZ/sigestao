@@ -531,11 +531,28 @@ public class SiGestaoJsonContextTests
         var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAceitarConvite);
 
         using var documento = JsonDocument.Parse(json);
-        Assert.Equal(3, documento.RootElement.EnumerateObject().Count());
+        Assert.Equal(["token", "nome", "palavraPasse", "externo"], documento.RootElement.EnumerateObject().Select(p => p.Name));
         Assert.Equal("token-do-link", documento.RootElement.GetProperty("token").GetString());
         Assert.Equal("Ana", documento.RootElement.GetProperty("nome").GetString());
         Assert.Equal("palavra-passe-123", documento.RootElement.GetProperty("palavraPasse").GetString());
+        Assert.Equal(JsonValueKind.Null, documento.RootElement.GetProperty("externo").ValueKind);
         Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAceitarConvite));
+    }
+
+    [Fact]
+    public void IdaEVolta_PedidoAceitarConviteComExterno_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoAceitarConvite("token-do-link", "Ana", null, new PedidoAssociarLoginExterno("Google", "token-do-fornecedor", "nonce-emitido"));
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoAceitarConvite);
+
+        using var documento = JsonDocument.Parse(json);
+        var externo = documento.RootElement.GetProperty("externo");
+        Assert.Equal(["fornecedor", "token", "nonce"], externo.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Google", externo.GetProperty("fornecedor").GetString());
+        var lido = JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoAceitarConvite)!;
+        Assert.Equal(pedido.Externo, lido.Externo);
+        Assert.Null(lido.PalavraPasse);
     }
 
     [Fact]

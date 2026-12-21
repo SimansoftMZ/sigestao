@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
@@ -70,9 +71,10 @@ internal static class ConvitesEndpoints
         v1.MapGroup(Rota).AllowAnonymous().WithTags("Segurança — Convites")
             .MapPost("/aceitar", AceitarAsync)
             .WithSummary("Aceitar um convite")
-            .WithDescription("Aceita o convite com o token do link. Se o email não tem conta, cria-a (com o nome e a palavra-passe do pedido, já confirmada) e devolve os tokens; se a conta já existe e está confirmada, dá o acesso e responde 200 sem corpo, sem mudar nada na conta.")
+            .WithDescription("Aceita o convite com o token do link. Se o email não tem conta, cria-a (com o nome e a palavra-passe do pedido, ou com o nome e o bloco «externo» de um fornecedor, sem palavra-passe; nunca os dois, 400; já confirmada) e devolve os tokens; um par fornecedor/chave já associado a outra conta dá 409. Se a conta já existe e está confirmada, dá o acesso e responde 200 sem corpo, sem mudar nada na conta, e o bloco «externo» ignora-se (mas um bloco inválido dá 400). Fornecedor desligado: 404.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Publico)
@@ -85,12 +87,37 @@ internal static class ConvitesEndpoints
         IServiceScopeFactory ambitos,
         IDataProtectionProvider protecao,
         SignInManager<Utilizador> sessoes,
+        ValidadorTokensExternos validador,
+        OpcoesIdentidade opcoes,
         TimeProvider relogio,
         CancellationToken ct)
     {
         if (string.IsNullOrEmpty(pedido.Token))
         {
             return Recusar(StatusCodes.Status400BadRequest, "Indique o token.");
+        }
+
+        // Antes de validar o token do convite e o do fornecedor: uma recusa não gasta o nonce.
+        FormaEntrada forma = default;
+        if (pedido.Externo is { } bloco)
+        {
+            if (!string.IsNullOrEmpty(pedido.PalavraPasse))
+            {
+                return Recusar(StatusCodes.Status400BadRequest, "Indique a palavra-passe ou o fornecedor, não os dois.");
+            }
+
+            if (string.IsNullOrEmpty(bloco.Fornecedor) || string.IsNullOrEmpty(bloco.Token) || string.IsNullOrEmpty(bloco.Nonce)
+                || bloco.Token.Length > LoginsExternosEndpoints.MaximoToken || bloco.Nonce.Length > LoginsExternosEndpoints.MaximoNonce
+                || !ValidadorTokensExternos.TentarFornecedor(bloco.Fornecedor, out forma) || forma == FormaEntrada.ChaveAcesso)
+            {
+                return Recusar(StatusCodes.Status400BadRequest, LoginsExternosEndpoints.MensagemCampos);
+            }
+
+            // O Facebook responde como token recusado até à fase 12.
+            if (forma != FormaEntrada.Facebook && !opcoes.Activa(forma))
+            {
+                return Recusar(StatusCodes.Status404NotFound, ExigenciaFormaEntrada.Mensagem);
+            }
         }
 
         Guid id;
@@ -110,11 +137,38 @@ internal static class ConvitesEndpoints
         // Anónimo: sem empresa activa, lê-se o convite por cima do filtro para saber a empresa (ADR 0015).
         var convite = await contexto.Set<Convite>().IgnoreQueryFilters([ModeloExtensions.FiltroEmpresa]).AsNoTracking()
             .Where(c => c.Id == id)
-            .Select(c => new { c.EmpresaId, c.Email, c.EmailNormalizado, c.Versao })
+            .Select(c => new { c.EmpresaId, c.Email, c.EmailNormalizado, c.Versao, c.Estado, c.ExpiraEm })
             .FirstOrDefaultAsync(ct);
         if (convite is null)
         {
             return Recusar(StatusCodes.Status400BadRequest, MensagemTokenInvalido);
+        }
+
+        // Fora da estratégia: o nonce é de uso único e uma repetição reutiliza a identidade já validada.
+        IdentidadeExterna? identidade = null;
+        if (pedido.Externo is { } externo)
+        {
+            // Recusas do 3b antes de gastar o nonce; as da transacção ficam, por causa das corridas.
+            if (convite.Estado != EstadoConvite.Pendente)
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemConviteNaoPendente);
+            }
+
+            if (relogio.GetUtcNow().UtcDateTime >= convite.ExpiraEm)
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemConviteExpirado);
+            }
+
+            if (await contexto.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado && !u.EmailConfirmado, ct))
+            {
+                return Recusar(StatusCodes.Status409Conflict, AcessosEndpoints.MensagemContaPorConfirmar);
+            }
+
+            identidade = await validador.ValidarAsync(forma, externo.Token, externo.Nonce, ct);
+            if (identidade is null)
+            {
+                return Recusar(StatusCodes.Status400BadRequest, LoginsExternosEndpoints.MensagemRecusado);
+            }
         }
 
         await using var ambito = ambitos.CreateAsyncScope();
@@ -138,9 +192,9 @@ internal static class ConvitesEndpoints
                     .FirstOrDefaultAsync(ct);
                 if (contaId is null)
                 {
-                    if (string.IsNullOrEmpty(pedido.Nome) || string.IsNullOrEmpty(pedido.PalavraPasse))
+                    if (string.IsNullOrEmpty(pedido.Nome) || (identidade is null && string.IsNullOrEmpty(pedido.PalavraPasse)))
                     {
-                        return Recusar(StatusCodes.Status400BadRequest, "Indique o nome e a palavra-passe.");
+                        return Recusar(StatusCodes.Status400BadRequest, identidade is null ? "Indique o nome e a palavra-passe." : "Indique o nome.");
                     }
 
                     Utilizador nova;
@@ -156,10 +210,15 @@ internal static class ConvitesEndpoints
                     // Antes do bloqueio do Administrador, que o GestorConvites toma a seguir.
                     // A corrida no índice do email rebenta dentro do CreateAsync: contaNova tem de estar já marcada.
                     contaNova = true;
-                    var criacao = await utilizadores.CreateAsync(nova, pedido.PalavraPasse);
+                    var criacao = identidade is null ? await utilizadores.CreateAsync(nova, pedido.PalavraPasse!) : await utilizadores.CreateAsync(nova);
                     if (!criacao.Succeeded)
                     {
                         return UtilizadoresEndpoints.RecusarCriacao(criacao, MensagemCorridaConta);
+                    }
+
+                    if (identidade is not null && await AssociarAsync(contextoEmpresa, utilizadores, nova, identidade) is { } recusa)
+                    {
+                        return recusa;
                     }
 
                     criada = nova;
@@ -174,14 +233,52 @@ internal static class ConvitesEndpoints
                 return TypedResults.Ok();
             },
             // Só a corrida real: conta nova (o rollback apagou-a, logo existir é corrida) ou conta existente que já tem acesso nesta empresa.
-            ct2 => contaNova
-                ? contextoEmpresa.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado, ct2)
-                : contextoEmpresa.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == existente, ct2),
+            async ct2 => contaNova
+                ? await contextoEmpresa.Set<Utilizador>().AsNoTracking().AnyAsync(u => u.EmailNormalizado == convite.EmailNormalizado, ct2)
+                    || (identidade is not null && await LoginExterno.ProcurarPorChave(contextoEmpresa.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null, ct2))
+                : await contextoEmpresa.Set<Acesso>().AsNoTracking().AnyAsync(a => a.UtilizadorId == existente, ct2),
             ct,
             MensagemCorridaConta);
         return criada is not null && resultado is IStatusCodeHttpResult { StatusCode: < 400 }
             ? TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(criada), authenticationScheme: IdentityConstants.BearerScheme)
             : resultado;
+    }
+
+    // Mesmas traduções da associação autenticada; a conta nova ainda não tem outro login.
+    private static async Task<IResult?> AssociarAsync(SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, Utilizador nova, IdentidadeExterna identidade)
+    {
+        try
+        {
+            var resultado = await utilizadores.AddLoginAsync(nova, new InformacaoLoginExterno(identidade.Fornecedor, identidade.Chave, identidade.Email));
+            if (resultado.Succeeded)
+            {
+                return null;
+            }
+
+            if (resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.LoginAlreadyAssociated)))
+            {
+                return Recusar(StatusCodes.Status409Conflict, LoginsExternosEndpoints.MensagemJaAssociada);
+            }
+
+            return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
+                ? Recusar(StatusCodes.Status409Conflict, MensagemCorridaConta)
+                : Recusar(StatusCodes.Status400BadRequest, string.Join(' ', resultado.Errors.Select(e => e.Description)));
+        }
+        catch (ArgumentException)
+        {
+            return Recusar(StatusCodes.Status400BadRequest, LoginsExternosEndpoints.MensagemRecusado);
+        }
+        catch (InvalidOperationException)
+        {
+            // Só é corrida se o par já está activo; qualquer outra falha segue.
+            contexto.ChangeTracker.Clear();
+            if (await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null))
+            {
+                return Recusar(StatusCodes.Status409Conflict, LoginsExternosEndpoints.MensagemJaAssociada);
+            }
+
+            throw;
+        }
     }
 
     private static async Task<IResult> ConvidarAsync(

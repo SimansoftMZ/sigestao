@@ -66,6 +66,16 @@ public sealed class ValidadorTokensExternosTests
         IdCom1025Bytes,
     }
 
+    public enum LimitadoMau
+    {
+        AudienciaDeOutraApp,
+        EmissorDaGoogle,
+        Expirado,
+        SemNonce,
+        NonceDeOutroPedido,
+        OutraChave,
+    }
+
     public enum GraphFalha
     {
         Erro500,
@@ -466,6 +476,55 @@ public sealed class ValidadorTokensExternosTests
         Assert.False(identidade.EmailGarantido);
         // O nonce gastou-se com o token aceite.
         Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookLimitado_DevolveSubComoFacebook()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var sub = NovoIdFacebook();
+        var email = $"ana-{Guid.NewGuid():N}@exemplo.test";
+        var token = c.Token("FacebookLimitado", nonce, sub, email);
+
+        var identidade = await c.ValidarAsync("Facebook", token, nonce);
+
+        Assert.NotNull(identidade);
+        Assert.Equal("Facebook", identidade.Fornecedor);
+        Assert.Equal(sub, identidade.Chave);
+        Assert.Equal(email, identidade.Email);
+        Assert.False(identidade.EmailGarantido);
+        // O nonce gastou-se com o token aceite.
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(LimitadoMau.AudienciaDeOutraApp)]
+    [InlineData(LimitadoMau.EmissorDaGoogle)]
+    [InlineData(LimitadoMau.Expirado)]
+    [InlineData(LimitadoMau.SemNonce)]
+    [InlineData(LimitadoMau.NonceDeOutroPedido)]
+    [InlineData(LimitadoMau.OutraChave)]
+    public async Task ValidarAsync_FacebookLimitadoRecusado_Nulo(LimitadoMau defeito)
+    {
+        using var c = new Cenario();
+        using var outroEmissor = new EmissorOidcFalso();
+        var nonce = c.Nonce();
+        var sub = NovoIdFacebook();
+        var token = defeito switch
+        {
+            LimitadoMau.AudienciaDeOutraApp => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorFacebookLimitado, "999", sub, Claims(nonce)),
+            LimitadoMau.EmissorDaGoogle => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorGoogle, "1234567890", sub, Claims(nonce)),
+            LimitadoMau.Expirado => HostApi.TokenOidc(c.Emissor, "FacebookLimitado", nonce, sub, null, null, DateTimeOffset.UtcNow.AddHours(-2)),
+            LimitadoMau.SemNonce => c.Emissor.EmitirToken(EmissorOidcFalso.EmissorFacebookLimitado, "1234567890", sub),
+            LimitadoMau.NonceDeOutroPedido => c.Token("FacebookLimitado", c.Nonce(), sub),
+            _ => HostApi.TokenOidc(outroEmissor, "FacebookLimitado", nonce, sub),
+        };
+
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+
+        // O nonce não se gastou: um token bom com o mesmo nonce passa.
+        Assert.NotNull(await c.ValidarAsync("Facebook", c.Token("FacebookLimitado", nonce, NovoIdFacebook()), nonce));
     }
 
     [Fact]

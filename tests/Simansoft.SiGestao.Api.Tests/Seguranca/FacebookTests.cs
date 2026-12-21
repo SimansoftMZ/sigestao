@@ -13,6 +13,7 @@ using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Api.Tests.Externos;
 using Simansoft.SiGestao.Testing.Contentores;
+using Simansoft.SiGestao.Testing.Externos;
 
 namespace Simansoft.SiGestao.Api.Tests.Seguranca;
 
@@ -281,6 +282,100 @@ public class FacebookTests(ContentoresSgbd contentores)
                 {
                     Assert.DoesNotContain(proibido, texto, StringComparison.Ordinal);
                 }
+            }
+        }
+    }
+
+    // Limited Login (fase 12B): ID token OIDC com nonce; o sub é o id do clássico, por isso dá o mesmo login «Facebook».
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_FacebookLimitadoComLoginDoClassico_Entra(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var id = NovoId();
+        var login = await host.GravarLoginExternoAsync(utilizador.Id, "Facebook", chave: id);
+        Assert.Null(login.UltimaUtilizacaoEm);
+        var nonce = await host.NonceAsync();
+
+        using var resposta = await host.EntrarExternoAsync("Facebook", host.TokenOidc("FacebookLimitado", nonce, id, NovoEmail()), nonce);
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        using var corpo = await HostApi.LerAsync(resposta);
+        var acesso = corpo.RootElement.GetProperty("accessToken").GetString()!;
+        using var eu = await host.PedidoAsync(HttpMethod.Get, "/v1/seguranca/eu", acesso);
+        Assert.Equal(200, (int)eu.StatusCode);
+        var gravado = Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id));
+        Assert.NotNull(gravado.UltimaUtilizacaoEm);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosBool))]
+    public async Task Associar_FacebookLimitado_Responde201(string sgbd, bool comEmail)
+    {
+        await using var host = await CriarAsync(sgbd, email: true);
+        var (utilizadorId, acesso) = await EntrarComSessaoAsync(host, confirmado: true);
+        var id = NovoId();
+        var email = NovoEmail();
+        var nonce = await host.NonceAsync();
+
+        using var resposta = await host.AssociarLoginExternoAsync(acesso, "Facebook", host.TokenOidc("FacebookLimitado", nonce, id, comEmail ? email : null), nonce);
+
+        Assert.Equal(201, (int)resposta.StatusCode);
+        using var corpo = await HostApi.LerAsync(resposta);
+        Assert.Equal("Facebook", corpo.RootElement.GetProperty("fornecedor").GetString());
+        var login = Assert.Single(await host.LerLoginsExternosAsync(utilizadorId));
+        Assert.Equal("Facebook", login.Fornecedor);
+        Assert.Equal(id, Encoding.UTF8.GetString(login.ChaveFornecedor));
+        Assert.Equal(comEmail ? email : null, login.Email);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_FacebookLimitadoSemLogin_NuncaAssociaNemRegista(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd, autoRegisto: true);
+        var email = NovoEmail();
+        var id = NovoId();
+        var utilizador = await host.CriarUtilizadorAsync(email: email);
+        await host.ConfirmarEmailAsync(utilizador.Id);
+        PorFalhas(host, 19);
+        var nonce = await host.NonceAsync();
+
+        using var resposta = await host.EntrarExternoAsync("Facebook", host.TokenOidc("FacebookLimitado", nonce, id, email), nonce, Ip, "Ana");
+
+        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemNaoAssociada);
+        Assert.Empty(await host.LerLoginsExternosAsync("Facebook", id));
+        Assert.Empty(await host.LerLoginsExternosAsync(utilizador.Id));
+        Assert.Equal(1, await host.ContarUtilizadoresAsync(email));
+        Assert.True(await ContouAsync(host));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task FacebookLimitado_Logs_SemTokenNemNonce(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var id = NovoId();
+        await host.GravarLoginExternoAsync(utilizador.Id, "Facebook", chave: id);
+        var nonceBom = await host.NonceAsync();
+        var bom = host.TokenOidc("FacebookLimitado", nonceBom, id, NovoEmail());
+        var nonceMau = await host.NonceAsync();
+        var mau = host.Emissor.EmitirToken(EmissorOidcFalso.EmissorFacebookLimitado, "999", id, new Dictionary<string, object> { ["nonce"] = nonceMau });
+        using var entrada = await host.EntrarExternoAsync("Facebook", bom, nonceBom);
+        Assert.Equal(200, (int)entrada.StatusCode);
+        using var recusada = await host.EntrarExternoAsync("Facebook", mau, nonceMau);
+        Assert.Equal(401, (int)recusada.StatusCode);
+
+        string[] proibidos = [bom, mau, nonceBom, nonceMau, HostApi.SegredoFacebookDeTeste];
+        Assert.NotEmpty(host.Logs.Registos);
+        foreach (var (mensagem, excepcao) in host.Logs.Registos)
+        {
+            var texto = mensagem + excepcao;
+            foreach (var proibido in proibidos)
+            {
+                Assert.DoesNotContain(proibido, texto, StringComparison.Ordinal);
             }
         }
     }

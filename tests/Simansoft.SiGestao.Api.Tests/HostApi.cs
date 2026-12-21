@@ -501,6 +501,9 @@ public sealed class HostApi : IAsyncDisposable
             case "Facebook":
                 // Token opaco do Graph: o nonce não vai no token; o sub é o id do utilizador.
                 return emissor.EmitirTokenFacebook(sub, email: email, emitidoEm: emitidoEm);
+            case "FacebookLimitado":
+                // ID token do Limited Login: JWT RS256 com a audiência igual ao AppId da app.
+                return emissor.EmitirToken(EmissorOidcFalso.EmissorFacebookLimitado, "1234567890", sub, claims, emitidoEm);
             default:
                 throw new ArgumentOutOfRangeException(nameof(fornecedor));
         }

@@ -1096,7 +1096,7 @@ Quatro rotas com `X-Empresa` e a permissão `Acessos.Gerir`, e a aceitação do 
 DTO (camelCase):
 
 - `PedidoConvidar`: `email` e `perfilId`.
-- `PedidoAceitarConvite`: `token`, `nome` e `palavraPasse`; o `nome` e a `palavraPasse` só servem para uma conta nova.
+- `PedidoAceitarConvite`: `token`, `nome`, `palavraPasse` e `externo`; o `nome`, a `palavraPasse` e o `externo` só servem para uma conta nova (o `externo` valida-se também com conta existente), e a `palavraPasse` e o `externo` não se enviam juntos.
 - `RespostaConvite`: `id`, `email`, `perfilId`, `perfil`, `estado`, `expiraEm`, `convidadoPorId`, `convidadoPor` e `versao`. O `perfilId` e o `perfil` vêm nulos nos convites aceites ou cancelados cujo perfil foi apagado.
 - `estado`: `Pendente`, `Expirado` (pendente com a `expiraEm` já passada; calcula-se na leitura, a base guarda `Pendente`), `Aceite` ou `Cancelado`.
 
@@ -1170,14 +1170,22 @@ Pedido (`application/json`), `PedidoAceitarConvite`:
 {
   "token": "<token do link>",
   "nome": "<nome, só para conta nova>",
-  "palavraPasse": "<palavra-passe, só para conta nova>"
+  "palavraPasse": "<palavra-passe, só para conta nova; não se envia com externo>",
+  "externo": {
+    "fornecedor": "Microsoft",
+    "token": "<ID token do fornecedor>",
+    "nonce": "<nonce>"
+  }
 }
 ```
 
-Com sucesso, há dois casos:
+O bloco `externo` é opcional e tem os três campos de `PedidoAssociarLoginExterno` (ver [Logins externos](#logins-externos)): o `fornecedor` é Microsoft, Google ou Apple, e o `token` e o `nonce` são os do fornecedor e do [nonce](#nonce-de-fornecedor-externo). Com ele, a conta nova não leva palavra-passe. A `palavraPasse` e o `externo` não se enviam juntos: os dois dão 400.
 
-- **Email sem conta:** cria-se a conta com o `nome` e a `palavraPasse` do pedido, com o email confirmado e sem palavra-passe temporária, e dá-se o acesso com o perfil do convite. Responde **200** com o `AccessTokenResponse` (o mesmo formato de `entrar`): a pessoa já entra.
-- **Email com conta confirmada:** dá-se o acesso com o perfil do convite. Responde **200 sem corpo e sem tokens**; o `nome` e a `palavraPasse` ignoram-se, e a pessoa entra com a conta que já tem. Quem recebe um 200 sem corpo distingue este caso pela falta de tokens.
+Com sucesso, há três casos:
+
+- **Email sem conta, com `palavraPasse`:** cria-se a conta com o `nome` e a `palavraPasse` do pedido, com o email confirmado e sem palavra-passe temporária, e dá-se o acesso com o perfil do convite. Responde **200** com o `AccessTokenResponse` (o mesmo formato de `entrar`): a pessoa já entra.
+- **Email sem conta, com `externo`:** cria-se a conta com o `nome` do pedido, com o email do convite confirmado e **sem palavra-passe**, associa-se-lhe o login do fornecedor, e dá-se o acesso com o perfil do convite. Responde **200** com o `AccessTokenResponse`, como no caso anterior, e a pessoa entra com o fornecedor. O `email` do token (se houver) fica no login, não na conta. Se o par do fornecedor e do identificador da conta externa já existe e foi removido, reactiva-se na mesma linha para esta conta nova (o `id` mantém-se, como em [Logins externos](#logins-externos)), e o dono anterior deixa de o ter (#156). Se o par está activo noutra conta, responde 409 (ver a tabela).
+- **Email com conta confirmada:** dá-se o acesso com o perfil do convite. Responde **200 sem corpo e sem tokens**; o `nome`, a `palavraPasse` e o `externo` ignoram-se, e a pessoa entra com a conta que já tem. Quem recebe um 200 sem corpo distingue este caso pela falta de tokens. Com `externo`, o bloco valida-se antes (um bloco inválido dá 400, como na tabela), mas nenhum login se associa à conta. Para o associar, a pessoa entra com a conta e associa o fornecedor em `eu/logins-externos`, com sessão recente.
 
 Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes desse email na empresa ficam `Cancelado`. **As contas existentes nunca são alteradas pela aceitação**: a palavra-passe, o nome, o `EmailConfirmado` e a `versao` ficam como estavam.
 
@@ -1185,7 +1193,13 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 |---|---|---|
 | 400 | `token` nulo ou vazio | Indique o token. |
 | 400 | token que não confere, de outra finalidade, com identificador ilegível, expirado pela Data Protection, ou de convite que já não existe | O link do convite é inválido ou expirou. |
-| 400 | conta nova sem `nome` ou sem `palavraPasse` | Indique o nome e a palavra-passe. |
+| 400 | `palavraPasse` e `externo` no mesmo pedido | Indique a palavra-passe ou o fornecedor, não os dois. |
+| 400 | `externo` sem fornecedor, token ou nonce; token acima de 16 KiB ou nonce acima de 1 KiB; fornecedor que não é Microsoft, Google, Apple nem Facebook; ou `ChaveAcesso` | Indique o fornecedor, o token e o nonce. |
+| 400 | token ou nonce do `externo` não aceites (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)), ou o Facebook (até à fase 12); vale também com conta existente | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | conta nova sem `palavraPasse` e sem `externo`, ou sem `nome` | Indique o nome e a palavra-passe. |
+| 400 | conta nova com `externo` e sem `nome` | Indique o nome. |
+| 404 | fornecedor do `externo` desligado nesta instalação (o Facebook não dá 404: dá 400) | Esta forma de entrar não está configurada nesta instalação. |
+| 409 | o par do fornecedor já está associado a outra conta, activo; o convite fica `Pendente` e não se cria conta | Esta conta externa já está associada. |
 | 400 | `nome` recusado pelo `Utilizador` (por exemplo, com U+0000) | a mensagem do `Utilizador`, sem o nome do parâmetro |
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
@@ -1196,11 +1210,12 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 409 | a conta tem o email por confirmar; o convite fica `Pendente` | Esta conta tem o email por confirmar: entre, confirme o email (POST /v1/seguranca/eu/email/confirmar) e volte a abrir o link. |
 | 409 | quem enviou o convite já não tem acesso à empresa, ou o perfil do convite já não cabe nas permissões dele (#106); o convite fica `Pendente` | Quem enviou o convite já não o pode dar. |
 | 409 | o convite foi alterado entretanto (outro convite substituiu este, por exemplo) | O convite foi alterado entretanto; abra o link mais recente. |
-| 409 | outra via criou a conta com este email, ou deu acesso à conta, enquanto a aceitação corria; o convite fica `Pendente` | A conta mudou entretanto; abra o link de novo. |
+| 409 | outra via criou a conta com este email, deu acesso à conta, ou associou o par do `externo`, enquanto a aceitação corria; o convite fica `Pendente` | A conta mudou entretanto; abra o link de novo. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
-- **Ordem das recusas:** token (400) → convite (400) → conta nova sem nome ou palavra-passe (400) → regras do convite e da conta (409). Por isso, um convite já aceite com uma conta nova sem nome responde 400.
+- **Ordem das recusas:** token (400) → bloco `externo` (400 com palavra-passe junta ou campos inválidos; 404 com fornecedor desligado) → convite (400) → token do fornecedor (400) → conta nova sem nome ou palavra-passe (400) → regras do convite e da conta (409). Por isso, um convite já aceite com uma conta nova sem nome responde 400.
+- **Nonce do `externo`.** O token e o nonce validam-se antes da transacção, e uma recusa anterior a essa validação não gasta o nonce. O nonce gasta-se uma vez; uma repetição interna da transacção reutiliza a identidade já validada, sem criar outra conta nem outro login.
 - **Uma recusa desfaz tudo.** Se a aceitação recusa depois de criar a conta, a conta não fica criada. Cada tentativa começa com o contexto limpo, e uma corrida no email ou no acesso responde 409 depois de reler.
 - **Tokens uma vez.** Os tokens emitem-se depois do commit, uma só vez, e só na resposta de conta nova.
 - **Token expirado.** Um token que a Data Protection já não aceita responde 400, como o inválido. O 409 «O convite expirou.» só aparece quando a `expiraEm` passa antes do token.

@@ -235,6 +235,7 @@ internal static class AcessosEndpoints
         }
         catch (DbUpdateException e) when (e is not DbUpdateConcurrencyException)
         {
+            contexto.ChangeTracker.Clear();
             if (await jaTemAcesso(ct))
             {
                 return Recusar(StatusCodes.Status409Conflict, mensagemCorrida);

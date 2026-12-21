@@ -13,8 +13,8 @@ using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api.Externos;
 
-/// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>.</summary>
-internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email);
+/// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>. <c>EmailGarantido</c>: o fornecedor garante que o email é do titular (regra P6).</summary>
+internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email, bool EmailGarantido);
 
 /// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google e da Apple (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha.</summary>
 internal sealed class ValidadorTokensExternos
@@ -146,8 +146,26 @@ internal sealed class ValidadorTokensExternos
         }
 
         var email = Texto(resultado, "email");
-        return new IdentidadeExterna(fornecedor.ToString(), chave, email is { Length: >= 1 and <= MaximoEmail } && !email.Contains('\0', StringComparison.Ordinal) ? email : null);
+        email = email is { Length: >= 1 and <= MaximoEmail } && !email.Contains('\0', StringComparison.Ordinal) ? email : null;
+        return new IdentidadeExterna(fornecedor.ToString(), chave, email, email is not null && EmailGarantido(fornecedor, resultado, email));
     }
+
+    // Regra P6: Google só com email_verified e domínio gmail.com ou igual ao hd; Apple com email_verified; Microsoft com xms_edov.
+    private static bool EmailGarantido(FormaEntrada fornecedor, TokenValidationResult resultado, string email) => fornecedor switch
+    {
+        FormaEntrada.Google => Verdadeiro(resultado, "email_verified")
+            && email[(email.LastIndexOf('@') + 1)..] is var dominio
+            && (string.Equals(dominio, "gmail.com", StringComparison.OrdinalIgnoreCase)
+                || (Texto(resultado, "hd") is { Length: > 0 } hd && string.Equals(dominio, hd, StringComparison.OrdinalIgnoreCase))),
+        FormaEntrada.Apple => Verdadeiro(resultado, "email_verified"),
+        FormaEntrada.Microsoft => Verdadeiro(resultado, "xms_edov"),
+        _ => false,
+    };
+
+    // A Apple manda o booleano como texto.
+    private static bool Verdadeiro(TokenValidationResult resultado, string afirmacao) =>
+        resultado.Claims.TryGetValue(afirmacao, out var valor)
+        && (valor is true || (valor is string texto && string.Equals(texto, "true", StringComparison.OrdinalIgnoreCase)));
 
     private static string? Texto(TokenValidationResult resultado, string afirmacao) =>
         resultado.Claims.TryGetValue(afirmacao, out var valor) ? valor as string : null;

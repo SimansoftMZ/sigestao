@@ -74,6 +74,14 @@ internal static class AutenticacaoEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .RequireRateLimiting(LimitesPedidos.Autenticacao);
+        grupo.MapPost("/externo", EntradaExternaEndpoints.EntrarAsync)
+            .WithSummary("Entrar com um fornecedor externo")
+            .WithDescription("Troca o ID token e o nonce do fornecedor pelo token de acesso e o de renovação: entra pelo login associado, ou associa-o a uma conta com o email confirmado se o fornecedor garante o email, e avisa por email. Token ou nonce recusado e conta não associada respondem 401 e contam nas falhas de entrada do IP; uma alteração simultânea responde 409 e pede um nonce novo.")
+            .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireRateLimiting(LimitesPedidos.Autenticacao);
         grupo.MapGet("/metodos", (OpcoesIdentidade o) => TypedResults.Ok(Metodos(o)))
             .WithSummary("Formas de entrar disponíveis")
             .WithDescription("Diz que formas de entrar a instalação tem configuradas e, para cada fornecedor externo, os client ID que aceita. Nunca devolve segredos.")

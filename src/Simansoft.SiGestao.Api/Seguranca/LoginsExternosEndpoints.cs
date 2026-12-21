@@ -25,8 +25,8 @@ internal static class LoginsExternosEndpoints
     internal const string MensagemJaAssociada = "Esta conta externa já está associada.";
     internal const string MensagemInexistente = "O login externo não existe.";
 
-    private const int MaximoToken = 16 * 1024;
-    private const int MaximoNonce = 1024;
+    internal const int MaximoToken = 16 * 1024;
+    internal const int MaximoNonce = 1024;
 
     public static void MapLoginsExternos(this RouteGroupBuilder v1)
     {

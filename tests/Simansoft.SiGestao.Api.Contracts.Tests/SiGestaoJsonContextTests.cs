@@ -724,12 +724,24 @@ public class SiGestaoJsonContextTests
     [Fact]
     public void IdaEVolta_PedidoEntrarExterno_MantemValoresEmCamelCase()
     {
-        var pedido = new PedidoEntrarExterno("Google", "token-do-fornecedor", "nonce-emitido");
+        var pedido = new PedidoEntrarExterno("Google", "token-do-fornecedor", "nonce-emitido", "Ana Externa");
 
         var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoEntrarExterno);
 
         using var documento = JsonDocument.Parse(json);
-        Assert.Equal(["fornecedor", "token", "nonce"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["fornecedor", "token", "nonce", "nome"], documento.RootElement.EnumerateObject().Select(p => p.Name));
         Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoEntrarExterno));
+    }
+
+    [Fact]
+    public void IdaEVolta_RespostaRegistoExterno_MantemValoresEmCamelCase()
+    {
+        var resposta = new RespostaRegistoExterno("token-do-registo", "ana@gmail.com", "Ana Externa");
+
+        var json = JsonSerializer.Serialize(resposta, SiGestaoJsonContext.Default.RespostaRegistoExterno);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(["token", "email", "nome"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(resposta, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.RespostaRegistoExterno));
     }
 }

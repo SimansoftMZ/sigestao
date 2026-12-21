@@ -429,7 +429,7 @@ public class LimitesIpTests
         var casos = new (string Caminho, string[] Estados)[]
         {
             ("/v1/seguranca/registo", ["202", "400", "429", "503"]),
-            ("/v1/seguranca/registo/concluir", ["200", "400", "409", "429"]),
+            ("/v1/seguranca/registo/concluir", ["200", "400", "404", "409", "429"]),
         };
         foreach (var (caminho, estados) in casos)
         {

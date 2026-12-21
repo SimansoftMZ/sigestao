@@ -43,6 +43,7 @@ public partial class RegistoTests(ContentoresSgbd contentores)
     public enum PedidoMauConcluir
     {
         SemNome,
+        SemPalavraPasse,
         PalavraPasseCurta,
         SemEmpresa,
         FusoInvalido,
@@ -66,7 +67,7 @@ public partial class RegistoTests(ContentoresSgbd contentores)
     public static IEnumerable<TheoryDataRow<string, TokenMau>> CasosTokenMau => Sgbds.Com(TokenMau.SemToken, TokenMau.Alterado, TokenMau.Expirado, TokenMau.DeConvite);
 
     public static IEnumerable<TheoryDataRow<string, PedidoMauConcluir>> CasosPedidoMauConcluir =>
-        Sgbds.Com(PedidoMauConcluir.SemNome, PedidoMauConcluir.PalavraPasseCurta, PedidoMauConcluir.SemEmpresa, PedidoMauConcluir.FusoInvalido);
+        Sgbds.Com(PedidoMauConcluir.SemNome, PedidoMauConcluir.SemPalavraPasse, PedidoMauConcluir.PalavraPasseCurta, PedidoMauConcluir.SemEmpresa, PedidoMauConcluir.FusoInvalido);
 
     [GeneratedRegex(@"https://app\.exemplo\.test/registo/concluir\?token=(\S+)")]
     private static partial Regex PadraoLink();
@@ -388,6 +389,7 @@ public partial class RegistoTests(ContentoresSgbd contentores)
         pedido = caso switch
         {
             PedidoMauConcluir.SemNome => pedido with { Nome = null },
+            PedidoMauConcluir.SemPalavraPasse => pedido with { PalavraPasse = null },
             PedidoMauConcluir.PalavraPasseCurta => pedido with { PalavraPasse = "curta" },
             PedidoMauConcluir.SemEmpresa => pedido with { NomeEmpresa = null },
             _ => pedido with { Fuso = "Nao/Existe" },
@@ -395,7 +397,7 @@ public partial class RegistoTests(ContentoresSgbd contentores)
 
         using var resposta = await ConcluirAsync(host, pedido, NovoIp());
 
-        if (caso is PedidoMauConcluir.SemNome or PedidoMauConcluir.SemEmpresa)
+        if (caso is PedidoMauConcluir.SemNome or PedidoMauConcluir.SemPalavraPasse or PedidoMauConcluir.SemEmpresa)
         {
             await HostApi.ConferirProblemaAsync(resposta, 400, MensagemPedidoIncompleto);
         }

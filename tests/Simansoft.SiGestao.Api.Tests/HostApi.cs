@@ -533,12 +533,12 @@ public sealed class HostApi : IAsyncDisposable
         PedidoAsync(HttpMethod.Post, "/v1/seguranca/eu/logins-externos", acesso, corpo: CorpoAssociarLoginExterno(fornecedor, token, nonce));
 
     /// <summary>Corpo de <c>POST /v1/seguranca/autenticacao/externo</c>; os textos podem ser nulos para testar a validação.</summary>
-    public static JsonContent CorpoEntrarExterno(string? fornecedor, string? token, string? nonce) =>
-        JsonContent.Create(new PedidoEntrarExterno(fornecedor!, token!, nonce!), SiGestaoJsonContext.Default.PedidoEntrarExterno);
+    public static JsonContent CorpoEntrarExterno(string? fornecedor, string? token, string? nonce, string? nome = null) =>
+        JsonContent.Create(new PedidoEntrarExterno(fornecedor!, token!, nonce!, nome), SiGestaoJsonContext.Default.PedidoEntrarExterno);
 
     /// <summary>Envia a entrada com um fornecedor externo (anónimo). O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
-    public Task<HttpResponseMessage> EntrarExternoAsync(string? fornecedor, string? token, string? nonce, string? ip = null) =>
-        PostarAsync("/v1/seguranca/autenticacao/externo", CorpoEntrarExterno(fornecedor, token, nonce), ip);
+    public Task<HttpResponseMessage> EntrarExternoAsync(string? fornecedor, string? token, string? nonce, string? ip = null, string? nome = null) =>
+        PostarAsync("/v1/seguranca/autenticacao/externo", CorpoEntrarExterno(fornecedor, token, nonce, nome), ip);
 
     /// <summary>Lê os logins externos do utilizador (activos e removidos), por <c>CriadoEm</c> e <c>Id</c>, num contexto novo e sem tracking.</summary>
     public async Task<List<LoginExterno>> LerLoginsExternosAsync(Guid utilizadorId)

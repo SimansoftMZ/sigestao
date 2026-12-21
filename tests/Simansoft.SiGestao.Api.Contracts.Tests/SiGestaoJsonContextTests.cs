@@ -720,4 +720,16 @@ public class SiGestaoJsonContextTests
         Assert.Equal(["id", "fornecedor", "email", "criadoEm", "ultimaUtilizacaoEm"], primeiro.EnumerateObject().Select(p => p.Name));
         Assert.Equal(login, Assert.Single(JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.IReadOnlyListRespostaLoginExterno)!));
     }
+
+    [Fact]
+    public void IdaEVolta_PedidoEntrarExterno_MantemValoresEmCamelCase()
+    {
+        var pedido = new PedidoEntrarExterno("Google", "token-do-fornecedor", "nonce-emitido");
+
+        var json = JsonSerializer.Serialize(pedido, SiGestaoJsonContext.Default.PedidoEntrarExterno);
+
+        using var documento = JsonDocument.Parse(json);
+        Assert.Equal(["fornecedor", "token", "nonce"], documento.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(pedido, JsonSerializer.Deserialize(json, SiGestaoJsonContext.Default.PedidoEntrarExterno));
+    }
 }

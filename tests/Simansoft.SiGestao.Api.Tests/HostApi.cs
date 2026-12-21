@@ -212,10 +212,10 @@ public sealed class HostApi : IAsyncDisposable
         Assert.Equal(detalhe, documento.RootElement.GetProperty("detail").GetString());
     }
 
-    /// <summary>Cria um utilizador com email único, pelo <see cref="UserManager{TUser}"/>; sem palavra-passe indicada usa a <see cref="PalavraPasseDeTeste"/>, e sem nome «Utilizador de teste».</summary>
-    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null, bool administradorInstalacao = false, string? nome = null)
+    /// <summary>Cria um utilizador com email único, pelo <see cref="UserManager{TUser}"/>; sem palavra-passe indicada usa a <see cref="PalavraPasseDeTeste"/>, e sem nome «Utilizador de teste»; o <paramref name="email"/> dado prevalece sobre o único gerado.</summary>
+    public async Task<Utilizador> CriarUtilizadorAsync(string? palavraPasse = null, bool administradorInstalacao = false, string? nome = null, string? email = null)
     {
-        var utilizador = NovoUtilizador(administradorInstalacao, nome);
+        var utilizador = NovoUtilizador(administradorInstalacao, nome, email);
         await using var ambito = Servicos.CreateAsyncScope();
         var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
         var resultado = await gestor.CreateAsync(utilizador, palavraPasse ?? PalavraPasseDeTeste);
@@ -507,11 +507,11 @@ public sealed class HostApi : IAsyncDisposable
     public string TokenOidc(string fornecedor, string nonce, string sub, string? email = null, IReadOnlyDictionary<string, object>? afirmacoes = null, DateTimeOffset? emitidoEm = null) =>
         TokenOidc(Emissor, fornecedor, nonce, sub, email, afirmacoes, emitidoEm);
 
-    /// <summary>Grava um login externo do utilizador, com chave do fornecedor única, e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>
-    public async Task<LoginExterno> GravarLoginExternoAsync(Guid utilizadorId, string fornecedor, bool removido = false)
+    /// <summary>Grava um login externo do utilizador, com a <paramref name="chave"/> dada (ou uma única), e-mail «ana@exemplo.test» e, se pedido, já removido.</summary>
+    public async Task<LoginExterno> GravarLoginExternoAsync(Guid utilizadorId, string fornecedor, bool removido = false, string? chave = null)
     {
         var agora = Relogio.GetUtcNow().UtcDateTime;
-        var login = new LoginExterno(utilizadorId, fornecedor, Guid.NewGuid().ToString("N"), "ana@exemplo.test", agora);
+        var login = new LoginExterno(utilizadorId, fornecedor, chave ?? Guid.NewGuid().ToString("N"), "ana@exemplo.test", agora);
         if (removido)
         {
             login.Remover(agora.AddMinutes(1));
@@ -531,6 +531,14 @@ public sealed class HostApi : IAsyncDisposable
     /// <summary>Envia a associação de um login externo com o fornecedor, o token e o nonce dados.</summary>
     public Task<HttpResponseMessage> AssociarLoginExternoAsync(string acesso, string? fornecedor, string? token, string? nonce) =>
         PedidoAsync(HttpMethod.Post, "/v1/seguranca/eu/logins-externos", acesso, corpo: CorpoAssociarLoginExterno(fornecedor, token, nonce));
+
+    /// <summary>Corpo de <c>POST /v1/seguranca/autenticacao/externo</c>; os textos podem ser nulos para testar a validação.</summary>
+    public static JsonContent CorpoEntrarExterno(string? fornecedor, string? token, string? nonce) =>
+        JsonContent.Create(new PedidoEntrarExterno(fornecedor!, token!, nonce!), SiGestaoJsonContext.Default.PedidoEntrarExterno);
+
+    /// <summary>Envia a entrada com um fornecedor externo (anónimo). O <paramref name="ip"/> vai no <c>X-Ip-Teste</c>.</summary>
+    public Task<HttpResponseMessage> EntrarExternoAsync(string? fornecedor, string? token, string? nonce, string? ip = null) =>
+        PostarAsync("/v1/seguranca/autenticacao/externo", CorpoEntrarExterno(fornecedor, token, nonce), ip);
 
     /// <summary>Lê os logins externos do utilizador (activos e removidos), por <c>CriadoEm</c> e <c>Id</c>, num contexto novo e sem tracking.</summary>
     public async Task<List<LoginExterno>> LerLoginsExternosAsync(Guid utilizadorId)
@@ -775,8 +783,8 @@ public sealed class HostApi : IAsyncDisposable
         Emissor.Dispose();
     }
 
-    private static Utilizador NovoUtilizador(bool administradorInstalacao = false, string? nome = null) =>
-        new(nome ?? "Utilizador de teste", $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
+    private static Utilizador NovoUtilizador(bool administradorInstalacao = false, string? nome = null, string? email = null) =>
+        new(nome ?? "Utilizador de teste", email ?? $"{Guid.NewGuid():N}@exemplo.test", administradorInstalacao);
 
     private static async Task<string> CriarBaseAsync(ContentorSgbd contentor)
     {

@@ -164,6 +164,22 @@ public partial class OpenApiTests
         Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
     }
 
+    [Theory]
+    [InlineData("/v1/seguranca/autenticacao/externo", "O fornecedor externo não respondeu; tente de novo dentro de momentos.")]
+    [InlineData("/v1/seguranca/eu/logins-externos", "O fornecedor externo não respondeu; tente de novo dentro de momentos.")]
+    [InlineData("/v1/seguranca/convites/aceitar", "O envio de email não está disponível nesta instalação, ou o fornecedor externo não respondeu.")]
+    [InlineData(PedirConfirmacaoEmail, "O envio de email não está disponível nesta instalação.")]
+    [InlineData("/v1/seguranca/convites", "O envio de email não está disponível nesta instalação.")]
+    public async Task Documento_Resposta503_DescreveAsCausasDoEndpoint(string caminho, string descricao)
+    {
+        await using var host = await HostComunidade.CriarAsync();
+
+        using var documento = await host.LerDocumentoAsync();
+
+        var obtida = Operacao(documento, caminho, "post").GetProperty("responses").GetProperty("503").GetProperty("description").GetString();
+        Assert.Equal(descricao, obtida);
+    }
+
     [Fact]
     public async Task Documento_EntrarChaveAcesso_TemEstadosESemSecurity()
     {

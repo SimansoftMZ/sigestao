@@ -11,6 +11,8 @@ public enum ModoGraph
     Timeout,
     CorpoGrande,
     TextoNaoJson,
+    CharsetInvalidoDebugToken,
+    CharsetInvalidoMe,
 }
 
 /// <summary>
@@ -22,8 +24,37 @@ public sealed class HandlerGraphFalhado(HttpMessageHandler? interno = null) : De
     /// <summary>Falha a aplicar; nulo deixa passar.</summary>
     public ModoGraph? Modo { get; set; }
 
+    /// <summary>URIs pedidos ao Graph, por ordem.</summary>
+    public List<Uri> Pedidos { get; } = [];
+
     /// <inheritdoc />
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.RequestUri?.Host == "graph.facebook.com")
+        {
+            Pedidos.Add(request.RequestUri);
+        }
+
+        if (Modo is { } charset && charset is ModoGraph.CharsetInvalidoDebugToken or ModoGraph.CharsetInvalidoMe)
+        {
+            // Responde como o handler interno, mas com um charset que não existe, no pedido visado.
+            var resposta = await base.SendAsync(request, cancellationToken);
+            var visado = charset == ModoGraph.CharsetInvalidoMe ? "/me" : "/debug_token";
+            if (request.RequestUri?.AbsolutePath.EndsWith(visado, StringComparison.Ordinal) == true)
+            {
+                var corpo = await resposta.Content.ReadAsStringAsync(cancellationToken);
+                resposta.Content.Dispose();
+                resposta.Content = new StringContent(corpo, Encoding.UTF8, "application/json");
+                resposta.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("application/json; charset=nao-existe");
+            }
+
+            return resposta;
+        }
+
+        return await Enviar(request, cancellationToken);
+    }
+
+    private Task<HttpResponseMessage> Enviar(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (Modo is not { } modo || request.RequestUri?.Host != "graph.facebook.com")
         {

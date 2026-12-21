@@ -567,6 +567,35 @@ public sealed class ValidadorTokensExternosTests
         Assert.NotNull(await c.ValidarAsync("Facebook", token, nonce));
     }
 
+    [Theory]
+    [InlineData(ModoGraph.CharsetInvalidoDebugToken)]
+    [InlineData(ModoGraph.CharsetInvalidoMe)]
+    public async Task ValidarAsync_FacebookCharsetInvalido_NuloSemLancar(ModoGraph modo)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.TokenFacebook(NovoIdFacebook());
+        c.Graph.Modo = modo;
+
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+
+        // O nonce não se gastou.
+        c.Graph.Modo = null;
+        Assert.NotNull(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Fact]
+    public async Task ValidarAsync_FacebookPedidoAoMe_PedeSoIdEEmail()
+    {
+        using var c = new Cenario();
+
+        Assert.NotNull(await c.ValidarAsync("Facebook", c.TokenFacebook(NovoIdFacebook()), c.Nonce()));
+
+        var me = Assert.Single(c.Graph.Pedidos, u => u.AbsolutePath.EndsWith("/me", StringComparison.Ordinal));
+        Assert.Contains("fields=id,email&", me.Query + "&", StringComparison.Ordinal);
+        Assert.DoesNotContain("name", me.Query, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ValidarAsync_FacebookDesligado_Nulo()
     {

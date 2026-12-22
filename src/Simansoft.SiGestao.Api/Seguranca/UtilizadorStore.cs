@@ -85,7 +85,20 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
                 outra.State = EntityState.Detached;
             }
 
+            var guardado = await contexto.Set<Utilizador>().AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == user.Id, cancellationToken).ConfigureAwait(false);
             contexto.Update(user);
+            if (guardado is not null)
+            {
+                // O Update toma os valores recebidos por originais: repõem-se os guardados, para a auditoria ter o «antes».
+                // A Versao recebida continua a decidir o conflito.
+                var valores = contexto.Entry(guardado);
+                foreach (var propriedade in contexto.Entry(user).Properties
+                    .Where(p => p.Metadata.Name is not (nameof(Entidade.Id) or nameof(Entidade.Versao))))
+                {
+                    propriedade.OriginalValue = valores.Property(propriedade.Metadata.Name).CurrentValue;
+                }
+            }
         }
 
         try

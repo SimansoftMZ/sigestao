@@ -2,7 +2,9 @@ using System.Runtime.CompilerServices;
 
 using Microsoft.EntityFrameworkCore;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Identidade;
+using Simansoft.SiGestao.Core.Tests.Auditoria;
 using Simansoft.SiGestao.Core.Tests.Dados;
 using Simansoft.SiGestao.Testing;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -894,6 +896,11 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
         Assert.Equal((EstadoConvite.Pendente, 1), Estado(convites, deOutroEmail.Id));
         Assert.Equal((EstadoConvite.Aceite, 1), Estado(convites, aceite.Id));
         Assert.Single(await LerAsync<Acesso>(bd), a => a.UtilizadorId == alvo.Id);
+        var registo = Assert.Single(await LerAsync<RegistoAuditoria>(bd), r => r.Entidade == "Convite" && r.Accao == "Alteracao");
+        Assert.Equal(pendente.Id, registo.EntidadeId);
+        LeituraDados.Igual(
+            $$$"""{"Estado":{"antes":{{{(int)EstadoConvite.Pendente}}},"depois":{{{(int)EstadoConvite.Cancelado}}}}}""",
+            registo.Dados);
     }
 
     private static (EstadoConvite Estado, int Versao) Estado(List<Convite> convites, Guid id)
@@ -944,6 +951,22 @@ public class GestorAcessosTests(ContentoresSgbd contentores)
             var lido = Assert.Single(convites, c => c.Id == id);
             Assert.Null(lido.PerfilId);
             Assert.Equal((bd.A, 2), (lido.EmpresaId, lido.Versao));
+        });
+        var registos = (await LerAsync<RegistoAuditoria>(bd)).Where(r => r.Accao != "Criacao").ToList();
+        var doPerfil = Assert.Single(registos, r => r.Entidade == "Perfil" && r.EntidadeId == perfil.Id);
+        Assert.Equal("Eliminacao", doPerfil.Accao);
+        var dasPermissoes = registos.Where(r => r.Entidade == "PerfilPermissao").ToList();
+        Assert.Equal(2, dasPermissoes.Count);
+        Assert.All(dasPermissoes, r =>
+        {
+            Assert.Equal("Eliminacao", r.Accao);
+            Assert.Equal(perfil.Id, Guid.Parse(LeituraDados.Ler(r.Dados)["PerfilId"]!["antes"]!.GetValue<string>()));
+        });
+        Assert.All(new[] { aceite.Id, cancelado.Id }, id =>
+        {
+            var registo = Assert.Single(registos, r => r.EntidadeId == id);
+            Assert.Equal("Alteracao", registo.Accao);
+            LeituraDados.Igual($$$"""{"PerfilId":{"antes":"{{{perfil.Id}}}","depois":null}}""", registo.Dados);
         });
     }
 

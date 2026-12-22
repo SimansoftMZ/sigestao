@@ -485,9 +485,19 @@ await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new Comunidad
 
 ## Auditoria
 
-A tabela `RegistoAuditoria` guarda quem fez o quê e quando. Só se acrescenta: nunca se altera nem se apaga (ADR 0024). A captura automática ainda não existe; chega na fase 2 da auditoria, e até lá nenhum código de produção grava registos.
+A tabela `RegistoAuditoria` guarda quem fez o quê e quando. Só se acrescenta: nunca se altera nem se apaga (ADR 0024).
 
-As marcas seguintes dizem à auditoria o que fazer com cada parte do modelo. As entidades da base já vêm marcadas; a distro e os módulos marcam as suas, na configuração de cada entidade. Só produzem efeito com a captura da fase 2:
+Cada `SaveChanges` do `SiGestaoDbContext` acrescenta, na mesma transacção, um registo por entidade auditada criada, alterada ou eliminada. O registo leva:
+
+- `Accao` (`Criacao`, `Alteracao` ou `Eliminacao`), `Entidade` (o nome da tabela) e `EntidadeId`.
+- `EmpresaId`: o da entidade de empresa, ou o `Id` da `Empresa`. `AfectadoId`: o do `Utilizador`, ou o valor da propriedade marcada com `AfectaUtilizador()` (na eliminação, o original).
+- `Dados`: por campo, `antes` e `depois`. Criação só leva `depois`, eliminação só `antes`, e uma alteração só os campos que mudaram. Os campos de tipos complexos saem como `Complexo.Campo`. `Id`, `Versao` e `EmpresaId` de topo não entram.
+- `Momento`, um por gravação; `Correlacao`, a do `ContextoAuditoria` da operação, que pode juntar várias gravações; e `Versao` 1.
+- `AutorId`, `Ip` e `Origem` copiam-se do `ContextoAuditoria`. Nenhum código do repositório os preenche ainda: é a fase 4.
+
+Os dependentes que estejam no contexto quando se grava um `Remove` também ficam registados: como `Eliminacao` os que caem em cascata, como `Alteracao` os que ficam com a referência a nulo. O `CascadeChanges()` marca-os antes das regras, mesmo com `CascadeTiming.Never` na distro.
+
+As marcas seguintes dizem à auditoria o que fazer com cada parte do modelo. As entidades da base já vêm marcadas; a distro e os módulos marcam as suas, na configuração de cada entidade:
 
 - `ForaDaAuditoria()`: a entidade ou a propriedade não entra na auditoria. Usa-se em contadores e datas de última utilização.
 - `OcultoNaAuditoria()`: a propriedade é um segredo. A auditoria regista que mudou, sem o valor. Existe para propriedades e para propriedades de tipos complexos.
@@ -501,6 +511,21 @@ modelBuilder.Entity<Terminal>(t => // uma entidade da distro
     t.Property(x => x.UtilizadorId).AfectaUtilizador();
 });
 ```
+
+**Gravações falhadas.** Uma regra recusada, um conflito de `Versao`, um erro da base ou um cancelamento não deixam registos no contexto: os registos ainda por gravar saem dele no fim do `SaveChanges`, e a nova tentativa grava um só. Com `acceptAllChangesOnSuccess: false`, a gravação seguinte volta a capturar. Os registos alterados ou eliminados não saem, porque a regra os recusa.
+
+**Tipos recusados.** A captura lança `NotSupportedException` no `SaveChanges`, com a entidade e a propriedade na mensagem, antes de a base receber a gravação:
+
+- um tipo sem escrita conhecida (fora de texto, `char`, `bool`, inteiros, `float`, `double`, `decimal`, `Guid`, datas, horas, `TimeSpan` e nulo);
+- uma colecção primitiva;
+- uma propriedade com valor gerado pela base, incluindo `HasDefaultValue`, porque na criação o valor ainda não existe quando se captura; a recusa vale para todas as acções;
+- uma colecção complexa ou uma complexa opcional.
+
+Nos três primeiros casos, `ForaDaAuditoria()` ou `OcultoNaAuditoria()` na propriedade evitam a recusa. No último não há marca para a propriedade: não se usam, e uma complexa opcional pode passar a obrigatória. Uma entidade inteira com `ForaDaAuditoria()` nunca é recusada, mas também não fica auditada.
+
+**Garantias.** Por omissão, o `SaveChanges` abre a sua própria transacção, e é aí que o registo e a alteração ficam juntos. Com `AutoTransactionBehavior.Never` essa garantia deixa de valer. No SQL Server com MARS o EF não usa savepoints: dentro de uma transacção do chamador, depois de uma gravação falhada, faz-se `Rollback` e não `Commit`, senão pode ficar só uma parte.
+
+**Cascatas só da base.** Uma eliminação em cascata feita só pela base, quando o dependente não foi carregado, não regista o dependente. Por exemplo, `PerfilPermissao` tem `DeleteBehavior.Cascade`: apagar um perfil sem carregar as suas permissões deixa estas sem registo.
 
 ## Testes
 

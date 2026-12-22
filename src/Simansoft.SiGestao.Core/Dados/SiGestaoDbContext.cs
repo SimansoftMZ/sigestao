@@ -13,7 +13,8 @@ namespace Simansoft.SiGestao.Core.Dados;
 /// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as formas de entrar (chaves de acesso e logins externos), a auditoria, as datas em UTC, a versão e o isolamento entre empresas.
 /// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.
 /// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».
-/// Um registo de auditoria não se altera nem se apaga.</summary>
+/// Um registo de auditoria não se altera nem se apaga.
+/// Cada gravação acrescenta, na mesma transacção, um <see cref="RegistoAuditoria"/> por entidade auditada.</summary>
 [CLSCompliant(false)]
 public abstract class SiGestaoDbContext : DbContext
 {
@@ -157,21 +158,39 @@ public abstract class SiGestaoDbContext : DbContext
     /// <inheritdoc />
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        Preparar();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        try
+        {
+            Preparar();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        finally
+        {
+            LargarRegistos();
+        }
     }
 
     /// <inheritdoc />
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        Preparar();
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Preparar();
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            LargarRegistos();
+        }
     }
 
     private void Preparar()
     {
         ChangeTracker.DetectChanges();
-        foreach (var entrada in ChangeTracker.Entries<Entidade>().ToList())
+
+        // Sem isto, os dependentes carregados depois do Remove só são marcados dentro do base.SaveChanges, depois das regras e da captura.
+        ChangeTracker.CascadeChanges();
+        var entradas = ChangeTracker.Entries<Entidade>().ToList();
+        foreach (var entrada in entradas)
         {
             if (entrada.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
@@ -228,7 +247,19 @@ public abstract class SiGestaoDbContext : DbContext
             }
         }
 
+        // Só depois de todas passarem nas regras, e já com o EmpresaId preenchido.
+        CapturaAuditoria.Registar(this, _contextoAuditoria, entradas);
         _contextoAuditoria.MarcarGravacao();
+    }
+
+    // Um registo ainda por gravar (gravação falhada ou sem aceitar as alterações) volta a ser capturado na seguinte.
+    // Os alterados e apagados ficam, para serem recusados.
+    private void LargarRegistos()
+    {
+        foreach (var entrada in ChangeTracker.Entries<RegistoAuditoria>().Where(e => e.State == EntityState.Added).ToList())
+        {
+            entrada.State = EntityState.Detached;
+        }
     }
 
     private void ValidarEscritaEmpresa(EntityEntry entrada, Empresa empresa)

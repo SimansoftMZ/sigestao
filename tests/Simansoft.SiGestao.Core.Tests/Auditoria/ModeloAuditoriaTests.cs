@@ -30,7 +30,7 @@ public class ModeloAuditoriaTests
         string[] colunas =
         [
             "Accao|100|False", "AfectadoId||True", "AutorId||True", "Correlacao||False", "Dados||False",
-            "EmpresaId||True", "Entidade|100|True", "EntidadeId||True", "Id||False", "Ip|45|True",
+            "EmpresaId||True", "EntidadeId||True", "Entidade|100|True", "Id||False", "Ip|45|True",
             "Momento||False", "Origem|20|False", "Versao||False",
         ];
         Assert.Equal(

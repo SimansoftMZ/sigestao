@@ -16,6 +16,7 @@ using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -28,7 +29,7 @@ public static class SiGestaoExtensions
     private const string MarcaUseSiGestao = "SiGestao:UseSiGestao";
 
     /// <summary>Regista a autenticação (Identity e tokens bearer) e o JSON da API.
-    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>); regista-se uma <c>EmpresaActual</c> por omissão se a distro não o tiver feito.</summary>
+    /// A distro regista o seu contexto (<typeparamref name="TContexto"/>); regista-se uma <c>EmpresaActual</c> e um <c>ContextoAuditoria</c> por omissão se a distro não o tiver feito.</summary>
     /// <typeparam name="TContexto">Contexto de dados da distro.</typeparam>
     /// <param name="servicos">Colecção de serviços.</param>
     /// <returns>A mesma colecção.</returns>
@@ -39,6 +40,7 @@ public static class SiGestaoExtensions
         ArgumentNullException.ThrowIfNull(servicos);
         // O contexto precisa dela para ser construído; a distro pode registar a sua antes.
         servicos.TryAddScoped<EmpresaActual>();
+        servicos.TryAddScoped<ContextoAuditoria>();
         servicos.AddScoped<SiGestaoDbContext>(sp => sp.GetRequiredService<TContexto>());
         servicos.TryAddSingleton(TimeProvider.System);
         servicos.AddAuthentication(IdentityConstants.BearerScheme)

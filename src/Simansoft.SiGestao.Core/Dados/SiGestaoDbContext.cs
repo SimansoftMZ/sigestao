@@ -3,30 +3,37 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as formas de entrar (chaves de acesso e logins externos), as datas em UTC, a versão e o isolamento entre empresas.
+/// <summary>Contexto de dados base: configura a <see cref="Empresa"/>, a numeração, a identidade (utilizadores, perfis, permissões, acessos e convites), as formas de entrar (chaves de acesso e logins externos), a auditoria, as datas em UTC, a versão e o isolamento entre empresas.
 /// A <see cref="Empresa"/> só se grava nova sem empresa activa, só se altera (nome e fuso) com ela própria activa e nunca se apaga.
-/// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».</summary>
+/// O perfil Administrador não se altera nem se apaga, e só se cria com o nome «Administrador».
+/// Um registo de auditoria não se altera nem se apaga.</summary>
 [CLSCompliant(false)]
 public abstract class SiGestaoDbContext : DbContext
 {
     private readonly EmpresaActual _empresaActual;
 
+    private readonly ContextoAuditoria _contextoAuditoria;
+
     /// <summary>Cria o contexto.</summary>
     /// <param name="opcoes">Opções do contexto.</param>
     /// <param name="empresaActual">Empresa do pedido em curso.</param>
+    /// <param name="contextoAuditoria">Autor e origem da operação em curso.</param>
     [RequiresUnreferencedCode("O EF Core não é totalmente compatível com a remoção de código (trimming).")]
     [RequiresDynamicCode("O EF Core não é totalmente compatível com NativeAOT.")]
-    protected SiGestaoDbContext(DbContextOptions opcoes, EmpresaActual empresaActual)
+    protected SiGestaoDbContext(DbContextOptions opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
         : base(opcoes)
     {
         ArgumentNullException.ThrowIfNull(empresaActual);
+        ArgumentNullException.ThrowIfNull(contextoAuditoria);
         _empresaActual = empresaActual;
+        _contextoAuditoria = contextoAuditoria;
     }
 
     /// <summary>Identificador da empresa activa, ou nulo se não houver.</summary>
@@ -57,6 +64,7 @@ public abstract class SiGestaoDbContext : DbContext
         serie.Property(s => s.Codigo).HasMaxLength(10);
         serie.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(Serie.TipoDocumento), nameof(Serie.Codigo)], "IX_Serie_Empresa_Tipo_Codigo").IsUnique();
         modelBuilder.EntidadeDeEmpresa<ContadorSerie>(this)
+            .ForaDaAuditoria()
             .ReferenciaDeEmpresa<ContadorSerie, Serie>(c => c.SerieId, DeleteBehavior.Restrict, navegacaoInversa: s => s.Contadores)
             .HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(ContadorSerie.SerieId), nameof(ContadorSerie.Ano)], "IX_ContadorSerie_Serie_Ano")
             .IsUnique();
@@ -66,8 +74,10 @@ public abstract class SiGestaoDbContext : DbContext
             u.Property(x => x.Nome).HasMaxLength(200);
             u.Property(x => x.Email).HasMaxLength(256);
             u.Property(x => x.EmailNormalizado).HasMaxLength(256);
-            u.Property(x => x.HashPalavraPasse).HasMaxLength(500);
-            u.Property(x => x.CarimboSeguranca).HasMaxLength(100);
+            u.Property(x => x.HashPalavraPasse).HasMaxLength(500).OcultoNaAuditoria();
+            u.Property(x => x.CarimboSeguranca).HasMaxLength(100).OcultoNaAuditoria();
+            u.Property(x => x.TentativasFalhadas).ForaDaAuditoria();
+            u.Property(x => x.BloqueadoAte).ForaDaAuditoria();
             u.HasIndex(x => x.EmailNormalizado, "IX_Utilizador_EmailNormalizado").IsUnique();
         });
         var perfil = modelBuilder.EntidadeDeEmpresa<Perfil>(this);
@@ -79,6 +89,7 @@ public abstract class SiGestaoDbContext : DbContext
         permissao.HasIndex([nameof(EntidadeDeEmpresa.EmpresaId), nameof(PerfilPermissao.PerfilId), nameof(PerfilPermissao.Permissao)], "IX_PerfilPermissao_PerfilPerm").IsUnique();
         var acesso = modelBuilder.EntidadeDeEmpresa<Acesso>(this)
             .ReferenciaDeEmpresa<Acesso, Perfil>(a => a.PerfilId, DeleteBehavior.Restrict);
+        acesso.Property(a => a.UtilizadorId).AfectaUtilizador();
         acesso.HasOne<Utilizador>().WithMany().HasForeignKey(a => a.UtilizadorId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_Acesso_Utilizador");
@@ -98,6 +109,9 @@ public abstract class SiGestaoDbContext : DbContext
             c.Property(x => x.Aaguid).HasMaxLength(16);
             c.Property(x => x.Transportes).HasMaxLength(200);
             c.Property(x => x.Nome).HasMaxLength(100);
+            c.Property(x => x.UtilizadorId).AfectaUtilizador();
+            c.Property(x => x.Contador).ForaDaAuditoria();
+            c.Property(x => x.UltimaUtilizacaoEm).ForaDaAuditoria();
             c.HasOne<Utilizador>().WithMany().HasForeignKey(x => x.UtilizadorId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("FK_ChaveAcesso_Utilizador");
@@ -109,10 +123,26 @@ public abstract class SiGestaoDbContext : DbContext
             l.Property(x => x.Fornecedor).HasMaxLength(20);
             l.Property(x => x.ChaveFornecedor).HasMaxLength(1024);
             l.Property(x => x.Email).HasMaxLength(256);
+            l.Property(x => x.UtilizadorId).AfectaUtilizador();
+            l.Property(x => x.UltimaUtilizacaoEm).ForaDaAuditoria();
             l.HasOne<Utilizador>().WithMany().HasForeignKey(x => x.UtilizadorId)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("FK_LoginExterno_Utilizador");
             l.HasIndex(x => new { x.Fornecedor, x.ChaveFornecedor }, "IX_LoginExterno_Chave").IsUnique();
+        });
+        modelBuilder.Entity<RegistoAuditoria>(r =>
+        {
+            r.Property(x => x.Id).ValueGeneratedNever();
+            r.Property(x => x.Origem).HasMaxLength(20);
+            r.Property(x => x.Ip).HasMaxLength(45);
+            r.Property(x => x.Accao).HasMaxLength(100);
+            r.Property(x => x.Entidade).HasMaxLength(100);
+            r.Property(x => x.Dados).TextoLivre();
+            r.HasIndex(x => new { x.EmpresaId, x.Momento }, "IX_RegAud_Empresa_Momento");
+            r.HasIndex(x => new { x.AfectadoId, x.Momento }, "IX_RegAud_Afectado_Momento");
+            r.HasIndex(x => x.EntidadeId, "IX_RegAud_Entidade");
+            r.HasQueryFilter(ModeloExtensions.FiltroEmpresa, x => x.EmpresaId == EmpresaActualId);
+            r.ForaDaAuditoria();
         });
     }
 
@@ -151,6 +181,11 @@ public abstract class SiGestaoDbContext : DbContext
             if (entrada is { Entity: Serie, State: EntityState.Modified or EntityState.Deleted })
             {
                 throw new InvalidOperationException("Uma série de numeração não se altera nem se apaga.");
+            }
+
+            if (entrada is { Entity: RegistoAuditoria, State: EntityState.Modified or EntityState.Deleted })
+            {
+                throw new InvalidOperationException("Um registo de auditoria não se altera nem se apaga.");
             }
 
             if (entrada is { Entity: ContadorSerie, State: EntityState.Deleted })
@@ -192,6 +227,8 @@ public abstract class SiGestaoDbContext : DbContext
                 versao.CurrentValue = (int)versao.OriginalValue! + 1;
             }
         }
+
+        _contextoAuditoria.MarcarGravacao();
     }
 
     private void ValidarEscritaEmpresa(EntityEntry entrada, Empresa empresa)

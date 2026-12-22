@@ -4,11 +4,12 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015), e as escritas em lote sobre séries e contadores de numeração (ExecuteDelete; ExecuteUpdate, salvo só a <c>Versao</c> da série; ADR 0018).</summary>
+/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015), e as escritas em lote sobre séries e contadores de numeração (ExecuteDelete; ExecuteUpdate, salvo só a <c>Versao</c> da série; ADR 0018) e sobre registos de auditoria (ADR 0024).</summary>
 internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 {
     internal static readonly IsolamentoInterceptor Instancia = new();
@@ -22,7 +23,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         var visitante = new Visitante();
         visitante.Visit(queryExpression);
 
-        if (visitante.RecusaNumeracao is { } recusa)
+        if (visitante.RecusaPorTipo is { } recusa)
         {
             throw new InvalidOperationException(recusa);
         }
@@ -89,7 +90,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 
         public bool FormaDesconhecida { get; private set; }
 
-        public string? RecusaNumeracao { get; private set; }
+        public string? RecusaPorTipo { get; private set; }
 
         protected override Expression VisitMethodCall(MethodCallExpression no)
         {
@@ -100,12 +101,12 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                 {
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteDelete):
                         EscritaEmLote = true;
-                        RecusaNumeracao ??= RecusaDaNumeracao(metodo, soVersao: false);
+                        RecusaPorTipo ??= RecusaDoTipo(metodo, soVersao: false);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteUpdate):
                         EscritaEmLote = true;
                         AtribuiEmpresaId |= TocaEmpresaId(no, out var soVersao);
-                        RecusaNumeracao ??= RecusaDaNumeracao(metodo, soVersao);
+                        RecusaPorTipo ??= RecusaDoTipo(metodo, soVersao);
                         FormaDesconhecida |= !FonteSemProjeccao(no.Arguments[0]);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
@@ -120,8 +121,8 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             return base.VisitMethodCall(no);
         }
 
-        // O TSource do ExecuteDelete/ExecuteUpdate é o tipo das linhas escritas; um tipo base da série ou do contador também conta.
-        private static string? RecusaDaNumeracao(MethodInfo metodo, bool soVersao)
+        // O TSource do ExecuteDelete/ExecuteUpdate é o tipo das linhas escritas; um tipo base da série, do contador ou do registo de auditoria também conta.
+        private static string? RecusaDoTipo(MethodInfo metodo, bool soVersao)
         {
             var tipo = metodo.GetGenericArguments()[0];
             if (tipo.IsAssignableFrom(typeof(Serie)))
@@ -131,8 +132,13 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                     : "Uma série de numeração não se altera nem se apaga; em lote só se actualiza a Versao.";
             }
 
-            return tipo.IsAssignableFrom(typeof(ContadorSerie))
-                ? "Um contador de série não se altera nem se apaga em lote."
+            if (tipo.IsAssignableFrom(typeof(ContadorSerie)))
+            {
+                return "Um contador de série não se altera nem se apaga em lote.";
+            }
+
+            return tipo.IsAssignableFrom(typeof(RegistoAuditoria))
+                ? "Um registo de auditoria não se altera nem se apaga."
                 : null;
         }
 

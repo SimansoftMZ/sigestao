@@ -5,6 +5,7 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 using Simansoft.SiGestao.Core.Dados;
 
@@ -75,7 +76,8 @@ internal static class EscritorDados
             }
             else
             {
-                if (metadados.GetElementType() is not null)
+                // Um valor gerado pela base ainda não existe quando se captura: registaria um valor falso.
+                if (metadados.GetElementType() is not null || metadados.ValueGenerated != ValueGenerated.Never)
                 {
                     throw Recusa(entrada, nome);
                 }
@@ -92,7 +94,21 @@ internal static class EscritorDados
 
                 void Valor(string lado, object? valor)
                 {
-                    if (!TentarEscrever(json, lado, conversor is null ? valor : conversor.ConvertToProvider(valor)))
+                    if (conversor is not null)
+                    {
+                        try
+                        {
+                            valor = conversor.ConvertToProvider(valor);
+                        }
+                        catch (ArgumentException excepcao)
+                        {
+                            // Sem a captura, era o EF a converter ao gravar e saía DbUpdateException: mantém o contrato.
+                            throw new DbUpdateException(
+                                $"Não foi possível converter a propriedade '{nome}' da entidade '{entrada.Metadata.ClrType.Name}'.", excepcao);
+                        }
+                    }
+
+                    if (!TentarEscrever(json, lado, valor))
                     {
                         throw Recusa(entrada, nome);
                     }
@@ -142,8 +158,14 @@ internal static class EscritorDados
             case ulong numero:
                 json.WriteNumber(nome, numero);
                 break;
+            case float numero when !float.IsFinite(numero):
+                json.WriteString(nome, numero.ToString(CultureInfo.InvariantCulture));
+                break;
             case float numero:
                 json.WriteNumber(nome, numero);
+                break;
+            case double numero when !double.IsFinite(numero):
+                json.WriteString(nome, numero.ToString(CultureInfo.InvariantCulture));
                 break;
             case double numero:
                 json.WriteNumber(nome, numero);

@@ -102,8 +102,8 @@ public partial class OpenApiTests
         using var documento = await host.LerDocumentoAsync();
 
         Assert.Empty(HostComunidade.VerificarDocumentacao(documento));
-        Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Entrar, "post")));
-        Assert.Equal([200, 400, 401, 415, 429], Estados(Operacao(documento, Renovar, "post")));
+        Assert.Equal([200, 400, 401, 413, 415, 429], Estados(Operacao(documento, Entrar, "post")));
+        Assert.Equal([200, 400, 401, 413, 415, 429], Estados(Operacao(documento, Renovar, "post")));
         Assert.Equal([200, 429], Estados(Operacao(documento, Metodos, "get")));
         Assert.Equal([200, 400, 401, 403], Estados(Operacao(documento, Eu, "get")));
         Assert.Equal([200, 400, 401, 403, 409, 415], Estados(Operacao(documento, MudarPalavraPasse, "post")));
@@ -122,7 +122,7 @@ public partial class OpenApiTests
         var casos = new (string Caminho, string Metodo, int[] Estados)[]
         {
             (ChavesAcesso + "/opcoes", "post", [200, 400, 401, 403, 404, 409]),
-            (ChavesAcesso, "post", [201, 400, 401, 403, 404, 409, 415]),
+            (ChavesAcesso, "post", [201, 400, 401, 403, 404, 409, 415, 429]),
             (ChavesAcesso, "get", [200, 400, 401, 403, 404]),
             (ChavesAcesso + "/{id}", "put", [200, 400, 401, 403, 404, 409, 415]),
             (ChavesAcesso + "/{id}", "delete", [200, 400, 401, 403, 404, 409]),
@@ -191,9 +191,9 @@ public partial class OpenApiTests
         var casos = new (string Caminho, int[] Estados)[]
         {
             (EntrarChaveAcesso + "/opcoes", [200, 404, 429]),
-            (EntrarChaveAcesso, [200, 400, 401, 404, 415, 429]),
+            (EntrarChaveAcesso, [200, 400, 401, 404, 413, 415, 429]),
             ("/v1/seguranca/autenticacao/externo/nonce", [200, 404, 429]),
-            ("/v1/seguranca/autenticacao/externo", [200, 202, 400, 401, 404, 409, 415, 429, 503]),
+            ("/v1/seguranca/autenticacao/externo", [200, 202, 400, 401, 404, 409, 413, 415, 429, 503]),
         };
         foreach (var (caminho, estados) in casos)
         {
@@ -614,6 +614,7 @@ public partial class OpenApiTests
     [InlineData(403)]
     [InlineData(404)]
     [InlineData(409)]
+    [InlineData(413)]
     [InlineData(415)]
     [InlineData(422)]
     [InlineData(500)]

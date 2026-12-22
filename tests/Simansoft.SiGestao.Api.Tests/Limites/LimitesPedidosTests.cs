@@ -75,6 +75,25 @@ public class LimitesPedidosTests
     }
 
     [Fact]
+    public void TentarRegistoChaveAcesso_31NaMesmaHora_RecusaELibertaUmaHoraDepois()
+    {
+        var relogio = new RelogioAjustavel();
+        using var limites = new LimitesPedidos(relogio, NullLogger<LimitesPedidos>.Instance);
+        for (var i = 0; i < 30; i++)
+        {
+            Assert.True(limites.TentarRegistoChaveAcesso("utilizador:a", out _));
+        }
+
+        var recusado = limites.TentarRegistoChaveAcesso("utilizador:a", out var esperar);
+
+        Assert.False(recusado);
+        Assert.True(esperar > TimeSpan.Zero);
+        Assert.True(limites.TentarRegistoChaveAcesso("utilizador:b", out _));
+        relogio.Agora = relogio.Agora.AddHours(1).AddSeconds(1);
+        Assert.True(limites.TentarRegistoChaveAcesso("utilizador:a", out _));
+    }
+
+    [Fact]
     public void RegistosConcluidos_LimiteDasOpcoes_RecusaEDepoisDe24HorasLiberta()
     {
         var relogio = new RelogioAjustavel();

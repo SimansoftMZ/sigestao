@@ -73,6 +73,8 @@ dotnet ef migrations add FusoEmpresa --startup-project src/Simansoft.SiGestao.Co
 
 As empresas que já existiam ficam com `Fuso` vazio. O `Hoje` delas lança excepção até o fuso ser definido com um identificador IANA válido.
 
+A tabela `RegistoAuditoria` entrou numa migração seguinte, `Auditoria`, gerada com o mesmo comando e o nome trocado; ver [Auditoria](#auditoria).
+
 ## Configuração: SGBD e cadeia de ligação
 
 O host lê duas chaves obrigatórias (as da Data Protection, opcionais, estão em [API HTTP e OpenAPI](#api-http-e-openapi)):
@@ -448,6 +450,13 @@ O mesmo vale para os utilizadores e os acessos: os acessos das empresas do `Demo
 
 ## Opções do contexto
 
+O construtor do contexto da distro recebe as opções, a `EmpresaActual` e o `ContextoAuditoria`, e passa-os à base. O `ContextoAuditoria` é obrigatório, e o `AddSiGestao` regista-o por âmbito; a distro não o cria:
+
+```csharp
+public MeuContexto(DbContextOptions<MeuContexto> opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
+    : base(opcoes, empresaActual, contextoAuditoria) { }
+```
+
 As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `SiGestaoDbContext` está selado: a distro não o pode sobrepor. O `IsolamentoInterceptor` é sempre acrescentado por ele, quer as opções venham do host quer da fábrica.
 
 - **No host, por `AddDbContext`.** O `Comandos.RegistarServicos` regista a `EmpresaActual` (âmbito por pedido), o contexto com `Sgbd.Configurar` no lambda das opções, o `TimeProvider.System` (singleton) e o `Numerador` (âmbito por pedido). A distro acrescenta as suas opções no mesmo lambda, e uma distro própria regista o `TimeProvider.System` e o `Numerador` do mesmo modo:
@@ -469,8 +478,28 @@ Não se chama `UseNpgsql` ou `UseSqlServer` à parte: o `Sgbd.Configurar` já es
 Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`, porque a estratégia com repetição não aceita transacções abertas pelo utilizador fora dela. A transacção em que se numera, e a chamada ao `Semeador.SemearAsync`, ficam dentro do corpo, que se repete por inteiro; por isso os contextos criam-se dentro do corpo. Um `semear` com repetição automática, em que `catalogo` é o `CatalogoPermissoes` do host e `calcularHash` é a função que o `semear` do host passa (nula num cenário sem utilizadores):
 
 ```csharp
+var auditoria = ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>(); // o do âmbito do comando
 var estrategia = contexto.Database.CreateExecutionStrategy();
-await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), cenario, catalogo, calcularHash));
+await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual, auditoria), cenario, catalogo, calcularHash));
+```
+
+## Auditoria
+
+A tabela `RegistoAuditoria` guarda quem fez o quê e quando. Só se acrescenta: nunca se altera nem se apaga (ADR 0024). A captura automática ainda não existe; chega na fase 2 da auditoria, e até lá nenhum código de produção grava registos.
+
+As marcas seguintes dizem à auditoria o que fazer com cada parte do modelo. As entidades da base já vêm marcadas; a distro e os módulos marcam as suas, na configuração de cada entidade. Só produzem efeito com a captura da fase 2:
+
+- `ForaDaAuditoria()`: a entidade ou a propriedade não entra na auditoria. Usa-se em contadores e datas de última utilização.
+- `OcultoNaAuditoria()`: a propriedade é um segredo. A auditoria regista que mudou, sem o valor. Existe para propriedades e para propriedades de tipos complexos.
+- `AfectaUtilizador()`: a propriedade `Guid` ou `Guid?` que diz o utilizador afectado pela alteração, como o `UtilizadorId` de um acesso. Com outro tipo, lança `InvalidOperationException`.
+
+```csharp
+modelBuilder.Entity<Terminal>(t => // uma entidade da distro
+{
+    t.Property(x => x.ChaveSecreta).HasMaxLength(500).OcultoNaAuditoria();
+    t.Property(x => x.UltimaUtilizacaoEm).ForaDaAuditoria();
+    t.Property(x => x.UtilizadorId).AfectaUtilizador();
+});
 ```
 
 ## Testes

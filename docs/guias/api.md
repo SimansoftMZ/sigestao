@@ -78,6 +78,7 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 
 - o contexto da distro também como `SiGestaoDbContext`, no mesmo âmbito;
 - a `EmpresaActual`, com `TryAddScoped`: só se a distro não a tiver registado antes;
+- o `ContextoAuditoria`, com `TryAddScoped`, ao lado da `EmpresaActual`: só se a distro não o tiver registado antes;
 - `TimeProvider.System`, só se a distro não tiver registado outro;
 - os limites de pedidos por IP (`AddRateLimiter`, com as políticas `publico` e `autenticacao`, e o `LimitesPedidos`, em memória; ver [Limites de pedidos](#limites-de-pedidos));
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;

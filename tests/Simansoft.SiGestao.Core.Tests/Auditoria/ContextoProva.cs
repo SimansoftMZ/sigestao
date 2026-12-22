@@ -73,6 +73,13 @@ public sealed class ContextoProva(DbContextOptions<ContextoProva> opcoes, Empres
         modelBuilder.EntidadeDeEmpresa<EntidadeColeccaoComplexa>(this)
             .ComplexCollection(e => e.Itens, i => i.ToJson());
         modelBuilder.EntidadeDeEmpresa<EntidadeOpcional>(this).ComplexProperty(e => e.Extra);
+
+        // Valores que a base pode gerar.
+        modelBuilder.EntidadeDeEmpresa<EntidadeGerada>(this).Property(e => e.Numero).ValueGeneratedOnAdd();
+        modelBuilder.EntidadeDeEmpresa<EntidadeValorPorOmissao>(this).Property(e => e.Numero).HasDefaultValue(7);
+        var marcada = modelBuilder.EntidadeDeEmpresa<EntidadeGeradaMarcada>(this);
+        marcada.Property(e => e.Fora).ValueGeneratedOnAdd().ForaDaAuditoria();
+        marcada.Property(e => e.Oculto).HasDefaultValue(7).OcultoNaAuditoria();
     }
 }
 
@@ -187,4 +194,23 @@ public class EntidadeColeccaoComplexa : EntidadeDeEmpresa
 public class EntidadeOpcional : EntidadeDeEmpresa
 {
     public InteriorProva? Extra { get; set; }
+}
+
+public class EntidadeGerada : EntidadeDeEmpresa
+{
+    public int Numero { get; set; }
+}
+
+public class EntidadeValorPorOmissao : EntidadeDeEmpresa
+{
+    public int Numero { get; set; }
+}
+
+public class EntidadeGeradaMarcada : EntidadeDeEmpresa
+{
+    public string Nome { get; set; } = "A";
+
+    public int Fora { get; set; }
+
+    public int Oculto { get; set; }
 }

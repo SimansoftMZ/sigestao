@@ -25,13 +25,23 @@ public class EscritorDadosTests
         Coleccao,
         ColeccaoComplexa,
         ComplexaOpcional,
+        GeradaNaInsercao,
+        ValorPorOmissao,
     }
 
     public static IEnumerable<TheoryDataRow<string, SemRegisto>> CasosSemRegisto =>
         Sgbds.Com(SemRegisto.SoCamposFora, SemRegisto.UpdateComValoresIguais);
 
     public static IEnumerable<TheoryDataRow<string, Recusado>> CasosRecusados =>
-        Sgbds.Com(Recusado.TipoDesconhecido, Recusado.Coleccao, Recusado.ColeccaoComplexa, Recusado.ComplexaOpcional);
+        Sgbds.Com(
+            Recusado.TipoDesconhecido,
+            Recusado.Coleccao,
+            Recusado.ColeccaoComplexa,
+            Recusado.ComplexaOpcional,
+            Recusado.GeradaNaInsercao,
+            Recusado.ValorPorOmissao);
+
+    public static IEnumerable<TheoryDataRow<string, string>> CasosNaoFinitos => Sgbds.Com("NaN", "Infinity", "-Infinity");
 
     // A entidade como se tivesse sido lida da base.
     private static EntityEntry<T> Seguida<T>(ContextoProva contexto, T entidade)
@@ -167,7 +177,7 @@ public class EscritorDadosTests
 
     [Theory]
     [MemberData(nameof(CasosRecusados))]
-    public void Escrever_TipoDesconhecidoColeccaoOuComplexaOpcional_LancaNotSupportedException(string sgbd, Recusado caso)
+    public void Escrever_PropriedadeSemEscrita_LancaNotSupportedException(string sgbd, Recusado caso)
     {
         using var contexto = ContextoProva.Criar(sgbd);
         var (entrada, propriedade) = caso switch
@@ -176,12 +186,60 @@ public class EscritorDadosTests
                 (EntityEntry)contexto.Add(new EntidadeDesconhecida()), contexto.Database.IsNpgsql() ? "Endereco" : "Variante"),
             Recusado.Coleccao => (contexto.Add(new EntidadeColeccao()), "Numeros"),
             Recusado.ColeccaoComplexa => (contexto.Add(new EntidadeColeccaoComplexa()), "Itens"),
-            _ => (contexto.Add(new EntidadeOpcional()), "Extra"),
+            Recusado.ComplexaOpcional => (contexto.Add(new EntidadeOpcional()), "Extra"),
+            Recusado.GeradaNaInsercao => (contexto.Add(new EntidadeGerada()), "Numero"),
+            _ => (contexto.Add(new EntidadeValorPorOmissao()), "Numero"),
         };
 
         var excepcao = Assert.Throws<NotSupportedException>(() => Escrever(contexto, entrada));
 
         Assert.Contains(propriedade, excepcao.Message, StringComparison.Ordinal);
         Assert.Contains(entrada.Metadata.ClrType.Name, excepcao.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Provedores))]
+    public void Escrever_GeradaPelaBaseForaOuOculta_NaoRecusa(string sgbd)
+    {
+        using var contexto = ContextoProva.Criar(sgbd);
+        var entrada = contexto.Add(new EntidadeGeradaMarcada());
+
+        LeituraDados.Igual("""{"Nome":{"depois":"A"},"Oculto":{"oculto":true}}""", Escrever(contexto, entrada));
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosNaoFinitos))]
+    public void Escrever_NumeroNaoFinito_TextoNoDepoisENoAntes(string sgbd, string texto)
+    {
+        using var contexto = ContextoProva.Criar(sgbd);
+        var numero = double.Parse(texto, CultureInfo.InvariantCulture);
+        var entidade = new EntidadeTipos { Simples = (float)numero, Duplo = numero };
+
+        var criada = LeituraDados.Ler(Escrever(contexto, contexto.Add(entidade)));
+        var eliminada = contexto.Entry(entidade);
+        eliminada.State = EntityState.Unchanged;
+        eliminada.State = EntityState.Deleted;
+        var apagada = LeituraDados.Ler(Escrever(contexto, eliminada));
+
+        Assert.All(["Simples", "Duplo"], nome =>
+        {
+            Assert.Equal(texto, criada[nome]!["depois"]!.GetValue<string>());
+            Assert.Equal(texto, apagada[nome]!["antes"]!.GetValue<string>());
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(Provedores))]
+    public void Escrever_ConversorLancaArgumentException_DbUpdateExceptionSemValor(string sgbd)
+    {
+        using var contexto = ContextoProva.Criar(sgbd);
+        var entrada = contexto.Add(new EntidadeTipos { Momento = new DateTime(2031, 5, 17, 8, 9, 10, DateTimeKind.Unspecified) });
+
+        var excepcao = Assert.Throws<DbUpdateException>(() => Escrever(contexto, entrada));
+
+        Assert.IsType<ArgumentException>(excepcao.InnerException);
+        Assert.Contains(nameof(EntidadeTipos), excepcao.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(EntidadeTipos.Momento), excepcao.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("2031", excepcao.Message, StringComparison.Ordinal);
     }
 }

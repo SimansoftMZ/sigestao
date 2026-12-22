@@ -507,12 +507,7 @@ public class EntradaExternaTests(ContentoresSgbd contentores)
         {
             // Entre a leitura e a gravação, outro contexto remove o login (e soma a versão).
             var removidoEm = host.Relogio.GetUtcNow().UtcDateTime;
-            await using var ambito = host.Servicos.CreateAsyncScope();
-            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<LoginExterno>()
-                .Where(l => l.Id == login.Id)
-                .ExecuteUpdateAsync(
-                    s => s.SetProperty(l => l.RemovidoEm, (DateTime?)removidoEm).SetProperty(l => l.Versao, l => l.Versao + 1),
-                    TestContext.Current.CancellationToken);
+            await host.AlterarNaBaseAsync<LoginExterno>(login.Id, l => l.Entity.Remover(removidoEm));
         });
 
         using var resposta = await EntrarAsync(host, conta, ip: Ip);

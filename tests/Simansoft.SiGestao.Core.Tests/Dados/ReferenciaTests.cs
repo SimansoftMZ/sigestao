@@ -40,16 +40,17 @@ public class ReferenciaTests(ContentoresSgbd contentores)
         var deB = (await bd.GravarAsync(bd.B, 1))[0];
         await using (var escrita = bd.Abrir(bd.A))
         {
-            escrita.Add(new LinhaTeste { RegistoId = deA.Id });
+            escrita.Add(new RegistoFora { RegistoId = deA.Id });
             await escrita.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         await using var contexto = bd.Abrir(bd.A);
-        var idB = deB.Id;
-        await Assert.ThrowsAnyAsync<DbException>(() => contexto.Set<LinhaTeste>()
-            .ExecuteUpdateAsync(s => s.SetProperty(l => l.RegistoId, idB), TestContext.Current.CancellationToken));
+        Guid? idB = deB.Id;
+        await Assert.ThrowsAnyAsync<DbException>(() => contexto.Set<RegistoFora>()
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.RegistoId, idB), TestContext.Current.CancellationToken));
 
-        Assert.Equal(deA.Id, Assert.Single(await LerLinhasAsync(bd)).RegistoId);
+        var gravado = await contexto.Set<RegistoFora>().AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(deA.Id, gravado.RegistoId);
     }
 
     [Theory]

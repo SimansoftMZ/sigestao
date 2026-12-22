@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Testing.Contentores;
 
@@ -40,7 +41,11 @@ public sealed class BaseTeste
     }
 
     /// <summary>Abre um contexto, com os interceptores dados; sem <paramref name="empresa"/> fica sem empresa activa.</summary>
-    public ContextoTeste Abrir(Guid? empresa, params IInterceptor[] interceptores)
+    public ContextoTeste Abrir(Guid? empresa, params IInterceptor[] interceptores) =>
+        Abrir(empresa, new ContextoAuditoria(TimeProvider.System), interceptores);
+
+    /// <summary>Abre um contexto com o <see cref="ContextoAuditoria"/> dado.</summary>
+    public ContextoTeste Abrir(Guid? empresa, ContextoAuditoria contextoAuditoria, params IInterceptor[] interceptores)
     {
         var activa = new EmpresaActual();
         if (empresa is { } id)
@@ -50,7 +55,7 @@ public sealed class BaseTeste
 
         var opcoes = _contentor.Configurar(new DbContextOptionsBuilder<ContextoTeste>(), _cadeia);
         opcoes.AddInterceptors(interceptores);
-        return new ContextoTeste(opcoes.Options, activa);
+        return new ContextoTeste(opcoes.Options, activa, contextoAuditoria);
     }
 
     /// <summary>Grava registos novos como se fossem da empresa dada.</summary>

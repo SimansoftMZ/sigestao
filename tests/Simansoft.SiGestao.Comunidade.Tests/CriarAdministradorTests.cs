@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -67,7 +68,7 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
         Assert.True(codigo == 0, erro);
         NaoContem(saida + erro, palavraPasse);
         var opcoes = (await contentores.ObterAsync(sgbd, ct)).Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
-        await using (var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual()))
+        await using (var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System)))
         {
             var utilizador = await contexto.Set<Utilizador>().SingleAsync(ct);
             Assert.True(utilizador.AdministradorInstalacao);
@@ -108,7 +109,7 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
         Assert.Contains("administrador da instalação", erro);
         NaoContem(saida + erro, "palavra-passe-do-admin", "outra-palavra-passe");
         var opcoes = (await contentores.ObterAsync(sgbd, ct)).Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
-        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
+        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
         Assert.Equal(1, await contexto.Set<Utilizador>().CountAsync(ct));
     }
 

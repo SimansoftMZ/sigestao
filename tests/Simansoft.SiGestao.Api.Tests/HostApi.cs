@@ -25,6 +25,7 @@ using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -796,7 +797,7 @@ public sealed class HostApi : IAsyncDisposable
     {
         var cadeia = contentor.NovaBase();
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ContextoApiTeste>(), cadeia);
-        await using var contexto = new ContextoApiTeste(opcoes.Options, new EmpresaActual());
+        await using var contexto = new ContextoApiTeste(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
         await contexto.Database.EnsureCreatedAsync(CancellationToken.None);
         return cadeia;
     }

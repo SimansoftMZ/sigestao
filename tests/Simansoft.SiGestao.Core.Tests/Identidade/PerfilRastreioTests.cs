@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Tests.Dados;
@@ -17,7 +18,7 @@ public class PerfilRastreioTests
         var opcoes = new DbContextOptionsBuilder<ContextoTeste>()
             .UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x")
             .Options;
-        using var contexto = new ContextoTeste(opcoes, new EmpresaActual());
+        using var contexto = new ContextoTeste(opcoes, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
         var perfil = new Perfil("Contas", ["Perfis.Gerir", "Acessos.Gerir"], Catalogo);
         contexto.Attach(perfil);
         var mantida = perfil.Permissoes.Single(p => p.Permissao == "Perfis.Gerir");

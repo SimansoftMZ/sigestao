@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -47,14 +48,18 @@ internal static class PedidoMiddleware
             // Não se usa a mensagem da excepção: pode trazer partes do corpo.
             await RecusarAsync(ctx, e.StatusCode, e.StatusCode == StatusCodes.Status400BadRequest
                 ? "O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros."
-                : "O pedido não se consegue ler.");
+                : e.StatusCode == StatusCodes.Status413PayloadTooLarge ? LimiteCorpo.Mensagem : "O pedido não se consegue ler.");
             return;
         }
 
-        // O 415 do código gerado não passa por excepção.
+        // O 415 e o 413 do código gerado não passam por excepção.
         if (ctx.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType && !ctx.Response.HasStarted)
         {
             await RecusarAsync(ctx, StatusCodes.Status415UnsupportedMediaType, "O corpo do pedido tem de ser application/json.");
+        }
+        else if (ctx.Response.StatusCode == StatusCodes.Status413PayloadTooLarge && !ctx.Response.HasStarted)
+        {
+            await RecusarAsync(ctx, StatusCodes.Status413PayloadTooLarge, LimiteCorpo.Mensagem);
         }
     }
 

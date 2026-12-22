@@ -35,7 +35,7 @@ internal static class RegistoEndpoints
 
     public static void MapRegisto(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/registo").AllowAnonymous().WithTags("Segurança — Registo");
+        var grupo = v1.MapGroup("/seguranca/registo").AllowAnonymous().WithTags("Segurança — Registo").WithMetadata(LimiteCorpo.Instancia);
         grupo.MapPost(string.Empty, PedirAsync)
             .WithSummary("Pedir o registo")
             .WithDescription("Envia o link para concluir o registo ou, se o email já tem conta, um aviso; responde sempre 202, para não revelar que contas existem. No máximo 3 por hora por email.")

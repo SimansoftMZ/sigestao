@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -43,9 +44,10 @@ internal static class ChavesAcessoEndpoints
             .ExigeSessaoRecente();
         grupo.MapPost(string.Empty, RegistarAsync)
             .WithSummary("Registar uma chave de acesso")
-            .WithDescription("Valida a credencial contra o estado das opções e regista-a com o nome dado; no máximo 20 por utilizador. Exige sessão recente e avisa o utilizador por email.")
+            .WithDescription("Valida a credencial contra o estado das opções e regista-a com o nome dado; no máximo 20 por utilizador e 30 tentativas por hora. Exige sessão recente e avisa o utilizador por email.")
             .Produces<RespostaChaveAcesso>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ExigeSessaoRecente();
         grupo.MapGet(string.Empty, ListarAsync)
             .WithSummary("Listar as chaves de acesso")
@@ -103,6 +105,7 @@ internal static class ChavesAcessoEndpoints
         IDataProtectionProvider protecao,
         RegistoUsoUnico usados,
         FilaEmail fila,
+        LimitesPedidos limites,
         HttpContext http,
         CancellationToken ct)
     {
@@ -130,6 +133,12 @@ internal static class ChavesAcessoEndpoints
         catch (Exception e) when (e is CryptographicException or FormatException)
         {
             return Recusar(StatusCodes.Status400BadRequest, MensagemEstado);
+        }
+
+        // Só aqui: um pedido ou estado inválido nunca ocupa o registo de uso único; o 429 não gasta o estado.
+        if (!limites.TentarRegistoChaveAcesso($"utilizador:{utilizador.Id:N}", out var esperar))
+        {
+            return LimitesPedidos.Recusar(http, esperar);
         }
 
         if (!usados.TentarUsar(RegistoUsoUnico.PrefixoRegistoChaveAcesso, estado, validoAte))

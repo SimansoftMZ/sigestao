@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
@@ -11,6 +12,7 @@ using Microsoft.OpenApi;
 
 using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
+using Simansoft.SiGestao.Api.Limites;
 using Simansoft.SiGestao.Api.Seguranca;
 
 namespace Simansoft.SiGestao.Api;
@@ -32,6 +34,7 @@ internal static class DocumentacaoOpenApi
         ["403"] = "Sem permissão para esta operação.",
         ["404"] = "O recurso pedido não existe.",
         ["409"] = "O pedido entra em conflito com o estado actual do recurso.",
+        ["413"] = LimiteCorpo.Mensagem,
         ["415"] = "O corpo do pedido tem de ser application/json.",
         ["422"] = "O pedido está bem formado, mas os dados não são válidos.",
         ["429"] = "Demasiados pedidos; espere o tempo indicado em Retry-After.",
@@ -196,6 +199,10 @@ internal static class DocumentacaoOpenApi
         {
             await PorAsync(operacao, contexto, 400, descricao400!, ct);
             await PorAsync(operacao, contexto, 415, Descricoes["415"], ct);
+            if (metadados.OfType<IRequestSizeLimitMetadata>().Any())
+            {
+                await PorAsync(operacao, contexto, 413, Descricoes["413"], ct);
+            }
         }
     }
 

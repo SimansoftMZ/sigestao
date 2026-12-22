@@ -245,9 +245,9 @@ São nove pull requests. Se o responsável preferir menos, as fusões que não c
 | Critério 6 | 2, 6, 7 e 9 |
 | Critério 9 | ADR e glossário já na `main`; guias pelo documentador das fases |
 
-## Dúvidas e contradições
+## Dúvidas e contradições, decididas
 
-Por decidir pelo responsável; cada uma tem recomendação.
+O responsável aprovou as quinze recomendações em 2026-12-22; valem como contrato para os planos das fases.
 
 1. **O construtor do `SiGestaoDbContext`.** A especificação diz que o `SaveChanges` lê o `ContextoAuditoria` e o `TimeProvider`, mas não como lá chegam. **Recomendação:** um só parâmetro novo e obrigatório, o `ContextoAuditoria`, que recebe o `TimeProvider`. Obrigatório porque a Auditoria não se desliga (A7). É uma quebra para as distros, registada no `CHANGELOG.md`; ainda não há versão publicada. Alternativa: um parâmetro opcional, que deixaria gravar sem autor por esquecimento.
 2. **Evento pendente e as gravações do Identity.** O `UtilizadorStore` recusa gravar com outras entidades pendentes, e o evento da redefinição tem de ir na mesma gravação. **Recomendação:** o store aceita também um `RegistoAuditoria` novo. O `GestorAcessos` e o `Numerador`, que exigem um contexto sem alterações, ficam como estão: o evento regista-se depois deles, na mesma transacção.
@@ -267,6 +267,8 @@ Por decidir pelo responsável; cada uma tem recomendação.
 
 ## Interpretações
 
+Aprovadas com o plano, em 2026-12-22.
+
 1. **Enums** (por exemplo, `Convite.Estado`) saem nos `Dados` como número, porque é o valor que vai para a base.
 2. **`Dados` de uma `ChaveAcesso`:** `ComCopia` e `UtilizadorVerificado` também se gravam em cada entrada, mas só dão registo quando mudam, o que é raro e interessa saber.
 3. **`PerfilPermissao`** é uma entidade: mudar as permissões de um perfil dá um registo por permissão acrescentada ou retirada, quando o contexto segue as linhas. A cascata da base ao apagar o perfil não dá registos, como a especificação diz.
@@ -276,7 +278,7 @@ Por decidir pelo responsável; cada uma tem recomendação.
 
 - **O que já está provado.** Uma prova descartável de 2026-12-22 (EF Core 11.0.0, SQL Server e Npgsql, com `ToQueryString()` e sem ligação à base) mostrou que as anotações próprias se lêem no modelo em execução, que o interceptor as consulta pelo contexto, que as propriedades complexas indicam o que mudou e que a condição do cursor com `Guid` se traduz nos dois provedores. Falta prová-lo contra bases reais (fases 2, 3 e 8).
 - **AOT.** A captura lê valores pelo `ChangeTracker` e pelos conversores, em `object`. Com um aviso `IL2xxx` ou `IL3xxx`, a fase pára e volta ao responsável, sem supressões.
-- **Trabalho em curso nos mesmos ficheiros.** A robustez da autenticação, noutra sessão, pode tocar no `UtilizadorStore` e nos endpoints das fases 5 a 7. O issue [#157](https://github.com/SimansoftMZ/sigestao/issues/157) (um `LoginExterno` sujo que fica no contexto depois de um conflito) interessa à fase 7: gravar um evento nesse contexto gravaria também o login. Se não estiver fechado até lá, a fase limpa o contexto antes.
+- **Trabalho em curso nos mesmos ficheiros.** A robustez da autenticação, noutra sessão, pode tocar no `UtilizadorStore` e nos endpoints das fases 5 a 7. Por isso integra-se antes delas; as fases 1 a 4 não esperam. O issue [#157](https://github.com/SimansoftMZ/sigestao/issues/157) (um `LoginExterno` sujo que fica no contexto depois de um conflito) interessa à fase 7: gravar um evento nesse contexto gravaria também o login. Se não estiver fechado até lá, a fase limpa o contexto antes.
 - **Tempo do CI.** Cada gravação passa a fazer mais inserções em todos os testes. Se a fase 2 aumentar de forma notória o tempo actual, o plano diz como o reduzir.
 - **Tamanho.** A fase 2 é a de maior risco, e a 3 e a 7 as de mais ficheiros. Se um plano não couber num `/fluxo`, divide-se antes de começar (na 7, a chave de acesso de um lado, o fornecedor, o registo e o convite do outro) e o responsável é avisado.
 - **Nova tentativa e autor.** As operações com estratégia de execução repetem-se por inteiro. Nas contas novas, o `AutorId` tem de voltar a nulo no início de cada tentativa; a fase 7 prova-o com uma falha no commit.

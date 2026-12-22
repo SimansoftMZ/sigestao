@@ -18,6 +18,12 @@ public static class ModeloExtensions
     /// <summary>Nome da anotação que marca um texto sem limite de tamanho.</summary>
     public const string AnotacaoTextoLivre = "SiGestao:TextoLivre";
 
+    internal const string AnotacaoForaDaAuditoria = "SiGestao:ForaDaAuditoria";
+
+    internal const string AnotacaoOcultoNaAuditoria = "SiGestao:OcultoNaAuditoria";
+
+    internal const string AnotacaoAfectaUtilizador = "SiGestao:AfectaUtilizador";
+
     private const string NomeEmpresaId = nameof(global::Simansoft.SiGestao.Core.Dados.EntidadeDeEmpresa.EmpresaId);
 
     private const DynamicallyAccessedMemberTypes MembrosDoModelo =
@@ -48,6 +54,63 @@ public static class ModeloExtensions
     {
         ExigirTexto<T>();
         return propriedade.HasAnnotation(AnotacaoTextoLivre, true);
+    }
+
+    /// <summary>Deixa a entidade fora da auditoria.</summary>
+    /// <param name="entidade">Entidade a marcar.</param>
+    /// <returns>O mesmo construtor, para encadear.</returns>
+    /// <typeparam name="T">Tipo da entidade.</typeparam>
+    [CLSCompliant(false)]
+    public static EntityTypeBuilder<T> ForaDaAuditoria<[DynamicallyAccessedMembers(MembrosDoModelo)] T>(this EntityTypeBuilder<T> entidade)
+        where T : class =>
+        entidade.HasAnnotation(AnotacaoForaDaAuditoria, true);
+
+    /// <summary>Deixa a propriedade fora da auditoria.</summary>
+    /// <param name="propriedade">Propriedade a marcar.</param>
+    /// <returns>A mesma propriedade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da propriedade.</typeparam>
+    [CLSCompliant(false)]
+    public static PropertyBuilder<T> ForaDaAuditoria<T>(this PropertyBuilder<T> propriedade) =>
+        propriedade.HasAnnotation(AnotacaoForaDaAuditoria, true);
+
+    /// <summary>Deixa a propriedade de um tipo complexo fora da auditoria.</summary>
+    /// <param name="propriedade">Propriedade a marcar.</param>
+    /// <returns>A mesma propriedade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da propriedade.</typeparam>
+    [CLSCompliant(false)]
+    public static ComplexTypePropertyBuilder<T> ForaDaAuditoria<T>(this ComplexTypePropertyBuilder<T> propriedade) =>
+        propriedade.HasAnnotation(AnotacaoForaDaAuditoria, true);
+
+    /// <summary>Marca a propriedade como segredo: a auditoria regista que mudou, sem o valor.</summary>
+    /// <param name="propriedade">Propriedade a marcar.</param>
+    /// <returns>A mesma propriedade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da propriedade.</typeparam>
+    [CLSCompliant(false)]
+    public static PropertyBuilder<T> OcultoNaAuditoria<T>(this PropertyBuilder<T> propriedade) =>
+        propriedade.HasAnnotation(AnotacaoOcultoNaAuditoria, true);
+
+    /// <summary>Marca a propriedade de um tipo complexo como segredo: a auditoria regista que mudou, sem o valor.</summary>
+    /// <param name="propriedade">Propriedade a marcar.</param>
+    /// <returns>A mesma propriedade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da propriedade.</typeparam>
+    [CLSCompliant(false)]
+    public static ComplexTypePropertyBuilder<T> OcultoNaAuditoria<T>(this ComplexTypePropertyBuilder<T> propriedade) =>
+        propriedade.HasAnnotation(AnotacaoOcultoNaAuditoria, true);
+
+    /// <summary>Marca a propriedade como o identificador do utilizador afectado pelas alterações à entidade.</summary>
+    /// <param name="propriedade">Propriedade a marcar.</param>
+    /// <returns>A mesma propriedade, para encadear.</returns>
+    /// <typeparam name="T">Tipo da propriedade; tem de ser <see cref="Guid"/> ou <see cref="Guid"/> anulável.</typeparam>
+    /// <exception cref="InvalidOperationException">A propriedade não é um <see cref="Guid"/>.</exception>
+    [CLSCompliant(false)]
+    public static PropertyBuilder<T> AfectaUtilizador<T>(this PropertyBuilder<T> propriedade)
+    {
+        if (typeof(T) != typeof(Guid) && typeof(T) != typeof(Guid?))
+        {
+            throw new InvalidOperationException($"AfectaUtilizador só se aplica a propriedades Guid, não a '{typeof(T).Name}'.");
+        }
+
+        return propriedade.HasAnnotation(AnotacaoAfectaUtilizador, true);
     }
 
     /// <summary>Configura uma entidade de empresa: filtro «Empresa», chave estrangeira sem cascata e chave alternativa <c>(EmpresaId, Id)</c>.</summary>

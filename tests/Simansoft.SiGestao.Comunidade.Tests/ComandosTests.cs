@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -40,7 +41,7 @@ public class ComandosTests(ContentoresSgbd contentores)
 
         Assert.True(codigo == 0, erro.ToString());
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
-        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
+        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
         var migracoes = await contexto.Database.GetAppliedMigrationsAsync(ct);
         using var desenho = new ComunidadeDesignTimeFactory().CreateDbContext([sgbd]);
         Assert.Equal(desenho.Database.GetMigrations(), migracoes);
@@ -62,6 +63,8 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(0, await contexto.Set<ChaveAcesso>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<LoginExterno>().CountAsync(ct));
         Assert.Equal(sgbd == ContentoresSgbd.PostgreSql ? "bytea" : "varbinary", await TipoDaColunaAsync(contexto, "LoginExterno", "ChaveFornecedor", ct));
+        Assert.Contains(migracoes, m => m.EndsWith("_Auditoria", StringComparison.Ordinal));
+        Assert.Equal(0, await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
     }
 
     private static async Task<string?> TipoDaColunaAsync(DbContext contexto, string tabela, string coluna, CancellationToken ct)

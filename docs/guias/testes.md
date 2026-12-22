@@ -231,7 +231,7 @@ O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador
 O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre o `TestServer` (`Microsoft.AspNetCore.TestHost`). Não sobe a Comunidade nem usa o `Mvc.Testing`: cada teste monta o seu host com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`.
 
 - **`Sgbds`:** as linhas de `Theory` por SGBD, como no `Core.Tests`. `Sgbds.Todos` dá PostgreSQL e SQL Server; `Sgbds.Com(...)` cruza-as com outros valores. As linhas levam o trait `Sgbd`. A fixture `ContentoresSgbd` declara-se no próprio `Sgbds.cs`.
-- **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções e a `EmpresaActual`.
+- **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções, a `EmpresaActual` e o `ContextoAuditoria`.
 - **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd, configurar?, repeticao = false, baseNova = false, email = false)` monta-o com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`, e arranca-o. Regista a permissão de teste `Teste.Ler` (`AddPermissoes`) e o `ContadorComandos`.
   - `configurar` regista serviços a mais. Os `IInterceptor` registados nele juntam-se às opções do contexto: é assim que um teste arma o `AntesDeGravar` ou o `FalhaGravacao`.
   - `repeticao` liga `EnableRetryOnFailure` no provedor, como o `AbrirComRepeticao` do `SemearTests`. Sem ele, o contexto configura-se com `ContentorSgbd.Configurar`.

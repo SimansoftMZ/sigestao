@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 
 namespace Simansoft.SiGestao.Core.Tests.Dados;
 
-public sealed class ContextoTeste(DbContextOptions<ContextoTeste> opcoes, EmpresaActual empresaActual)
-    : SiGestaoDbContext(opcoes, empresaActual)
+public sealed class ContextoTeste(DbContextOptions<ContextoTeste> opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
+    : SiGestaoDbContext(opcoes, empresaActual, contextoAuditoria)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

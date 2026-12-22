@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Tests.Dados;
@@ -15,7 +16,7 @@ public class ModeloIdTests
         var opcoes = new DbContextOptionsBuilder<ContextoTeste>()
             .UseNpgsql("Host=localhost;Database=sem_ligacao;Username=x;Password=x")
             .Options;
-        using var contexto = new ContextoTeste(opcoes, new EmpresaActual());
+        using var contexto = new ContextoTeste(opcoes, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
 
         var entidades = contexto.Model.GetEntityTypes().Where(t => typeof(Entidade).IsAssignableFrom(t.ClrType)).ToList();
 

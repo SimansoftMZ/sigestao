@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -98,6 +99,24 @@ public class SiGestaoExtensionsTests
         Assert.NotSame(base1, base2);
         Assert.NotNull(primeiro.ServiceProvider.GetRequiredService<UserManager<Utilizador>>());
         Assert.NotNull(primeiro.ServiceProvider.GetRequiredService<SignInManager<Utilizador>>());
+    }
+
+    [Fact]
+    public void AddSiGestao_ContextoAuditoria_UmPorAmbito()
+    {
+        var servicos = new ServiceCollection();
+        servicos.AddLogging();
+        servicos.AddSiGestao<ContextoApiTeste>();
+        using var fornecedor = servicos.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var primeiro = fornecedor.CreateScope();
+        using var segundo = fornecedor.CreateScope();
+
+        var contexto1 = primeiro.ServiceProvider.GetRequiredService<ContextoAuditoria>();
+        var contexto2 = segundo.ServiceProvider.GetRequiredService<ContextoAuditoria>();
+
+        Assert.Same(contexto1, primeiro.ServiceProvider.GetRequiredService<ContextoAuditoria>());
+        Assert.NotSame(contexto1, contexto2);
+        Assert.NotEqual(contexto1.Correlacao, contexto2.Correlacao);
     }
 
     [Theory]

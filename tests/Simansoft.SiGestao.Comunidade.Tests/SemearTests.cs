@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
@@ -45,7 +46,7 @@ public class SemearTests(ContentoresSgbd contentores)
     {
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
         opcoes.AddInterceptors(interceptores);
-        return new ComunidadeDbContext(opcoes.Options, actual);
+        return new ComunidadeDbContext(opcoes.Options, actual, new ContextoAuditoria(TimeProvider.System));
     }
 
     [Theory]
@@ -239,7 +240,7 @@ public class SemearTests(ContentoresSgbd contentores)
             opcoes.UseSqlServer(cadeia, o => o.EnableRetryOnFailure());
         }
 
-        return new ComunidadeDbContext(opcoes.Options, actual);
+        return new ComunidadeDbContext(opcoes.Options, actual, new ContextoAuditoria(TimeProvider.System));
     }
 
     [Theory]

@@ -7,6 +7,8 @@ namespace Simansoft.SiGestao.Core.Tests.Dados;
 
 public class EscritasEmLoteTests(ContentoresSgbd contentores)
 {
+    private const string FormaDesconhecida = "Forma não reconhecida de actualização em lote; recusada.";
+
     private const string RecusaAuditada = "Numa entidade auditada, em lote só se actualiza a Versao; leia as linhas e grave pelo SaveChanges.";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -118,13 +120,16 @@ public class EscritasEmLoteTests(ContentoresSgbd contentores)
         await using var contexto = bd.Abrir(bd.A);
         var destino = bd.B;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoFora>()
+        var anonima = await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoFora>()
             .Select(r => new { r.Id, Empresa = r.EmpresaId })
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Empresa, destino), Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoFora>()
+        var nomeada = await Assert.ThrowsAsync<InvalidOperationException>(() => contexto.Set<RegistoFora>()
             .Select(r => new Projeccao { Id = r.Id, Empresa = r.EmpresaId })
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Empresa, destino), Ct));
 
+        // Só o tipo da excepção não chega: a regra das auditadas também recusa uma projecção.
+        Assert.Equal(FormaDesconhecida, anonima.Message);
+        Assert.Equal(FormaDesconhecida, nomeada.Message);
         Assert.Equal(1, (await LerForaAsync(bd)).Count(r => r.EmpresaId == bd.A));
     }
 

@@ -13,6 +13,10 @@ Guardião de dados do siGestão. Idioma: português de Moçambique. Papel «Guar
 3. **Multi-empresa:** toda a entidade de negócio tem empresa e fica sob o filtro global.
 4. **Migrações:** existe a migração para cada provedor suportado; nenhuma apaga dados sem passo de preservação.
 5. **Numeração de documentos:** nunca `MAX + 1`.
+6. **Auditoria** (`SiGestaoDbContext.Preparar`, `Core/Auditoria/`):
+   - **«Antes» perdido:** uma alteração a entidade anexada ou feita com `Update` sem a ler antes perde o valor original, porque a captura usa os `OriginalValue`. O `UtilizadorStore.UpdateAsync` lê a linha guardada e repõe-nos; um código novo que faça o mesmo tem de o fazer também. `ExecuteUpdate` e `ExecuteDelete` não passam pelo `ChangeTracker` e não ficam auditados: confirma que não tocam em entidades auditáveis (o `IsolamentoInterceptor` recusa-os só para séries, contadores e registos de auditoria, e para o `EmpresaId`).
+   - **Segredos:** uma propriedade de segredo (palavra-passe, hash, carimbo, chave) sem `OcultoNaAuditoria()` regista o valor em claro, para sempre, porque o registo só se acrescenta. Os `byte[]` já saem como `oculto`, mas um segredo em texto precisa da marca.
+   - **Tipos fora de `Entidade`:** os que não herdam de `Entidade` (*owned*, ligações N:N automáticas) não passam pelo `Preparar`. Escapam à captura, às regras e à validação do `EmpresaId`. Aponta-os; a recusa no `VerificadorModelo` fica para um issue (ver [plano da fase 2](../../docs/planos/2026-12-22-auditoria-captura.md), dúvida 4).
 
 ## Saída
 Lista `ficheiro:linha — problema — SGBD ou cenário em que falha`. Se não há nada, «sem achados» e o que verificaste.

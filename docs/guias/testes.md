@@ -292,6 +292,21 @@ O `tests/Simansoft.SiGestao.Comunidade.Tests` confere a documentação da API no
 - **Sem segredos na saída.** O token tira-se do texto da mensagem; o teste não escreve token, palavra-passe nem email na saída. O `Seguranca=Nenhuma` só existe na configuração do teste.
 - **Limite de pedidos.** O host faz só dois pedidos `publico` (o limite é de 10 por minuto e por IP), e o relógio não avança, para o JWT não expirar.
 
+## Registos de auditoria
+
+Os registos de um teste lêem-se sem o filtro «Empresa», porque os de utilizadores não têm empresa e os de outra empresa ficariam de fora:
+
+```csharp
+var registos = await contexto.Set<RegistoAuditoria>()
+    .IgnoreQueryFilters()
+    .AsNoTracking()
+    .Where(r => r.Correlacao == auditoria.Correlacao)
+    .ToListAsync(ct);
+```
+
+- **Pela correlação.** `Correlacao` é a do `ContextoAuditoria` que o teste criou, e junta os registos de todas as gravações dessa operação. Para uma entidade só, filtra-se também pelo `EntidadeId`.
+- **Os dados pelo JSON.** `Dados` é texto, e comparar o texto depende da formatação. Compara-se com `JsonNode.DeepEquals(JsonNode.Parse(registo.Dados), JsonNode.Parse(esperado))`.
+
 ## Nomes
 
 Os testes chamam-se `Metodo_Cenario_Resultado`. Cada teste verifica um só comportamento.

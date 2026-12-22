@@ -76,7 +76,8 @@ internal static class EscritorDados
             }
             else
             {
-                // Um valor gerado pela base ainda não existe quando se captura: registaria um valor falso.
+                // Um valor gerado pela base ainda não existe quando se captura a criação: registaria um valor falso.
+                // Recusa-se em todas as acções, para o modelo falhar sempre e não só ao criar.
                 if (metadados.GetElementType() is not null || metadados.ValueGenerated != ValueGenerated.Never)
                 {
                     throw Recusa(entrada, nome);

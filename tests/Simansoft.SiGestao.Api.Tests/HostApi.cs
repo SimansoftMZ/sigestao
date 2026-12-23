@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
 using Simansoft.SiGestao.Core.Auditoria;
+using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -352,23 +354,29 @@ public sealed class HostApi : IAsyncDisposable
             return resultado;
         });
 
-    /// <summary>Liga o <c>MudarPalavraPasse</c> directo na base, sem mexer no carimbo.</summary>
-    public async Task LigarMudarPalavraPasseAsync(Guid id)
+    /// <summary>Lê a entidade com tracking num âmbito novo, altera-a e grava-a pelo <c>SaveChanges</c>. O <c>CurrentValue</c> escreve no campo de apoio, sem validar nem renovar o carimbo.</summary>
+    public async Task AlterarNaBaseAsync<T>(Guid id, Action<EntityEntry<T>> alterar, Guid? empresa = null)
+        where T : Entidade
     {
+        var ct = TestContext.Current.CancellationToken;
         await using var ambito = Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.MudarPalavraPasse, true), TestContext.Current.CancellationToken);
+        if (empresa is { } activa)
+        {
+            ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(activa);
+        }
+
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        alterar(contexto.Entry(await contexto.Set<T>().AsTracking().SingleAsync(e => e.Id == id, ct)));
+        await contexto.SaveChangesAsync(ct);
     }
 
+    /// <summary>Liga o <c>MudarPalavraPasse</c> directo na base, sem mexer no carimbo.</summary>
+    public Task LigarMudarPalavraPasseAsync(Guid id) =>
+        AlterarNaBaseAsync<Utilizador>(id, u => u.Property(x => x.MudarPalavraPasse).CurrentValue = true);
+
     /// <summary>Põe o hash da palavra-passe a nulo directo na base, sem mexer no carimbo: a conta fica sem palavra-passe e os tokens continuam válidos.</summary>
-    public async Task RetirarHashNaBaseAsync(Guid id)
-    {
-        await using var ambito = Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.HashPalavraPasse, (string?)null), TestContext.Current.CancellationToken);
-    }
+    public Task RetirarHashNaBaseAsync(Guid id) =>
+        AlterarNaBaseAsync<Utilizador>(id, u => u.Property(x => x.HashPalavraPasse).CurrentValue = null);
 
     /// <summary>Grava uma chave de acesso do utilizador, com credencial única e o nome «Chave».</summary>
     public async Task<ChaveAcesso> GravarChaveAcessoAsync(Guid utilizadorId)
@@ -567,23 +575,15 @@ public sealed class HostApi : IAsyncDisposable
     }
 
     /// <summary>Marca o email como confirmado directo na base, sem mexer no carimbo.</summary>
-    public async Task ConfirmarEmailAsync(Guid id)
-    {
-        await using var ambito = Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmado, true), TestContext.Current.CancellationToken);
-    }
+    public Task ConfirmarEmailAsync(Guid id) =>
+        AlterarNaBaseAsync<Utilizador>(id, u => u.Property(x => x.EmailConfirmado).CurrentValue = true);
 
     /// <summary>Grava o hash da palavra-passe de teste no formato antigo do Identity (V2), que o hasher actual aceita mas manda refazer.</summary>
     public async Task GravarHashAntigoAsync(Guid id)
     {
         var hash = new PasswordHasher<Utilizador>(Options.Create(new PasswordHasherOptions { CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV2 }))
             .HashPassword(NovoUtilizador(), PalavraPasseDeTeste);
-        await using var ambito = Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.HashPalavraPasse, hash), TestContext.Current.CancellationToken);
+        await AlterarNaBaseAsync<Utilizador>(id, u => u.Property(x => x.HashPalavraPasse).CurrentValue = hash);
     }
 
     /// <summary>Lê o utilizador num contexto novo, sem tracking; nulo se não existir.</summary>
@@ -636,13 +636,14 @@ public sealed class HostApi : IAsyncDisposable
     }
 
     /// <summary>Bloqueia o utilizador por 15 minutos (pelo <see cref="Relogio"/>), com cinco tentativas falhadas, directo na base.</summary>
-    public async Task BloquearAsync(Guid id)
+    public Task BloquearAsync(Guid id)
     {
         var fim = Relogio.GetUtcNow().UtcDateTime.AddMinutes(15);
-        await using var ambito = Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == id)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.BloqueadoAte, fim).SetProperty(u => u.TentativasFalhadas, 5), TestContext.Current.CancellationToken);
+        return AlterarNaBaseAsync<Utilizador>(id, u =>
+        {
+            u.Property(x => x.BloqueadoAte).CurrentValue = fim;
+            u.Property(x => x.TentativasFalhadas).CurrentValue = 5;
+        });
     }
 
     /// <summary>Corpo de <c>POST /v1/seguranca/empresas</c>; os textos podem ser nulos para testar a validação.</summary>

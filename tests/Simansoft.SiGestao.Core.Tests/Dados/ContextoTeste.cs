@@ -18,5 +18,9 @@ public sealed class ContextoTeste(DbContextOptions<ContextoTeste> opcoes, Empres
             .HasIndex(["EmpresaId", "RegistoOpcionalId", "RegistoId"], "IX_LinhaTeste_Cobertura");
         modelBuilder.EntidadeDeEmpresa<RegistoTeste>(this)
             .Property(e => e.Descricao).HasMaxLength(100);
+        var fora = modelBuilder.EntidadeDeEmpresa<RegistoFora>(this)
+            .ForaDaAuditoria()
+            .ReferenciaDeEmpresa<RegistoFora, RegistoTeste>(r => r.RegistoId, DeleteBehavior.ClientSetNull);
+        fora.Property(r => r.Descricao).HasMaxLength(100);
     }
 }

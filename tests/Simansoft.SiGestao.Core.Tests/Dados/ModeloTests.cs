@@ -52,10 +52,12 @@ public class ModeloTests(ContentoresSgbd contentores)
     public async Task Ler_EmpresaQueOConstrutorRecusaria_Materializa(string sgbd)
     {
         var bd = await BaseTeste.CriarAsync(contentores, sgbd);
-        await using (var escrita = bd.Abrir(null))
+        await using (var escrita = bd.Abrir(bd.A))
         {
-            await escrita.Set<Empresa>().Where(e => e.Id == bd.A)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.Nome, ""), TestContext.Current.CancellationToken);
+            // O CurrentValue escreve no campo de apoio, sem a validação do nome.
+            var gravada = await escrita.Set<Empresa>().AsTracking().SingleAsync(e => e.Id == bd.A, TestContext.Current.CancellationToken);
+            escrita.Entry(gravada).Property(e => e.Nome).CurrentValue = "";
+            await escrita.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         await using var leitura = bd.Abrir(null);

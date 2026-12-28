@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
+using Simansoft.SiGestao.Api.Limites;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -65,6 +67,11 @@ internal static class PedidoMiddleware
 
     public static async Task TratarAsync(HttpContext ctx, RequestDelegate seguinte)
     {
+        // Antes da saída dos anónimos, que também gravam.
+        var auditoria = ctx.RequestServices.GetRequiredService<ContextoAuditoria>();
+        auditoria.Origem = OrigemAuditoria.Api;
+        auditoria.Ip = ChaveIp.Texto(ctx.Connection.RemoteIpAddress);
+
         var endpoint = ctx.GetEndpoint();
         // As exigências num endpoint anónimo recusam-se ao montar a rota (ExigenciasExtensions).
         if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
@@ -132,6 +139,9 @@ internal static class PedidoMiddleware
             await RecusarAsync(ctx, StatusCodes.Status401Unauthorized, AutenticacaoEndpoints.MensagemRenovacao);
             return;
         }
+
+        // Só com a sessão conferida: antes disto o identificador do token não vale como autor.
+        auditoria.AutorId = utilizadorId;
 
         if (utilizador.MudarPalavraPasse && !exigencias.Any(e => e.PermitePalavraPasseTemporaria))
         {

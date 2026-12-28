@@ -324,6 +324,20 @@ public class SemearTests(ContentoresSgbd contentores)
             .OrderBy(x => x)
             .ToList();
         Assert.Equal(esperados, lidos);
+
+        var registos = await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
+        foreach (var entidade in new[] { "Utilizador", "Empresa", "Perfil", "Acesso" })
+        {
+            Assert.Contains(registos, r => r.Entidade == entidade && r.Accao == "Criacao");
+        }
+
+        Assert.All(registos, r =>
+        {
+            Assert.Equal("Comando", r.Origem);
+            Assert.Null(r.AutorId);
+            Assert.Null(r.Ip);
+        });
+        Assert.Single(registos.Select(r => r.Correlacao).Distinct());
     }
 
     [Theory]

@@ -95,7 +95,7 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 1. a recusa do corpo que não se consegue ler (ver [Erros](#erros));
 2. os limites de pedidos por IP (`UseRateLimiter`), antes da autenticação, para que um pedido recusado não chegue a ler o token (ver [Limites de pedidos](#limites-de-pedidos)). Um `UseForwardedHeaders` da distro, se a houver, tem de vir antes deste passo: a chave é o IP do pedido;
 3. a autenticação: lê o token bearer, se o pedido o trouxer;
-4. o tratamento do pedido: utilizador, palavra-passe temporária, `X-Empresa`, `EmpresaActual`, `AcessoActual` e as exigências dos metadados (ver [Tratamento do pedido](#tratamento-do-pedido));
+4. o tratamento do pedido: utilizador, palavra-passe temporária, `X-Empresa`, `EmpresaActual`, `AcessoActual` e as exigências dos metadados (ver [Tratamento do pedido](#tratamento-do-pedido)), e põe na auditoria a origem `Api` e o IP do pedido, em todos os que chegam a este passo; o autor só entra depois de validada a sessão;
 5. a autorização: recusa com 401 um endpoint que exige autenticação sem utilizador autenticado.
 
 Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o routing implícito do `WebApplication` já corre antes do middleware da distro.
@@ -113,7 +113,7 @@ Chama-se antes de `MapSiGestao()`. Não se chama `UseRouting()` depois dele: o r
 
 O grupo `/v1` exige autenticação, mesmo num endpoint com uma política explícita que não a peça (o requisito de utilizador autenticado soma-se à política do endpoint). O grupo `/v1/seguranca/autenticacao` (`entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `confirmar-email`, `recuperar` e `redefinir`) tem `AllowAnonymous()`, e essa marcação ganha. A rota `POST /v1/seguranca/convites/aceitar` também é anónima: tem um grupo próprio com `AllowAnonymous()`, fora do grupo dos convites, que exige `Acessos.Gerir`. Um endpoint fora do `/v1` não herda esta regra: sem metadados fica anónimo, e com uma das exigências abaixo passa a exigir autenticação.
 
-Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária.
+Um endpoint anónimo não passa pelo tratamento do pedido: não lê o utilizador, não lê o `X-Empresa` e não aplica a palavra-passe temporária. Leva só a origem e o IP para a auditoria: o autor fica vazio, mesmo que o pedido traga um token no cabeçalho.
 
 ## Tratamento do pedido
 

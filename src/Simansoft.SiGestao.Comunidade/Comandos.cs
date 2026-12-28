@@ -193,6 +193,7 @@ public static class Comandos
         }
 
         using var ambito = app.Services.CreateScope();
+        ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>().Origem = OrigemAuditoria.Comando;
         var contexto = ambito.ServiceProvider.GetRequiredService<ComunidadeDbContext>();
         if (semear)
         {

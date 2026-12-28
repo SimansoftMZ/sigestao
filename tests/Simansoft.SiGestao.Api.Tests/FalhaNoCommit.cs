@@ -9,6 +9,9 @@ public sealed class FalhaNoCommit : DbTransactionInterceptor
 {
     private Exception? _excepcao;
 
+    /// <summary>Verdadeiro enquanto a excepção armada não rebentar num commit.</summary>
+    public bool Armada => _excepcao is not null;
+
     /// <summary>Arma a excepção para o próximo commit.</summary>
     public void Armar(Exception excepcao) => Interlocked.Exchange(ref _excepcao, excepcao);
 

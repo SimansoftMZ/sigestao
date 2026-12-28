@@ -413,6 +413,9 @@ public partial class ConvitesTests
             : new TimeoutException("Falha simulada pelo teste.");
         falha.Armar(transitoria);
 
+        // Posto só agora: o convite grava-se sem IP.
+        host.Cliente.DefaultRequestHeaders.Add(IpTeste.Cabecalho, "203.0.113.22");
+
         using var resposta = await AceitarLinkAsync(host, token);
 
         Assert.Equal(200, (int)resposta.StatusCode);
@@ -422,6 +425,20 @@ public partial class ConvitesTests
         var conta = (await LerContaAsync(host, email))!;
         Assert.Single(await host.LerAcessosAsync(c.Empresa), a => a.UtilizadorId == conta.Id);
         Assert.Equal(EstadoConvite.Aceite, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
+
+        // A falha rebentou mesmo, logo houve repetição; um CopiarDe por tentativa lançaria na segunda.
+        Assert.False(falha.Armada);
+        var doConvite = Assert.Single(await host.LerRegistosAsync(r => r.EntidadeId == convite.Id && r.Accao == "Alteracao"));
+        var registos = await host.LerRegistosAsync(r => r.Correlacao == doConvite.Correlacao);
+        Assert.Single(registos, r => r.Entidade == "Utilizador" && r.Accao == "Criacao");
+        Assert.Single(registos, r => r.Entidade == "Acesso" && r.Accao == "Criacao");
+        Assert.Single(registos, r => r.Entidade == "Convite" && r.Accao == "Alteracao");
+        Assert.All(registos, r =>
+        {
+            Assert.Equal("Api", r.Origem);
+            Assert.Equal("203.0.113.22", r.Ip);
+            Assert.Null(r.AutorId);
+        });
     }
 
     [Theory]

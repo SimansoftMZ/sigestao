@@ -518,13 +518,31 @@ public partial class RegistoTests(ContentoresSgbd contentores)
             : new TimeoutException("Falha simulada pelo teste.");
         falha.Armar(transitoria);
 
-        using var resposta = await ConcluirAsync(host, Pedido(Forjar(host, email), numeroFiscal), NovoIp());
+        var ip = NovoIp();
+
+        using var resposta = await ConcluirAsync(host, Pedido(Forjar(host, email), numeroFiscal), ip);
 
         Assert.Equal(200, (int)resposta.StatusCode);
         Assert.Equal(1, await host.ContarUtilizadoresAsync(email));
         var empresa = Assert.Single(await LerEmpresasAsync(host, numeroFiscal));
         var conta = (await LerContaAsync(host, email))!;
         Assert.Single(await host.LerAcessosAsync(empresa.Id), a => a.UtilizadorId == conta.Id);
+
+        // A falha rebentou mesmo, logo houve repetição.
+        Assert.False(falha.Armada);
+        var daEmpresa = Assert.Single(await host.LerRegistosAsync(r => r.Entidade == "Empresa" && r.EntidadeId == empresa.Id));
+        var registos = await host.LerRegistosAsync(r => r.Correlacao == daEmpresa.Correlacao);
+        foreach (var entidade in new[] { "Empresa", "Utilizador", "Perfil", "Acesso" })
+        {
+            Assert.Single(registos, r => r.Entidade == entidade && r.Accao == "Criacao");
+        }
+
+        Assert.All(registos, r =>
+        {
+            Assert.Equal("Api", r.Origem);
+            Assert.Equal(ip, r.Ip);
+            Assert.Null(r.AutorId);
+        });
     }
 
     [Theory]

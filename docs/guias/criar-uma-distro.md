@@ -304,6 +304,8 @@ app.UseSiGestao();
 
 A Comunidade faz isto com `ProxiesConfiaveis`: uma entrada por endereço IPv4 ou IPv6, sem redes CIDR, por exemplo `ProxiesConfiaveis:0=10.0.0.5` (ou `ProxiesConfiaveis__0=10.0.0.5` por variável de ambiente). Um endereço inválido impede o arranque, com a chave na mensagem. Sem a chave, o `X-Forwarded-For` ignora-se.
 
+O IP gravado na auditoria é o mesmo endereço que os limites usam, mas completo: em IPv6 não se grava o /64. Sem `UseForwardedHeaders` atrás de um proxy, fica gravado o IP do proxy, e os registos já gravados não se corrigem, porque a auditoria só acrescenta (ver [Auditoria](#auditoria)).
+
 **CAPTCHA.** A distro regista a sua verificação como `IFiltroCaptcha` (um `IEndpointFilter`), por exemplo com `builder.Services.AddScoped<IFiltroCaptcha, MeuFiltroCaptcha>()`. `entrar` passa por ele antes do corpo do endpoint, e a sua recusa é a resposta do filtro; a entrada com chave de acesso não passa por ele. Sem filtro registado, não corre nada.
 
 **Limites em memória.** Os contadores vivem em cada instância: uma distro com várias instâncias atrás de um balanceador tem limites por instância, e os contadores perdem-se num reinício.
@@ -479,6 +481,7 @@ Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de
 
 ```csharp
 var auditoria = ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>(); // o do âmbito do comando
+auditoria.Origem = OrigemAuditoria.Comando;
 var estrategia = contexto.Database.CreateExecutionStrategy();
 await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual, auditoria), cenario, catalogo, calcularHash));
 ```
@@ -493,7 +496,7 @@ Cada `SaveChanges` do `SiGestaoDbContext` acrescenta, na mesma transacção, um 
 - `EmpresaId`: o da entidade de empresa, ou o `Id` da `Empresa`. `AfectadoId`: o do `Utilizador`, ou o valor da propriedade marcada com `AfectaUtilizador()` (na eliminação, o original).
 - `Dados`: por campo, `antes` e `depois`. Criação só leva `depois`, eliminação só `antes`, e uma alteração só os campos que mudaram. Os campos de tipos complexos saem como `Complexo.Campo`. `Id`, `Versao` e `EmpresaId` de topo não entram.
 - `Momento`, um por gravação; `Correlacao`, a do `ContextoAuditoria` da operação, que pode juntar várias gravações; e `Versao` 1.
-- `AutorId`, `Ip` e `Origem` copiam-se do `ContextoAuditoria`. Nenhum código do repositório os preenche ainda: é a fase 4.
+- `AutorId`, `Ip` e `Origem` copiam-se do `ContextoAuditoria`. Preenche-os o `UseSiGestao`, em cada pedido que chega ao tratamento: origem `Api`, o IP do pedido e o autor só com a sessão validada (ver [tratamento do pedido](api.md#tratamento-do-pedido)). Os comandos da Comunidade põem a origem `Comando`, sem autor nem IP. Um âmbito novo no mesmo pedido chama `ContextoAuditoria.CopiarDe` antes de gravar (ver [convenções](convencoes.md#modelo-de-dados)). Sem isso, e num *worker*, que não usa `UseSiGestao`, a origem fica `Sistema`, sem autor nem IP.
 
 Os dependentes que estejam no contexto quando se grava um `Remove` também ficam registados: como `Eliminacao` os que caem em cascata, como `Alteracao` os que ficam com a referência a nulo. O `CascadeChanges()` marca-os antes das regras, mesmo com `CascadeTiming.Never` na distro.
 

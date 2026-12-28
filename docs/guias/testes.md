@@ -54,6 +54,10 @@ A instância externa (`SIGESTAO_TESTES_SQLSERVER`) tem precedência sobre a imag
 
 **Ligações no PostgreSQL.** A cadeia de `NovaBase()` leva `Pooling=false`. O Npgsql cria um pool por cadeia de ligação e guarda as ligações livres até 300 s; como cada base tem a sua cadeia, com pool o número de ligações no servidor crescia com o número de bases do processo de testes. Sem pool, o servidor só tem as ligações em uso. O custo é uma ligação nova por cada operação do EF, o que torna os testes PostgreSQL um pouco mais lentos. O contentor arranca com `max_connections=500` (o limite por omissão é 100), como margem para testes com muitas ligações em simultâneo.
 
+**Memória do SQL Server.** Cada base aberta prende memória que o motor não liberta: cerca de 36 MB por base, medido na imagem do Azure SQL Database em ARM64. Com uma base por teste, o contentor chegou a 12,7 GiB dos 15,4 GB do Docker, e noutra execução o Docker deixou de responder com o contentor em 11,87 GiB. Por isso o `Core.Tests` apaga a base de SQL Server no fim do teste que a criou: o atributo de assembly `ApagarBasesAttribute` chama `EnsureDeleted`. No `Core.Tests` completo, numa máquina Windows ARM64, o pico passou de 12,7 para 2,1 GiB e a duração de 31 para cerca de 15 min. Uma base partilhada por vários testes cria-se com `BaseTeste.CriarAsync(contentores, sgbd, partilhada: true)` e fica até ao fim. Não se usa limite de memória (`MSSQL_MEMORY_LIMIT_MB` ou o do contentor): com 4096 MB, os testes falharam com o erro 701 a cerca de 97 bases; o limite só muda o número de bases a que falha. O PostgreSQL não apaga: não tem o problema de memória, e na única prova feita com os dois o Docker bloqueou por disco (causa não apurada).
+
+**Testes em série.** Nas máquinas de desenvolvimento, os projectos com contentores correm-se um de cada vez, com `--max-parallel-test-modules 1`, como o CI em Linux (ADR 0027).
+
 **Como actualizar o digest do Azure SQL Database.** Não é automático. Com um digest novo, muda-se em três sítios: `ImagemSqlServerPorOmissao` em `src/Simansoft.SiGestao.Testing/Contentores/ContentoresSgbd.cs`, a linha `azure` (`imagem-sqlserver`) em `.github/workflows/ci.yml`, e o literal do teste `ImagemSqlServerPorOmissao_Arquitectura_DevolveImagemEsperada` em `tests/Simansoft.SiGestao.Testing.Tests/Contentores/ContentoresTests.cs`. Depois corre-se o CI; se a linha `azure` ficar vermelha por causa da imagem, o PR que actualiza o digest resolve-o.
 
 As linhas de `Theory` por SGBD do projecto `tests/Simansoft.SiGestao.Testing.Tests` (em `Sgbds.cs`) levam o trait `Sgbd`, que o filtro usa.
@@ -101,7 +105,7 @@ dotnet test --no-build --filter-trait "Sgbd=SqlServer"
 Regras desta instância:
 
 - **Sem palavra-passe versionada.** A cadeia leva só o que não é segredo; com autenticação integrada não há palavra-passe. Nunca se põe um segredo na variável em ficheiros versionados.
-- **Bases que ficam.** As bases criadas na instância não são apagadas pelo kit. No runner a instância é descartável; localmente apagam-se à mão.
+- **Bases que ficam.** O kit não apaga as bases da instância externa. O `Core.Tests` apaga as que cria, menos as partilhadas (ver [memória do SQL Server](#integração-com-testcontainers)); as dos outros projectos ficam. No runner a instância é descartável; localmente apagam-se à mão.
 - **Certificado.** O kit força `TrustServerCertificate=true` também na instância externa. É código de testes; não se usa a cadeia para produção.
 - **Windows ARM64.** O .NET arm64 não consegue ligar ao LocalDB (erro 56: falta o `SQLUserInstance.dll` para arm64). Num Windows ARM64 usa-se o Docker, com o contentor do Azure SQL Database (ver acima).
 

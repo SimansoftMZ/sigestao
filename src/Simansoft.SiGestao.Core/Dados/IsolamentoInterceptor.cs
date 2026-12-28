@@ -3,13 +3,14 @@ using System.Reflection;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Numeracao;
 
 namespace Simansoft.SiGestao.Core.Dados;
 
-/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015), e as escritas em lote sobre séries e contadores de numeração (ExecuteDelete; ExecuteUpdate, salvo só a <c>Versao</c> da série; ADR 0018) e sobre registos de auditoria (ADR 0024).</summary>
+/// <summary>Recusa, antes de ir à base, as escritas em lote que atribuam <c>EmpresaId</c> ou ignorem o filtro «Empresa», e as queries com tracking que o ignorem (ADR 0015), e as escritas em lote sobre séries e contadores de numeração (ExecuteDelete; ExecuteUpdate, salvo só a <c>Versao</c> da série; ADR 0018) e sobre registos de auditoria (ADR 0024). Numa entidade auditada, recusa o ExecuteDelete e o ExecuteUpdate que não atribua apenas a <c>Versao</c> (regra A8).</summary>
 internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
 {
     internal static readonly IsolamentoInterceptor Instancia = new();
@@ -20,7 +21,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         ArgumentNullException.ThrowIfNull(queryExpression);
         ArgumentNullException.ThrowIfNull(eventData);
 
-        var visitante = new Visitante();
+        var visitante = new Visitante(eventData.Context?.Model);
         visitante.Visit(queryExpression);
 
         if (visitante.RecusaPorTipo is { } recusa)
@@ -52,6 +53,12 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             }
         }
 
+        if (visitante.EscreveEmAuditada)
+        {
+            throw new InvalidOperationException(
+                "Numa entidade auditada, em lote só se actualiza a Versao; leia as linhas e grave pelo SaveChanges.");
+        }
+
         return queryExpression;
     }
 
@@ -78,8 +85,10 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
         return false;
     }
 
-    private sealed class Visitante : ExpressionVisitor
+    private sealed class Visitante(IModel? modelo) : ExpressionVisitor
     {
+        public bool EscreveEmAuditada { get; private set; }
+
         public bool AtribuiEmpresaId { get; private set; }
 
         public bool IgnoraFiltroEmpresa { get; private set; }
@@ -102,11 +111,13 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteDelete):
                         EscritaEmLote = true;
                         RecusaPorTipo ??= RecusaDoTipo(metodo, soVersao: false);
+                        EscreveEmAuditada |= TocaAuditada(metodo);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.ExecuteUpdate):
                         EscritaEmLote = true;
                         AtribuiEmpresaId |= TocaEmpresaId(no, out var soVersao);
                         RecusaPorTipo ??= RecusaDoTipo(metodo, soVersao);
+                        EscreveEmAuditada |= !soVersao && TocaAuditada(metodo);
                         FormaDesconhecida |= !FonteSemProjeccao(no.Arguments[0]);
                         break;
                     case nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters):
@@ -140,6 +151,15 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             return tipo.IsAssignableFrom(typeof(RegistoAuditoria))
                 ? "Um registo de auditoria não se altera nem se apaga."
                 : null;
+        }
+
+        // O TSource pode ser uma interface, uma base ou um tipo partilhado: basta um tipo auditado entre os que cobre.
+        // Sem contexto ou sem nenhum tipo (projecção), não se sabe o que se escreve: recusa.
+        private bool TocaAuditada(MethodInfo metodo)
+        {
+            var tipo = metodo.GetGenericArguments()[0];
+            var abrangidos = modelo?.GetEntityTypes().Where(t => tipo.IsAssignableFrom(t.ClrType)).ToList();
+            return abrangidos is not { Count: > 0 } || !abrangidos.TrueForAll(t => t.EstaForaDaAuditoria());
         }
 
         // Uma projecção (Select, Join, ...) dá outro nome às colunas, e o seletor deixava de mostrar o EmpresaId.
@@ -200,7 +220,8 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             return empresa;
         }
 
-        // Só se aceita uma lambda (possivelmente num Quote) cujo corpo é uma cadeia de membros sobre o parâmetro.
+        // Só se aceita uma lambda (possivelmente num Quote) cujo corpo é uma cadeia de membros sobre o parâmetro,
+        // sem passar por outra entidade: a navegação escrevia noutra tabela.
         private bool SeletorTocaEmpresaId(Expression seletor, out bool soVersao)
         {
             soVersao = false;
@@ -221,6 +242,7 @@ internal sealed class IsolamentoInterceptor : IQueryExpressionInterceptor
             {
                 empresa |= membro.Member.Name == nameof(EntidadeDeEmpresa.EmpresaId);
                 corpo = membro.Expression!;
+                FormaDesconhecida |= corpo != parametro && modelo?.GetEntityTypes().Any(t => t.ClrType == corpo.Type) == true;
             }
 
             FormaDesconhecida |= corpo != parametro;

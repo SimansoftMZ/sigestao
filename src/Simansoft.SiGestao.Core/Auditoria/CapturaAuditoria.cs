@@ -26,7 +26,7 @@ internal static class CapturaAuditoria
 
             // A marca no tipo é a que exclui os próprios registos de auditoria.
             if (accao is null
-                || entrada.Metadata.GetAllBaseTypesInclusive().Any(t => t.FindAnnotation(ModeloExtensions.AnotacaoForaDaAuditoria) is not null)
+                || entrada.Metadata.EstaForaDaAuditoria()
                 || EscritorDados.Escrever(entrada) is not { } dados)
             {
                 continue;

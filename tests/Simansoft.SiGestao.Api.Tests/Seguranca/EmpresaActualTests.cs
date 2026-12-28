@@ -149,10 +149,7 @@ public class EmpresaActualTests(ContentoresSgbd contentores)
         interceptor.Armar<Empresa>(EntityState.Modified, async _ =>
         {
             // Entre a leitura e a gravação, outro contexto muda o nome e a versão da empresa.
-            await using var ambito = host.Servicos.CreateAsyncScope();
-            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Empresa>()
-                .Where(e => e.Id == empresa)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.Nome, "Rival").SetProperty(e => e.Versao, e => e.Versao + 1), TestContext.Current.CancellationToken);
+            await host.AlterarNaBaseAsync<Empresa>(empresa, e => e.Property(x => x.Nome).CurrentValue = "Rival", empresa);
         });
 
         using var resposta = await host.PedidoAsync(HttpMethod.Put, Rota, acesso, empresa.ToString(), HostApi.CorpoAlterarEmpresa("Nome novo", "Europe/Lisbon", versao));

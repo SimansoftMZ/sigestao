@@ -162,15 +162,16 @@ public class PedidoTests(ContentoresSgbd contentores)
             }
             else
             {
-                var utilizadores = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>().Where(u => u.Id == utilizador.Id);
                 if (invalidacao == Invalidacao.Desactivado)
                 {
                     // Directo na base, sem mexer no carimbo: só a verificação do estado activo pode recusar.
-                    await utilizadores.ExecuteUpdateAsync(s => s.SetProperty(u => u.Activo, false), ct);
+                    await host.AlterarNaBaseAsync<Utilizador>(utilizador.Id, u => u.Property(x => x.Activo).CurrentValue = false);
                 }
                 else
                 {
-                    await utilizadores.ExecuteDeleteAsync(ct);
+                    var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+                    contexto.Remove(await contexto.Set<Utilizador>().AsTracking().SingleAsync(u => u.Id == utilizador.Id, ct));
+                    await contexto.SaveChangesAsync(ct);
                 }
             }
         }

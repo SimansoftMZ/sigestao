@@ -527,6 +527,19 @@ Nos três primeiros casos, `ForaDaAuditoria()` ou `OcultoNaAuditoria()` na propr
 
 **Cascatas só da base.** Uma eliminação em cascata feita só pela base, quando o dependente não foi carregado, não regista o dependente. Por exemplo, `PerfilPermissao` tem `DeleteBehavior.Cascade`: apagar um perfil sem carregar as suas permissões deixa estas sem registo.
 
+**Escritas em lote.** Numa entidade auditada, o `IsolamentoInterceptor` só deixa passar o `ExecuteUpdate` que atribui apenas a `Versao` (regra A8, [ADR 0024](../adr/0024-auditoria.md)). O `ExecuteDelete` é sempre recusado, e qualquer outro `ExecuteUpdate` também, com `InvalidOperationException` «Numa entidade auditada, em lote só se actualiza a Versao; leia as linhas e grave pelo SaveChanges.». Para alterar ou apagar uma linha auditada há duas alternativas:
+
+- lê-la com `AsTracking` e grava-a pelo `SaveChanges`, que a captura regista;
+- marcar a entidade com `ForaDaAuditoria()`, se ela não tem de ficar registada; a escrita em lote então passa, como nas entidades fora da auditoria.
+
+As regras seguintes valem para todas as entidades:
+
+- um tipo que não herda de `Entidade` também precisa da marca `ForaDaAuditoria()` para se escrever em lote, embora a captura nunca o registe;
+- um tipo base ou uma interface que cubra alguma entidade auditada é recusado, e uma projecção (`Select`, `Join`, ...) também;
+- um seletor que passe por uma navegação ou por um tipo `owned` é recusado como forma não reconhecida, também nas entidades fora da auditoria.
+
+Limites: SQL escrito à mão (`FromSql`, `ExecuteSql`) escapa ao interceptor. Um `ExecuteDelete` numa entidade fora da auditoria, com cascata da base para dependentes auditados, apaga-os sem registo. Atenção: uma relação obrigatória declarada com `HasOne` sem `OnDelete`, fora de `ReferenciaDeEmpresa`, fica em `Cascade` por omissão do EF; declara o `OnDelete` à mão quando não se quer essa cascata.
+
 ## Testes
 
 ```

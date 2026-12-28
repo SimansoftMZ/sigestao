@@ -116,8 +116,10 @@ public partial class ConvitesTests
         await using var ambito = host.Servicos.CreateAsyncScope();
         ambito.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa);
         var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
-        await contexto.Set<Convite>().Where(x => x.Id == conviteId).ExecuteUpdateAsync(s => s.SetProperty(x => x.PerfilId, (Guid?)null), ct);
-        await contexto.Set<Perfil>().Where(p => p.Id == perfilId).ExecuteDeleteAsync(ct);
+        // Com o convite seguido, apagar o perfil põe-lhe o PerfilId a nulo.
+        await contexto.Set<Convite>().AsTracking().SingleAsync(x => x.Id == conviteId, ct);
+        contexto.Remove(await contexto.Set<Perfil>().Include(p => p.Permissoes).AsTracking().SingleAsync(p => p.Id == perfilId, ct));
+        await contexto.SaveChangesAsync(ct);
     }
 
     [Theory]

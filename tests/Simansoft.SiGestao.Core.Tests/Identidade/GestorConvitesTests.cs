@@ -381,12 +381,15 @@ public class GestorConvitesTests(ContentoresSgbd contentores)
         if (caso == NaoAceitavel.PerfilApagado)
         {
             await using var contexto = bd.Abrir(bd.A);
-            await contexto.Set<Convite>().Where(c => c.Id == convite.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.PerfilId, (Guid?)null), Ct);
-            contexto.Remove(await contexto.Set<Perfil>().AsTracking().SingleAsync(p => p.Id == temporario.Id, Ct));
+            // Com o convite seguido, apagar o perfil põe-lhe o PerfilId a nulo.
+            await contexto.Set<Convite>().AsTracking().SingleAsync(c => c.Id == convite.Id, Ct);
+            contexto.Remove(await contexto.Set<Perfil>().Include(p => p.Permissoes).AsTracking().SingleAsync(p => p.Id == temporario.Id, Ct));
             await contexto.SaveChangesAsync(Ct);
         }
 
-        var ex = await RecusarAsync<InvalidOperationException>(bd, bd.A, c => GestorConvites.AceitarAsync(c, convite.Id, 1, conta.Id, Relogio, Ct));
+        // Apagar o perfil gravou o convite, que passou à versão 2.
+        var versao = caso == NaoAceitavel.PerfilApagado ? 2 : 1;
+        var ex = await RecusarAsync<InvalidOperationException>(bd, bd.A, c => GestorConvites.AceitarAsync(c, convite.Id, versao, conta.Id, Relogio, Ct));
 
         var esperada = caso switch
         {

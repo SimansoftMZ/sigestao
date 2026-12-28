@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 using Simansoft.SiGestao.Core.Auditoria;
@@ -15,7 +16,7 @@ namespace Simansoft.SiGestao.Core.Tests.Auditoria;
 public sealed class ContextoProva(DbContextOptions<ContextoProva> opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
     : SiGestaoDbContext(opcoes, empresaActual, contextoAuditoria)
 {
-    public static ContextoProva Criar(string sgbd)
+    public static ContextoProva Criar(string sgbd, params IInterceptor[] interceptores)
     {
         var opcoes = new DbContextOptionsBuilder<ContextoProva>();
         if (sgbd == ContentoresSgbd.PostgreSql)
@@ -26,6 +27,8 @@ public sealed class ContextoProva(DbContextOptions<ContextoProva> opcoes, Empres
         {
             opcoes.UseSqlServer("Server=localhost;Database=sem_ligacao;User Id=x;Password=x");
         }
+
+        opcoes.AddInterceptors(interceptores);
 
         var empresa = new EmpresaActual();
         empresa.Definir(Guid.CreateVersion7());
@@ -80,6 +83,19 @@ public sealed class ContextoProva(DbContextOptions<ContextoProva> opcoes, Empres
         var marcada = modelBuilder.EntidadeDeEmpresa<EntidadeGeradaMarcada>(this);
         marcada.Property(e => e.Fora).ValueGeneratedOnAdd().ForaDaAuditoria();
         marcada.Property(e => e.Oculto).HasDefaultValue(7).OcultoNaAuditoria();
+
+        // Escritas em lote: fora da auditoria, derivado de base marcada e tipo partilhado.
+        modelBuilder.EntidadeDeEmpresa<EntidadeFora>(this)
+            .ForaDaAuditoria()
+            .ReferenciaDeEmpresa(e => e.SimplesId, DeleteBehavior.ClientSetNull, e => e.Simples);
+        modelBuilder.EntidadeDeEmpresa<BaseFora>(this).ForaDaAuditoria();
+        modelBuilder.Entity<DerivadoDeFora>();
+        modelBuilder.SharedTypeEntity<EntidadePartilhada>(EntidadePartilhada.Auditada, e => e.ToTable(EntidadePartilhada.Auditada));
+        modelBuilder.SharedTypeEntity<EntidadePartilhada>(EntidadePartilhada.Fora, e =>
+        {
+            e.ToTable(EntidadePartilhada.Fora);
+            e.ForaDaAuditoria();
+        });
     }
 }
 
@@ -150,7 +166,19 @@ public class EntidadeTipos : EntidadeDeEmpresa
     public MoradaProva Morada { get; set; } = new();
 }
 
-public class EntidadeSimples : EntidadeDeEmpresa
+/// <summary>Interface comum a uma entidade auditada e a uma fora.</summary>
+public interface IComNome
+{
+    string Nome { get; }
+}
+
+/// <summary>Interface só de entidades fora da auditoria.</summary>
+public interface ISoFora
+{
+    string Descricao { get; }
+}
+
+public class EntidadeSimples : EntidadeDeEmpresa, IComNome
 {
     public string Nome { get; set; } = "A";
 
@@ -213,4 +241,31 @@ public class EntidadeGeradaMarcada : EntidadeDeEmpresa
     public int Fora { get; set; }
 
     public int Oculto { get; set; }
+}
+
+public class EntidadeFora : EntidadeDeEmpresa, IComNome, ISoFora
+{
+    public string Nome { get; set; } = "A";
+
+    public string Descricao { get; set; } = "fora";
+
+    public Guid? SimplesId { get; set; }
+
+    public EntidadeSimples? Simples { get; set; }
+}
+
+public class BaseFora : EntidadeDeEmpresa, ISoFora
+{
+    public string Descricao { get; set; } = "fora";
+}
+
+public class DerivadoDeFora : BaseFora;
+
+public class EntidadePartilhada : Entidade
+{
+    public const string Auditada = "PartilhadaAuditada";
+
+    public const string Fora = "PartilhadaFora";
+
+    public string Nome { get; set; } = "A";
 }

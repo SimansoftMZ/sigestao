@@ -130,12 +130,7 @@ public class RenovarTests(ContentoresSgbd contentores)
         Assert.NotNull(antes);
 
         // Directo na base, sem renovar o carimbo: assim só a verificação do estado activo pode recusar.
-        await using (var ambito = host.Servicos.CreateAsyncScope())
-        {
-            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-                .Where(u => u.Id == utilizador.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(u => u.Activo, false), TestContext.Current.CancellationToken);
-        }
+        await host.AlterarNaBaseAsync<Utilizador>(utilizador.Id, u => u.Property(x => x.Activo).CurrentValue = false);
 
         using var resposta = await host.RenovarAsync(renovacao);
 

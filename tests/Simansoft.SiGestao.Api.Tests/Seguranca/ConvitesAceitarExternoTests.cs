@@ -247,12 +247,7 @@ public partial class ConvitesTests
             interceptor.Armar<LoginExterno>(EntityState.Modified, async _ =>
             {
                 // Entre a leitura e a gravação, outra conta reactiva o mesmo login.
-                await using var ambito = host.Servicos.CreateAsyncScope();
-                await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<LoginExterno>()
-                    .Where(l => l.Id == removido.Id)
-                    .ExecuteUpdateAsync(
-                        s => s.SetProperty(l => l.UtilizadorId, rival.Id).SetProperty(l => l.RemovidoEm, (DateTime?)null).SetProperty(l => l.Versao, l => l.Versao + 1),
-                        TestContext.Current.CancellationToken);
+                await host.AlterarNaBaseAsync<LoginExterno>(removido.Id, l => l.Entity.Reactivar(rival.Id, host.Relogio.GetUtcNow().UtcDateTime));
             });
         }
 

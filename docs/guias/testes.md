@@ -247,7 +247,7 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
   - `CorpoDarAcesso(email?, perfilId)` e `CorpoMudarAcesso(perfilId, versao)`, os corpos de `POST` e `PUT` de `/v1/seguranca/acessos`; o email pode ser nulo para testar a validação;
   - `DarAcessoComPerfilAsync(empresaId, autorId, utilizadorId, perfilId)`, que dá acesso com um perfil que já existe, pelo `GestorAcessos`, numa transacção;
   - `PerfilAdministradorAsync(empresaId)`, que lê o perfil Administrador da empresa, e `InstantaneoDosAcessosAsync(empresaId)`, uma linha `id|utilizador|perfil|versao` por acesso, para provar que nada mudou;
-  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção; `LigarMudarPalavraPasseAsync(id)`, por `ExecuteUpdate`, sem mexer no carimbo; `ConfirmarEmailAsync(id)`, que marca o `EmailConfirmado` por `ExecuteUpdate`, também sem mexer no carimbo;
+  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção; `LigarMudarPalavraPasseAsync(id)` e `ConfirmarEmailAsync(id)`, que gravam pelo `SaveChanges` através de `AlterarNaBaseAsync<T>(id, alterar, empresa)`, sem mexer no carimbo; a `Versao` da entidade sobe;
   - `CorpoConvidar(email?, perfilId)`, o corpo de `POST /v1/seguranca/convites`; o email pode ser nulo para testar a validação;
   - `LerConvitesAsync(empresaId)`, num contexto novo e sem tracking, por `Id`, para provar o estado de cada convite e que nada mudou;
   - `ConferirProblemaAsync`, que confere o estado, o `application/problem+json` e o `detail` exacto.

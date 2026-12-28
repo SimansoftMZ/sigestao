@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using Simansoft.SiGestao.Core.Empresas;
@@ -188,6 +189,9 @@ public static class ModeloExtensions
         indice?.SetDatabaseName($"IX_{tabela}_{curto}");
         return entidade;
     }
+
+    internal static bool EstaForaDaAuditoria(this IReadOnlyEntityType entidade) =>
+        entidade.GetAllBaseTypesInclusive().Any(t => t.FindAnnotation(AnotacaoForaDaAuditoria) is not null);
 
     private static void ExigirTexto<T>()
     {

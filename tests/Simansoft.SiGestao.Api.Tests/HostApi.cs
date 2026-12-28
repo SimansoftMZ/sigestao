@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -673,6 +674,14 @@ public sealed class HostApi : IAsyncDisposable
     /// <summary>Corpo de <c>PUT /v1/seguranca/perfis/{id}</c>; o nome e a lista podem ser nulos para testar a validação.</summary>
     public static JsonContent CorpoAlterarPerfil(string? nome, string[]? permissoes, int versao) =>
         JsonContent.Create(new PedidoAlterarPerfil(nome!, permissoes!, versao), SiGestaoJsonContext.Default.PedidoAlterarPerfil);
+
+    /// <summary>Lê os registos de auditoria que cumprem o filtro, de qualquer empresa, num contexto novo e sem tracking.</summary>
+    public async Task<List<RegistoAuditoria>> LerRegistosAsync(Expression<Func<RegistoAuditoria, bool>> filtro)
+    {
+        await using var ambito = Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking().Where(filtro).ToListAsync(TestContext.Current.CancellationToken);
+    }
 
     /// <summary>Lê a empresa num contexto novo, sem tracking.</summary>
     public async Task<Empresa> LerEmpresaAsync(Guid id)

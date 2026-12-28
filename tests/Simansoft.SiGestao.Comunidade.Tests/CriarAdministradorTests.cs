@@ -74,6 +74,17 @@ public class CriarAdministradorTests(ContentoresSgbd contentores)
             Assert.True(utilizador.AdministradorInstalacao);
             Assert.True(utilizador.Activo);
             Assert.False(utilizador.MudarPalavraPasse);
+
+            // Lidos antes de arrancar o host, para só haver registos do comando.
+            var registos = await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
+            Assert.Contains(registos, r => r.Entidade == "Utilizador" && r.EntidadeId == utilizador.Id && r.Accao == "Criacao");
+            Assert.All(registos, r =>
+            {
+                Assert.Equal("Comando", r.Origem);
+                Assert.Null(r.AutorId);
+                Assert.Null(r.Ip);
+            });
+            Assert.Single(registos.Select(r => r.Correlacao).Distinct());
         }
 
         await using var host = await HostComunidade.CriarAsync(sgbd: sgbd, cadeiaLigacao: cadeia);

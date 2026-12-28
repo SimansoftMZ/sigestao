@@ -250,6 +250,33 @@ public class ComandosTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [InlineData("10.0.0.1", "10.0.0.1", "203.0.113.9")]
+    [InlineData("10.0.0.1", "192.0.2.5", "192.0.2.5")]
+    [InlineData(null, "10.0.0.1", "10.0.0.1")]
+    public async Task ConstruirHost_ProxiesConfiaveis_IpNaAuditoria(string? proxy, string origem, string esperado)
+    {
+        var configuracao = proxy is null ? null : new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = proxy };
+        await using var host = await HostComunidade.CriarAsync(
+            configuracao,
+            mapearExtra: a => a.MapGet("/teste/auditoria", (HttpContext c) =>
+            {
+                var auditoria = c.RequestServices.GetRequiredService<ContextoAuditoria>();
+                return $"{auditoria.Origem}|{auditoria.AutorId}|{auditoria.Ip}";
+            }).AllowAnonymous());
+
+        var contexto = await host.Servidor.SendAsync(c =>
+        {
+            c.Request.Method = "GET";
+            c.Request.Path = "/teste/auditoria";
+            c.Connection.RemoteIpAddress = IPAddress.Parse(origem);
+            c.Request.Headers["X-Forwarded-For"] = "203.0.113.9";
+        }, TestContext.Current.CancellationToken);
+
+        using var leitor = new StreamReader(contexto.Response.Body);
+        Assert.Equal($"Api||{esperado}", await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
     [InlineData("abc")]
     [InlineData("127.1")]
     [InlineData("2130706433")]

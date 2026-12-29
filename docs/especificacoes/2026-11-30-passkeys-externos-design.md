@@ -95,7 +95,7 @@ Tabela `LoginExterno`.
 
 - Índice único `(Fornecedor, ChaveFornecedor)`: `IX_LoginExterno_Chave`. O nome por omissão teria 43 caracteres (ADR 0004). O índice inclui as linhas removidas, porque um índice filtrado não é portável (ADR 0004).
 - Um utilizador pode ter vários logins externos, de fornecedores diferentes ou do mesmo.
-- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas. No `IUserLoginStore`, a chave do fornecedor converte-se de e para UTF-8, remover preenche o `RemovidoEm` e associar um par removido reactiva a sua linha. Só a associação manual e a aceitação de um convite chegam a esse caminho com um par removido; a associação automática e o registo nunca, porque a entrada pára antes, no caso 2.
+- O `UtilizadorStore` (sub-projecto 3) passa a implementar `IUserPasskeyStore<Utilizador>` e `IUserLoginStore<Utilizador>` sobre estas tabelas. No `IUserLoginStore`, a chave do fornecedor converte-se de e para UTF-8, remover preenche o `RemovidoEm` e associar um par removido reactiva a sua linha, salvo com `PodeReactivar = false`, que só a entrada externa indica. Só a associação manual e a aceitação de um convite chegam a esse caminho com um par removido; a associação automática e o registo nunca, porque a entrada pára antes, no caso 2. Se o par for removido entre a leitura do caso 2 e a gravação, a entrada responde 409 e a linha fica removida.
 
 ### Comparação de colunas `byte[]`
 

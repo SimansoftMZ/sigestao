@@ -327,7 +327,7 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 | 400 | nome inválido | O nome da chave deve ter entre 1 e 100 caracteres, sem espaços no início nem no fim. |
 | 400 | credencial ou estado nulos ou vazios | Indique a credencial e o estado. |
 | 400 | estado expirado, alterado, de outro utilizador ou já usado, ou registo de estados cheio nesta instância | O pedido expirou ou já foi usado. Peça opções novas. |
-| 400 | identificador da credencial que não se lê, ou credencial que o handler não aceita (também com origem não configurada) | A chave de acesso não foi aceite. |
+| 400 | identificador da credencial que não se lê, ou credencial que o handler não aceita (também com origem não configurada, que deixa um aviso no log, sem a origem) | A chave de acesso não foi aceite. |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
 | 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
@@ -375,7 +375,7 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 - **Com sucesso,** a chave sai e o carimbo de segurança muda: as outras sessões terminam (401). Os tokens novos levam o `momento_entrada` copiado, não refrescado (ver [Sessão recente](#sessão-recente)). Se a resposta se perder e o cliente repetir o pedido, a segunda chamada responde 404.
 - **Aviso.** Com sucesso, o email confirmado recebe o aviso `chave-acesso-removida`.
 
-**Avisos e registos.** Os avisos `chave-acesso-registada` e `chave-acesso-removida` seguem as regras dos [Avisos de segurança](#avisos-de-segurança): só para email confirmado, sem link nem token, e pela fila. Não trazem o nome da chave: quem a regista escolhe o texto, e o email de segurança não o repete. Os logs não trazem o estado, a credencial nem a chave pública.
+**Avisos e registos.** Os avisos `chave-acesso-registada` e `chave-acesso-removida` seguem as regras dos [Avisos de segurança](#avisos-de-segurança): só para email confirmado, sem link nem token, e pela fila. Não trazem o nome da chave: quem a regista escolhe o texto, e o email de segurança não o repete. Um registo recusado por origem não configurada deixa um aviso no log, sem a origem; a resposta continua a ser 400. Os logs não trazem o estado, a credencial nem a chave pública.
 
 ### Logins externos
 
@@ -397,17 +397,17 @@ O `nonce` é o que se pediu em [Nonce de fornecedor externo](#nonce-de-fornecedo
 |---|---|---|
 | 201 | associado | — |
 | 400 | campo vazio, token com mais de 16 KiB, nonce com mais de 1 KiB, ou fornecedor que não é Microsoft, Google, Apple nem Facebook | Indique o fornecedor, o token e o nonce. |
-| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, ou um token clássico do Facebook que o Graph recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
+| 400 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), ou um token clássico do Facebook que o Graph recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. |
 | 400 | outra recusa do Identity | A descrição do erro, em português |
 | 401 | o utilizador deixou de existir para o pedido | A sessão terminou. Entre de novo. |
 | 403 | sem sessão recente, ou com a palavra-passe temporária | Entre de novo para continuar. (sem sessão recente), ou Tem de mudar a palavra-passe antes de continuar. (com a palavra-passe temporária) |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | o par do fornecedor e da conta externa já está associado, à mesma conta ou a outra (sem dizer qual) | Esta conta externa já está associada. |
 | 409 | a associação mudou entretanto (concorrência, ou reactivação simultânea) | A conta foi alterada entretanto. Tente de novo. |
-| 503 | o Graph do Facebook não responde: rede, tempo esgotado, 5xx ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. |
+| 503 | o fornecedor não responde: metadados ou chaves inacessíveis (sem configuração em cache), ou o Graph do Facebook com rede, tempo esgotado, 5xx, 407, 429, um erro passageiro ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
 
-- **Validação.** O token e o nonce validam-se como no [nonce](#nonce-de-fornecedor-externo): um token recusado não gasta o nonce, e um válido gasta-o. Se os metadados do fornecedor não chegarem à instalação, a associação responde 400 e não regista o motivo no log. No Facebook, um Graph que não responde dá 503 e não gasta o nonce.
+- **Validação.** O token e o nonce validam-se como no [nonce](#nonce-de-fornecedor-externo): um token recusado não gasta o nonce, e um válido gasta-o. Se os metadados ou as chaves do fornecedor não chegarem à instalação, a associação responde 503, sem gastar o nonce, e fica um aviso com o fornecedor e o tipo do erro. No Facebook, o Graph que não responde, ou responde com um erro passageiro, dá o mesmo 503, com um aviso com o estado HTTP e o código, quando os há.
 - **Email.** O `email` é a afirmação `email` do token, ou, no Facebook, o `email` de `/me`, se for texto de 1 a 256 caracteres; senão fica nulo. A instalação não o confirma.
 - **Facebook sem email.** O Facebook pode não devolver o `email`: a associação faz-se na mesma, com o `email` nulo.
 - **Reactivação.** Um par que já esteve associado e foi removido volta na mesma linha (o mesmo `id`), e pode passar para outra conta. O `criadoEm` passa a ser o da reactivação, e o `email` mantém o da primeira associação.
@@ -662,7 +662,7 @@ Com sucesso, a resposta é o `AccessTokenResponse` de `entrar`, do mesmo formato
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
 | 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 
-Depois da validação do corpo (credencial em objecto e estado preenchido), toda a falha responde a mesma 401 e conta para o `falhas-entrada` do IP. A resposta não diz o motivo e nada se regista em log. As falhas são:
+Depois da validação do corpo (credencial em objecto e estado preenchido), toda a falha responde a mesma 401 e conta para o `falhas-entrada` do IP. A resposta não diz o motivo; o log diz só a categoria (ver **Logs**, abaixo). As falhas são:
 
 - o estado expirado (5 minutos), alterado, de outro propósito (por exemplo, o do registo de chave) ou já usado;
 - a credencial desconhecida ou já apagada, a assinatura errada, a origem fora de `Identidade:Passkeys:Origens`, o `userHandle` que não bate, ou uma credencial mal formada;
@@ -675,7 +675,7 @@ Depois da validação do corpo (credencial em objecto e estado preenchido), toda
 - **Palavra-passe temporária.** A entrada emite os tokens, mas a marca `MudarPalavraPasse` continua a valer em cada pedido: o utilizador só usa o que a [palavra-passe temporária](#palavra-passe-temporária) deixa.
 - **Sem CAPTCHA.** A entrada com chave não passa pelo `IFiltroCaptcha`: uma asserção não se adivinha, e o `falhas-entrada` trava o abuso.
 - **Estado por instância.** O registo dos estados usados fica em memória, como no registo de chaves; ver [criar uma distro](criar-uma-distro.md#formas-de-entrar).
-- **Logs.** Não trazem o estado, a credencial nem a asserção.
+- **Logs.** Cada 401 deixa um só registo, com a categoria: «credencial mal formada», «estado inválido», «asserção recusada», «origem recusada», «estado já usado», «conta que não pode entrar», «contador que não sobe» ou «corrida» (gravação concorrente, ou chave apagada entretanto). A origem recusada sai como aviso (`Warning`), as outras como informação (`Information`). O contador que não sobe aparece como «asserção recusada», porque o `PasskeyHandler` já o recusa; «contador que não sobe» só aparece numa corrida. Os registos não trazem o estado, a credencial, a asserção nem a origem.
 
 ## Entrar com um fornecedor
 
@@ -703,18 +703,19 @@ Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, qua
 | 400 | `fornecedor`, `token` ou `nonce` nulos ou vazios; `token` com mais de 16 KiB ou `nonce` com mais de 1 KiB; fornecedor fora da lista; `nome` com mais de 200 caracteres | Indique o fornecedor, o token e o nonce. | não |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. | não |
 | 202 | não há login associado, o fornecedor garante o email, não há conta com esse email e o registo público está ligado (`Identidade:AutoRegisto`) | — (`RespostaRegistoExterno`, ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | não |
-| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), metadados do fornecedor inacessíveis, um token clássico do Facebook que o Graph recusa, ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
+| 401 | token ou nonce não aceites (assinatura, emissor, audiência, validade, nonce em falta, diferente, gasto ou não emitido), um token clássico do Facebook que o Graph recusa, ou um argumento que o `Core` recusa | O token do fornecedor não foi aceite. Peça um nonce novo e tente de novo. | sim |
 | 401 | login associado removido; conta associada inactiva; ou não há login e nem a associação automática nem o registo se aplicam (ver abaixo) | Esta conta externa não está associada. Entre de outra forma e associe-a, ou registe-se. | sim |
 | 404 | o fornecedor está desligado nesta instalação | Esta forma de entrar não está configurada nesta instalação. | não |
 | 409 | a conta, o login ou o acesso mudou entre a leitura e a gravação, ou um par gravado em simultâneo | A conta foi alterada entretanto. Tente de novo. | não |
-| 503 | o Graph do Facebook não responde: rede, tempo esgotado, 5xx ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. | não |
+| 503 | o fornecedor não responde: metadados ou chaves inacessíveis (sem configuração em cache), ou o Graph do Facebook com rede, tempo esgotado, 5xx, 407, 429, um erro passageiro ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. | não |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. | não |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) | não |
 | 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. | não |
 
-- **Nonce.** Um token recusado não gasta o nonce, e um 400, um 404 ou um 503 do Graph nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
+- **Metadados e chaves.** Sem configuração em cache, metadados ou chaves inacessíveis dão 503 e não gastam o nonce; o aviso diz o fornecedor e o tipo do erro, sem o URI. Com configuração em cache, uma renovação falhada não dá 503: valida-se com a configuração guardada. Um token ilegível, como `lixo` ou `a.b.c`, dá 401 sem descarregar nada. **Limite conhecido:** com a configuração em cache antiga e as chaves do fornecedor já rodadas, um token bom continua a dar 401.
+- **Nonce.** Um token recusado não gasta o nonce, e um 400, um 404 ou um 503 do fornecedor nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
 - **Corrida.** O 409 vem de uma alteração simultânea da conta ou de um par que outro pedido acabou de gravar. A entrada limpa o estado da base antes de responder, e não conta como falha. Outra falha de gravação, sem o par activo, segue como erro do servidor.
-- **Facebook.** O Facebook aceita o token de acesso clássico ou o ID token do Limited Login (iOS). O caminho escolhe-se pela forma do token: um JWT compacto valida-se por OIDC, com nonce, como a Microsoft, a Google e a Apple (ver [Facebook Limited Login](criar-uma-distro.md#facebook-limited-login-ios)); qualquer outro texto valida-se no Graph (ver [Facebook clássico](criar-uma-distro.md#facebook-clássico)). Um token clássico que o Graph recusa responde 401 com a mesma mensagem de token recusado, e um Graph que não responde, 503. O Limited Login não tem 503: os erros dele dão 401. Os dois tokens dão o mesmo login «Facebook», porque o `sub` do Limited Login é tratado como o `id` do clássico. Sem login associado, o Facebook responde 401 e nunca regista nem associa sozinho, nos dois tokens, porque não garante o email (ver [Associação automática](#associação-automática)). O 404 só vale para um fornecedor que a instalação não configurou.
+- **Facebook.** O Facebook aceita o token de acesso clássico ou o ID token do Limited Login (iOS). O caminho escolhe-se pela forma do token: um JWT compacto valida-se por OIDC, com nonce, como a Microsoft, a Google e a Apple (ver [Facebook Limited Login](criar-uma-distro.md#facebook-limited-login-ios)); qualquer outro texto valida-se no Graph (ver [Facebook clássico](criar-uma-distro.md#facebook-clássico)). Um token clássico que o Graph recusa responde 401 com a mesma mensagem de token recusado, e um Graph que não responde, ou que responde com um erro passageiro, dá 503. O Limited Login dá 503 só se os metadados ou as chaves dele não chegarem à instalação; os erros do token dele dão 401. Os dois tokens dão o mesmo login «Facebook», porque o `sub` do Limited Login é tratado como o `id` do clássico. Sem login associado, o Facebook responde 401 e nunca regista nem associa sozinho, nos dois tokens, porque não garante o email (ver [Associação automática](#associação-automática)). O 404 só vale para um fornecedor que a instalação não configurou.
 
 ### Associação automática
 
@@ -736,7 +737,7 @@ O email é garantido assim, por fornecedor, com a afirmação `email` do token:
 
 - **Bloqueio e palavra-passe.** Como a entrada com chave de acesso, a entrada com fornecedor não olha para o bloqueio (`BloqueadoAte`) e não toca na contagem de falhas de palavra-passe: uma conta bloqueada entra com o fornecedor. A palavra-passe temporária continua a valer em cada pedido (ver [Palavra-passe temporária](#palavra-passe-temporária)).
 - **Falhas de entrada.** A reserva faz-se depois das validações do pedido e antes de validar o token. Conta cada 401 das duas linhas acima; um 200, um 202, um 400, um 404, um 409, um 415, um 429 e um 503 não contam. Com 20 falhas na última hora, o pedido responde 429 sem validar o token, mesmo que esteja certo.
-- **Logs.** Não trazem o token, o nonce, a chave do fornecedor nem o motivo da recusa.
+- **Logs.** Os avisos de 503 dizem o fornecedor e o tipo do erro; os de recusa do Graph dizem o estado HTTP e o código. Nenhum traz o token, o nonce, a chave do fornecedor, o URI nem a mensagem do Graph. Um token que o OIDC recusa não deixa registo.
 
 ## Registar com um fornecedor
 
@@ -1227,7 +1228,7 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 409 | outra via criou a conta com este email, deu acesso à conta, ou associou o par do `externo`, enquanto a aceitação corria; o convite fica `Pendente` | A conta mudou entretanto; abra o link de novo. |
 | 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
-| 503 | o Graph do Facebook não responde, no `externo`; o convite fica `Pendente` e o nonce não se gasta | O fornecedor não respondeu. Tente de novo dentro de momentos. |
+| 503 | o fornecedor do `externo` não responde: metadados ou chaves inacessíveis (sem configuração em cache), ou o Graph do Facebook com rede, tempo esgotado, 5xx, 407, 429 ou um erro passageiro; o convite fica `Pendente` e o nonce não se gasta | O fornecedor não respondeu. Tente de novo dentro de momentos. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Ordem das recusas:** token (400) → bloco `externo` (400 com palavra-passe junta ou campos inválidos; 404 com fornecedor desligado) → convite (400) → token do fornecedor (400) → conta nova sem nome ou palavra-passe (400) → regras do convite e da conta (409). Por isso, um convite já aceite com uma conta nova sem nome responde 400.
@@ -1341,6 +1342,7 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar; a entrada com chave reserva-o antes de ler o estado e a asserção, e a entrada com fornecedor externo antes de validar o token. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe, na entrada com chave sem credencial ou estado, e na entrada com fornecedor com campos em falta ou fornecedor desconhecido, responde 400 antes da reserva; o fornecedor desligado responde 404 também antes dela.
+- **Fornecedor em falha.** Um 503 de fornecedor externo não conta para `falhas-entrada` e não gasta o nonce. Enquanto a falha durar, fica só o limite `autenticacao` (60 pedidos por minuto e por IP) na entrada e no `externo`, e o `publico` (10 por minuto e por IP) no convite. Os avisos de 503 seguem o mesmo tecto, salvo na associação em `eu/logins-externos`, que não tem limite de pedidos.
 - **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar`, `renovar`, nas duas rotas de chave de acesso, no nonce e na entrada com fornecedor externo (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`. A política `metodos` está só em `GET metodos`, com o seu próprio contador.
 - **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar` e `registo`, com a chave `email:{normalizado}`; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; a entrada com chave de acesso e a entrada com fornecedor externo não passam por ele. Sem filtro registado, não corre nada.

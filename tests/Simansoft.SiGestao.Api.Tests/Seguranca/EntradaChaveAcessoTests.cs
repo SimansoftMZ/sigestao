@@ -317,8 +317,8 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
                 resposta["signature"] = "@@@não é base64url!!!";
                 break;
             case Mal.AssinaturaComprimentoErrado:
-                var assinatura = resposta["signature"]!.GetValue<string>();
-                resposta["signature"] = assinatura[..^4];
+                // Corta bytes e volta a codificar: cortar o texto deixa muitas vezes de dar base64url válido.
+                resposta["signature"] = Base64Url.EncodeToString(Base64Url.DecodeFromChars(resposta["signature"]!.GetValue<string>()).AsSpan()[..^3]);
                 break;
             case Mal.DadosAutenticadorTruncados:
                 resposta["authenticatorData"] = Base64Url.EncodeToString(Base64Url.DecodeFromChars(resposta["authenticatorData"]!.GetValue<string>()).AsSpan(0, 10));

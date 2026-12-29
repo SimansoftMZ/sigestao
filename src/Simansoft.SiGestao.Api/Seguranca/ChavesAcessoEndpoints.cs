@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
@@ -21,7 +22,7 @@ using Simansoft.SiGestao.Core.Identidade;
 namespace Simansoft.SiGestao.Api.Seguranca;
 
 /// <summary>Registar, listar, renomear e apagar as chaves de acesso do próprio utilizador. Não valem com a palavra-passe temporária e só existem com <c>Identidade:Passkeys</c> configurado.</summary>
-internal static class ChavesAcessoEndpoints
+internal static partial class ChavesAcessoEndpoints
 {
     /// <summary>Propósito do estado do registo; ligado ao utilizador pelo sub-propósito.</summary>
     internal const string PropositoRegisto = "Simansoft.SiGestao.RegistoChaveAcesso";
@@ -106,6 +107,7 @@ internal static class ChavesAcessoEndpoints
         RegistoUsoUnico usados,
         FilaEmail fila,
         LimitesPedidos limites,
+        ILoggerFactory logs,
         HttpContext http,
         CancellationToken ct)
     {
@@ -181,6 +183,12 @@ internal static class ChavesAcessoEndpoints
         });
         if (!atestacao.Succeeded)
         {
+            if (http.Items.ContainsKey(AutenticacaoEndpoints.OrigemRecusada))
+            {
+                var log = logs.CreateLogger(typeof(ChavesAcessoEndpoints));
+                AvisarOrigemRecusada(log);
+            }
+
             return Recusar(StatusCodes.Status400BadRequest, MensagemNaoAceite);
         }
 
@@ -221,6 +229,9 @@ internal static class ChavesAcessoEndpoints
             .SingleAsync(ct);
         return TypedResults.Created((string?)null, chave);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Registo de chave de acesso recusado: origem recusada.")]
+    private static partial void AvisarOrigemRecusada(ILogger logger);
 
     private static async Task<IResult> ListarAsync(ClaimsPrincipal quem, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, CancellationToken ct)
     {

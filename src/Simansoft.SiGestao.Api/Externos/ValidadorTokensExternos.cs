@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -17,8 +18,8 @@ namespace Simansoft.SiGestao.Api.Externos;
 /// <summary>Identidade validada de um fornecedor externo; o fornecedor é um dos nomes de <see cref="FormaEntrada"/>. <c>EmailGarantido</c>: o fornecedor garante que o email é do titular (regra P6).</summary>
 internal sealed record IdentidadeExterna(string Fornecedor, string Chave, string? Email, bool EmailGarantido);
 
-/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google, da Apple e do Facebook (Limited Login, que é um JWT) e tokens de acesso clássicos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar nem registar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando o Graph não responde.</summary>
-internal sealed class ValidadorTokensExternos
+/// <summary>Emite nonces de uso único e valida ID tokens OIDC da Microsoft, da Google, da Apple e do Facebook (Limited Login, que é um JWT) e tokens de acesso clássicos do Facebook, pelo Graph (secção 7 da especificação). Devolve nulo, sem lançar, em qualquer falha, excepto <see cref="FornecedorIndisponivelException"/> quando é o fornecedor que falha (metadados, JWKS ou Graph). No log só entram essa falha e as recusas do Graph, sem tokens, nonces nem URI.</summary>
+internal sealed partial class ValidadorTokensExternos
 {
     /// <summary>Nome do cliente HTTP que descarrega os metadados e as chaves dos fornecedores.</summary>
     internal const string NomeCliente = "Simansoft.SiGestao.Externos";
@@ -37,13 +38,15 @@ internal sealed class ValidadorTokensExternos
     private readonly IHttpClientFactory _clientes;
     private readonly OpcoesFacebook? _facebook;
     private readonly TimeProvider _relogio;
+    private readonly ILogger<ValidadorTokensExternos> _log;
 
-    public ValidadorTokensExternos(OpcoesIdentidade opcoes, IHttpClientFactory clientes, IDataProtectionProvider protecao, RegistoUsoUnico usados, TimeProvider relogio)
+    public ValidadorTokensExternos(OpcoesIdentidade opcoes, IHttpClientFactory clientes, IDataProtectionProvider protecao, RegistoUsoUnico usados, TimeProvider relogio, ILogger<ValidadorTokensExternos> log)
     {
         ArgumentNullException.ThrowIfNull(opcoes);
         _clientes = clientes;
         _facebook = opcoes.Facebook;
         _relogio = relogio;
+        _log = log;
         _protector = protecao.CreateProtector(PropositoNonce).ToTimeLimitedDataProtector();
         _usados = usados;
         var descarregador = new Descarregador(clientes);
@@ -121,7 +124,7 @@ internal sealed class ValidadorTokensExternos
     /// <param name="nonce">Nonce emitido por <see cref="EmitirNonce"/>.</param>
     /// <param name="ct">Cancelamento.</param>
     /// <returns>A identidade, ou nulo se o fornecedor estiver desligado ou algo falhar.</returns>
-    /// <exception cref="FornecedorIndisponivelException">O Graph do Facebook não respondeu (só no token clássico).</exception>
+    /// <exception cref="FornecedorIndisponivelException">O fornecedor não respondeu: metadados ou JWKS sem configuração em cache, ou o Graph do Facebook com um erro passageiro.</exception>
     public async Task<IdentidadeExterna?> ValidarAsync(FormaEntrada fornecedor, string token, string nonce, CancellationToken ct)
     {
         TokenValidationParameters? parametros = null;
@@ -144,7 +147,7 @@ internal sealed class ValidadorTokensExternos
         var manipulador = new JsonWebTokenHandler();
         if (fornecedor == FormaEntrada.Facebook && manipulador.CanReadToken(token))
         {
-            // JWT compacto: Limited Login, pelo caminho OIDC (os erros dão nulo, nunca 503).
+            // JWT compacto: Limited Login, pelo caminho OIDC.
             parametros = _limitado;
         }
         else if (fornecedor == FormaEntrada.Facebook)
@@ -158,10 +161,32 @@ internal sealed class ValidadorTokensExternos
             return new IdentidadeExterna(fornecedor.ToString(), perfil.Chave, EmailValido(perfil.Email), false);
         }
 
+        // Um token ilegível sai já, sem descarregar nada: o CanReadToken aceita «a.b.c».
+        try
+        {
+            _ = manipulador.ReadJsonWebToken(token);
+        }
+        catch (Exception e) when (e is ArgumentException or SecurityTokenException)
+        {
+            return null;
+        }
+
+        // Os metadados e o JWKS à parte, para distinguir a falha do fornecedor da do token. A descarga é partilhada e não segue o ct.
+        try
+        {
+            await parametros!.ConfigurationManager.GetBaseConfigurationAsync(ct).WaitAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Sem a excepção original: a mensagem traz o URI.
+            AvisarSemResposta(fornecedor, (e.InnerException ?? e).GetType().Name);
+            throw new FornecedorIndisponivelException();
+        }
+
         TokenValidationResult resultado;
         try
         {
-            resultado = await manipulador.ValidateTokenAsync(token, parametros!).WaitAsync(ct);
+            resultado = await manipulador.ValidateTokenAsync(token, parametros).WaitAsync(ct);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -184,7 +209,7 @@ internal sealed class ValidadorTokensExternos
     private static string? EmailValido(string? email) =>
         email is { Length: >= 1 and <= MaximoEmail } && !email.Contains('\0', StringComparison.Ordinal) ? email : null;
 
-    // debug_token e /me: nulo se o Graph recusa; FornecedorIndisponivelException se não responde.
+    // debug_token e /me: nulo se o Graph recusa; FornecedorIndisponivelException se não responde ou o erro é passageiro.
     private async Task<(string Chave, string? Email)?> ValidarFacebookAsync(OpcoesFacebook opcoes, string token, CancellationToken ct)
     {
         var raiz = $"https://graph.facebook.com/{opcoes.VersaoGraph}/";
@@ -216,32 +241,51 @@ internal sealed class ValidadorTokensExternos
         {
             using var cliente = _clientes.CreateClient(NomeCliente);
             using var resposta = await cliente.GetAsync(url, ct);
-            if ((int)resposta.StatusCode >= 500)
+            var estado = (int)resposta.StatusCode;
+            if (resposta.IsSuccessStatusCode)
+            {
+                return await LerAsync(resposta.Content, tipo, ct);
+            }
+
+            // Num 5xx, 407 ou 429 o corpo nem se lê; nas outras, só o código e o is_transient.
+            var erro = estado >= 500 || estado is 407 or 429
+                ? null
+                : (await LerAsync(resposta.Content, ApiJsonContext.Default.RespostaErroFacebook, ct))?.Error;
+            AvisarGraph(estado, erro?.Code);
+            if (erro is not { Code: { } codigo, IsTransient: false } || codigo is 1 or 2 or 4 or 17 or 32 or 613)
             {
                 throw new FornecedorIndisponivelException();
             }
 
-            if (!resposta.IsSuccessStatusCode)
-            {
-                return null;
-            }
-
-            try
-            {
-                return await resposta.Content.ReadFromJsonAsync(tipo, ct);
-            }
-            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
-            {
-                // Corpo mal formado ou charset inválido: o Graph recusou.
-                return null;
-            }
+            return null;
         }
         catch (Exception e) when (e is HttpRequestException or IOException || (e is OperationCanceledException && !ct.IsCancellationRequested))
         {
             // Sem a excepção original: a mensagem pode trazer o URI com os tokens.
+            AvisarSemResposta(FormaEntrada.Facebook, e.GetType().Name);
             throw new FornecedorIndisponivelException();
         }
     }
+
+    // Corpo mal formado ou charset inválido dão nulo.
+    private static async Task<T?> LerAsync<T>(HttpContent conteudo, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> tipo, CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            return await conteudo.ReadFromJsonAsync(tipo, ct);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "O fornecedor {Fornecedor} não respondeu ({Erro}).")]
+    private partial void AvisarSemResposta(FormaEntrada fornecedor, string erro);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "O Graph do Facebook respondeu com o estado {Estado} e o código {Codigo}.")]
+    private partial void AvisarGraph(int estado, int? codigo);
 
     // Regra P6: Google só com email_verified e domínio gmail.com ou igual ao hd; Apple com email_verified; Microsoft com xms_edov.
     private static bool EmailGarantido(FormaEntrada fornecedor, TokenValidationResult resultado, string email) => fornecedor switch

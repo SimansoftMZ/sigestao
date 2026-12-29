@@ -88,7 +88,7 @@
 - `Activo` e `AdministradorInstalacao` têm setters internos, e cada mudança renova o `CarimboSeguranca`. Quem os altera fica reservado ao `GestorAcessos` (secção [Acessos](#acessos)). O mesmo vale para dar, mudar e retirar acessos (`Acesso`): o `SaveChanges` não trava o `Remove` de um acesso feito fora dele, é convenção.
 - As colunas `byte[]` procuram-se só pelas procuras do `Core` (`ChaveAcesso.ProcurarPorCredencial`, `LoginExterno.ProcurarPorChave`), que comparam também o comprimento. Assim os zeros à direita não igualam dois valores diferentes.
 - A `ChaveFornecedor` guarda-se em UTF-8 estrito (`UTF8Encoding(false, throwOnInvalidBytes: true)`): um substituto solto é recusado, não trocado por U+FFFD.
-- Os logins removidos ficam na tabela, com `RemovidoEm`. Reassociar um login removido reactiva a mesma linha (`Reactivar`), porque `IX_LoginExterno_Chave` é único.
+- Os logins removidos ficam na tabela, com `RemovidoEm`. Só a associação manual e o convite reactivam a mesma linha (`Reactivar`), porque `IX_LoginExterno_Chave` é único. A entrada externa nunca reactiva (`PodeReactivar = false`).
 - `ChaveAcesso` e `LoginExterno` são globais, sem `EmpresaId`, com FK simples para o `Utilizador` (`FK_ChaveAcesso_Utilizador`, `FK_LoginExterno_Utilizador`, `Restrict`).
 - Colunas de texto opcionais são nulas ou não vazias: o texto vazio é recusado.
 

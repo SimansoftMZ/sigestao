@@ -495,6 +495,60 @@ public class EntradaExternaTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_ParGravadoERemovidoEntreAsLeituras_Responde409SemReactivar(string sgbd)
+    {
+        var interceptor = new AntesDeConsultar();
+        await using var host = await CriarAsync(sgbd, interceptor: interceptor);
+        var email = Gmail();
+        var utilizador = await UtilizadorAsync(host, email, confirmado: true);
+        var rival = await UtilizadorAsync(host);
+        var conta = NovaConta("Google", ("email_verified", true));
+        var nonce = await host.NonceAsync();
+        var token = host.TokenOidc("Google", nonce, conta.Sub, email, conta.Afirmacoes);
+        PorFalhas(host, 19);
+        // A 3.ª consulta a LoginExterno é a do store: antes dela, outro pedido grava o par e remove-o.
+        interceptor.Armar("LoginExterno", 3, () => host.GravarLoginExternoAsync(rival.Id, "Google", removido: true, chave: conta.Chave));
+
+        using var resposta = await host.EntrarExternoAsync("Google", token, nonce, Ip);
+
+        await ConferirRemovidoSemReactivarAsync(host, resposta, conta, email, utilizador.Id, rival.Id);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_ParGravadoERemovidoAntesDeGravar_Responde409(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await CriarAsync(sgbd, interceptor: interceptor);
+        var email = Gmail();
+        var utilizador = await UtilizadorAsync(host, email, confirmado: true);
+        var rival = await UtilizadorAsync(host);
+        var conta = NovaConta("Google", ("email_verified", true));
+        PorFalhas(host, 19);
+        // Entre a leitura do store e a gravação, outro pedido grava o par e remove-o.
+        interceptor.Armar<LoginExterno>(EntityState.Added, _ => host.GravarLoginExternoAsync(rival.Id, "Google", removido: true, chave: conta.Chave));
+
+        using var resposta = await EntrarAsync(host, conta, email, Ip);
+
+        await ConferirRemovidoSemReactivarAsync(host, resposta, conta, email, utilizador.Id, rival.Id);
+    }
+
+    // 409 sem contar; o par fica do rival e removido, sem alteração auditada, e a entrada seguinte já não o ganha.
+    private static async Task ConferirRemovidoSemReactivarAsync(HostApi host, HttpResponseMessage resposta, Conta conta, string email, Guid utilizadorId, Guid rivalId)
+    {
+        await HostApi.ConferirProblemaAsync(resposta, 409, MensagemConflito);
+        var linha = Assert.Single(await host.LerLoginsExternosAsync("Google", conta.Chave));
+        Assert.Equal(rivalId, linha.UtilizadorId);
+        Assert.NotNull(linha.RemovidoEm);
+        Assert.Equal("Criacao", Assert.Single(await host.LerRegistosAsync(r => r.EntidadeId == linha.Id)).Accao);
+        Assert.Empty(await host.LerLoginsExternosAsync(utilizadorId));
+        // Com 19 falhas postas, se o 409 tivesse contado, a resposta seria 429.
+        using var seguinte = await EntrarAsync(host, conta, email, Ip);
+        await HostApi.ConferirProblemaAsync(seguinte, 401, MensagemNaoAssociada);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task EntrarExterno_LoginRemovidoEntretanto_Responde409(string sgbd)
     {
         var interceptor = new AntesDeGravar();

@@ -84,9 +84,9 @@ internal static class EntradaExternaEndpoints
         }
         catch (Exception e) when (e is DbUpdateException or InvalidOperationException or CorridaException)
         {
-            // Corrida: limpa o tracker (#157). A concorrência (Versao) é sempre corrida; outra falha de gravação sem o par activo segue.
+            // Corrida: limpa o tracker (#157). A concorrência (Versao) é sempre corrida; outra falha de gravação sem o par, activo ou removido, segue.
             contexto.ChangeTracker.Clear();
-            if (e is not (CorridaException or DbUpdateConcurrencyException) && !await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(l => l.RemovidoEm == null, ct))
+            if (e is not (CorridaException or DbUpdateConcurrencyException) && !await LoginExterno.ProcurarPorChave(contexto.Set<LoginExterno>().AsNoTracking(), identidade.Fornecedor, identidade.Chave).AnyAsync(ct))
             {
                 throw;
             }
@@ -154,7 +154,7 @@ internal static class EntradaExternaEndpoints
             return (null, false);
         }
 
-        var resultado = await utilizadores.AddLoginAsync(utilizador, new InformacaoLoginExterno(identidade.Fornecedor, identidade.Chave, identidade.Email));
+        var resultado = await utilizadores.AddLoginAsync(utilizador, new InformacaoLoginExterno(identidade.Fornecedor, identidade.Chave, identidade.Email, podeReactivar: false));
         if (!resultado.Succeeded)
         {
             // Par gravado ou conta alterada entretanto é uma corrida; outro erro, conta não associada.

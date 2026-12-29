@@ -261,13 +261,13 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
         {
             contexto.Add(new LoginExterno(user.Id, login.LoginProvider, login.ProviderKey, (login as InformacaoLoginExterno)?.Email, agora));
         }
-        else if (existente.RemovidoEm is not null)
+        else if (existente.RemovidoEm is not null && (login as InformacaoLoginExterno)?.PodeReactivar != false)
         {
             existente.Reactivar(user.Id, agora);
         }
         else
         {
-            throw new InvalidOperationException("O login externo já está associado.");
+            throw new InvalidOperationException("O login externo já está associado ou foi removido.");
         }
     }
 
@@ -366,8 +366,10 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
     }
 }
 
-/// <summary>Dados de um login externo a associar, com o email dado pelo fornecedor, que o <see cref="UserLoginInfo"/> não tem.</summary>
-internal sealed class InformacaoLoginExterno(string fornecedor, string chave, string? email) : UserLoginInfo(fornecedor, chave, fornecedor)
+/// <summary>Dados de um login externo a associar, com o email dado pelo fornecedor, que o <see cref="UserLoginInfo"/> não tem, e a indicação de se pode reactivar um par removido.</summary>
+internal sealed class InformacaoLoginExterno(string fornecedor, string chave, string? email, bool podeReactivar = true) : UserLoginInfo(fornecedor, chave, fornecedor)
 {
     public string? Email { get; } = email;
+
+    public bool PodeReactivar { get; } = podeReactivar;
 }

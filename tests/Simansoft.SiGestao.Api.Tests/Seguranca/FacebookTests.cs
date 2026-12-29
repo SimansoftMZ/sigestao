@@ -34,11 +34,11 @@ public class FacebookTests(ContentoresSgbd contentores)
 
     public static IEnumerable<TheoryDataRow<string, SemLogin>> CasosSemLogin => Sgbds.Com(SemLogin.ContaConfirmadaComEmailDoGraph, SemLogin.SemConta);
 
-    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaEntrada => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout);
+    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaEntrada => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout, ModoGraph.ErroGraph4);
 
-    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaAssociar => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout, ModoGraph.CorpoGrande);
+    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaAssociar => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout, ModoGraph.CorpoGrande, ModoGraph.ErroGraph4);
 
-    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaOidcLimitado => Sgbds.Com(ModoGraph.MetadadosLimitado500, ModoGraph.MetadadosLimitadoRede, ModoGraph.JwksLimitado500, ModoGraph.JwksLimitadoRede);
+    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaOidcLimitado => Sgbds.Com(ModoGraph.Metadados500, ModoGraph.MetadadosRede, ModoGraph.Jwks500, ModoGraph.JwksRede);
 
     public static IEnumerable<TheoryDataRow<string, bool>> CasosBool => Sgbds.Com(true, false);
 
@@ -190,6 +190,30 @@ public class FacebookTests(ContentoresSgbd contentores)
         }
 
         Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id)).UltimaUtilizacaoEm);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task EntrarExterno_FacebookErroDoGraph_Responde401ContaEAvisa(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd, falha: ModoGraph.ErroGraph190);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var id = NovoId();
+        await host.GravarLoginExternoAsync(utilizador.Id, "Facebook", chave: id);
+        PorFalhas(host, 19);
+        var nonce = await host.NonceAsync();
+        var token = host.Emissor.EmitirTokenFacebook(id);
+        var antes = host.Logs.PorNivel.Count;
+
+        using var resposta = await host.EntrarExternoAsync("Facebook", token, nonce, Ip);
+
+        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemRecusado);
+        var aviso = Assert.Single(host.Logs.AvisosDesde(antes));
+        Assert.Matches(@"\b400\b", aviso);
+        Assert.Matches(@"\b190\b", aviso);
+        string[] proibidos = [HandlerGraphFalhado.MensagemGraph, token, HostApi.SegredoFacebookDeTeste, "graph.facebook.com"];
+        Assert.All(host.Logs.Registos, r => Assert.All(proibidos, p => Assert.DoesNotContain(p, $"{r.Mensagem} {r.Excepcao}", StringComparison.Ordinal)));
+        Assert.True(await ContouAsync(host));
     }
 
     [Theory]
@@ -387,7 +411,7 @@ public class FacebookTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(CasosFalhaOidcLimitado))]
-    public async Task EntrarExterno_FacebookLimitadoComMetadadosOuJwksEmFalha_Responde401(string sgbd, ModoGraph falha)
+    public async Task EntrarExterno_FacebookLimitadoComMetadadosOuJwksEmFalha_Responde503SemContar(string sgbd, ModoGraph falha)
     {
         // Host novo por caso: o validador guarda os metadados em cache.
         await using var host = await CriarAsync(sgbd, falha: falha);
@@ -396,9 +420,15 @@ public class FacebookTests(ContentoresSgbd contentores)
         await host.GravarLoginExternoAsync(utilizador.Id, "Facebook", chave: id);
         var nonce = await host.NonceAsync();
 
-        using var resposta = await host.EntrarExternoAsync("Facebook", host.TokenOidc("FacebookLimitado", nonce, id, NovoEmail()), nonce);
+        var token = host.TokenOidc("FacebookLimitado", nonce, id, NovoEmail());
 
-        await HostApi.ConferirProblemaAsync(resposta, 401, MensagemRecusado);
+        // Como no clássico: 21 pedidos do mesmo IP sem nunca dar 429.
+        for (var i = 0; i < 21; i++)
+        {
+            using var resposta = await host.EntrarExternoAsync("Facebook", token, nonce, Ip);
+            await HostApi.ConferirProblemaAsync(resposta, 503, MensagemIndisponivel);
+        }
+
         Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(utilizador.Id)).UltimaUtilizacaoEm);
     }
 

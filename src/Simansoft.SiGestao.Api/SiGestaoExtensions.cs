@@ -101,7 +101,17 @@ public static class SiGestaoExtensions
             o.AttestationConveyancePreference = "none";
             o.IsAllowedAlgorithm = algoritmo => algoritmo is -7 or -257;
             o.AuthenticatorTimeout = TimeSpan.FromMinutes(5);
-            o.ValidateOrigin = contexto => ValueTask.FromResult(!contexto.CrossOrigin && chaves.Origens.Contains(contexto.Origin, StringComparer.Ordinal));
+            o.ValidateOrigin = contexto =>
+            {
+                var aceite = !contexto.CrossOrigin && chaves.Origens.Contains(contexto.Origin, StringComparer.Ordinal);
+                if (!aceite)
+                {
+                    // Só marca: quem escreve o aviso é o endpoint, uma vez por pedido e sem a origem.
+                    contexto.HttpContext.Items[AutenticacaoEndpoints.OrigemRecusada] = true;
+                }
+
+                return ValueTask.FromResult(aceite);
+            };
         });
         servicos.TryAddScoped<IPasskeyHandler<Utilizador>, PasskeyHandler<Utilizador>>();
         servicos.TryAddSingleton<RegistoUsoUnico>();

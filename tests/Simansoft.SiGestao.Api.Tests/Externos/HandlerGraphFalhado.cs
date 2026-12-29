@@ -13,10 +13,14 @@ public enum ModoGraph
     TextoNaoJson,
     CharsetInvalidoDebugToken,
     CharsetInvalidoMe,
-    MetadadosLimitado500,
-    MetadadosLimitadoRede,
-    JwksLimitado500,
-    JwksLimitadoRede,
+    Metadados500,
+    MetadadosRede,
+    MetadadosTimeout,
+    MetadadosPresos,
+    Jwks500,
+    JwksRede,
+    ErroGraph4,
+    ErroGraph190,
 }
 
 /// <summary>
@@ -25,11 +29,25 @@ public enum ModoGraph
 /// </summary>
 public sealed class HandlerGraphFalhado(HttpMessageHandler? interno = null) : DelegatingHandler(interno ?? new Nada())
 {
+    /// <summary>Texto da mensagem de erro do Graph em <see cref="ModoGraph.ErroGraph190"/>; nunca pode chegar ao log.</summary>
+    public const string MensagemGraph = "mensagem-do-graph-nunca-no-log";
+
+    private int _pedidosMetadados;
+
     /// <summary>Falha a aplicar; nulo deixa passar.</summary>
     public ModoGraph? Modo { get; set; }
 
     /// <summary>URIs pedidos ao Graph, por ordem.</summary>
     public List<Uri> Pedidos { get; } = [];
+
+    /// <summary>Resposta a dar a qualquer pedido ao Graph, em vez da do handler interno; nulo não muda nada.</summary>
+    public (int Estado, string Corpo, string Tipo)? RespostaGraph { get; set; }
+
+    /// <summary>Descargas de metadados e de JWKS pedidas até agora.</summary>
+    public int PedidosMetadados => Volatile.Read(ref _pedidosMetadados);
+
+    /// <summary>Termina quando um pedido de metadados fica preso (<see cref="ModoGraph.MetadadosPresos"/>).</summary>
+    public TaskCompletionSource Preso { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -37,6 +55,21 @@ public sealed class HandlerGraphFalhado(HttpMessageHandler? interno = null) : De
         if (request.RequestUri?.Host == "graph.facebook.com")
         {
             Pedidos.Add(request.RequestUri);
+            if (RespostaGraph is { } dada)
+            {
+                return Resposta(dada.Corpo, dada.Tipo, (HttpStatusCode)dada.Estado);
+            }
+        }
+
+        if (EMetadados(request.RequestUri) || EJwks(request.RequestUri))
+        {
+            Interlocked.Increment(ref _pedidosMetadados);
+        }
+
+        if (Modo == ModoGraph.MetadadosPresos && EMetadados(request.RequestUri))
+        {
+            Preso.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
         if (Modo is { } charset && charset is ModoGraph.CharsetInvalidoDebugToken or ModoGraph.CharsetInvalidoMe)
@@ -60,31 +93,37 @@ public sealed class HandlerGraphFalhado(HttpMessageHandler? interno = null) : De
 
     private Task<HttpResponseMessage> Enviar(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Modo is not { } modo || request.RequestUri?.Host != HostVisado(modo))
+        if (Modo is not { } modo || !Visado(modo, request.RequestUri))
         {
             return base.SendAsync(request, cancellationToken);
         }
 
         return modo switch
         {
-            ModoGraph.Erro500 or ModoGraph.MetadadosLimitado500 or ModoGraph.JwksLimitado500 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
-            ModoGraph.Rede or ModoGraph.MetadadosLimitadoRede or ModoGraph.JwksLimitadoRede => Task.FromException<HttpResponseMessage>(new HttpRequestException("Sem rede.")),
-            ModoGraph.Timeout => Task.FromException<HttpResponseMessage>(new TaskCanceledException("Tempo esgotado.", new TimeoutException())),
+            ModoGraph.Erro500 or ModoGraph.Metadados500 or ModoGraph.Jwks500 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+            ModoGraph.Rede or ModoGraph.MetadadosRede or ModoGraph.JwksRede => Task.FromException<HttpResponseMessage>(new HttpRequestException("Sem rede.")),
+            ModoGraph.Timeout or ModoGraph.MetadadosTimeout => Task.FromException<HttpResponseMessage>(new TaskCanceledException("Tempo esgotado.", new TimeoutException())),
             ModoGraph.CorpoGrande => Task.FromResult(Resposta(new string('x', 300 * 1024), "application/json")),
+            ModoGraph.ErroGraph4 => Task.FromResult(Resposta("""{"error":{"message":"limite","code":4}}""", "application/json", HttpStatusCode.BadRequest)),
+            ModoGraph.ErroGraph190 => Task.FromResult(Resposta($$$"""{"error":{"message":"{{{MensagemGraph}}}","code":190}}""", "application/json", HttpStatusCode.BadRequest)),
             _ => Task.FromResult(Resposta("isto não é JSON", "text/plain")),
         };
     }
 
-    // Os modos do Limited Login falham os metadados (limited.facebook.com) ou o JWKS do emissor falso; os outros, o Graph.
-    private static string HostVisado(ModoGraph modo) => modo switch
+    // Os modos dos metadados e do JWKS falham os de qualquer fornecedor; os outros, o Graph.
+    private static bool Visado(ModoGraph modo, Uri? uri) => modo switch
     {
-        ModoGraph.MetadadosLimitado500 or ModoGraph.MetadadosLimitadoRede => "limited.facebook.com",
-        ModoGraph.JwksLimitado500 or ModoGraph.JwksLimitadoRede => "jwks.exemplo.test",
-        _ => "graph.facebook.com",
+        ModoGraph.Metadados500 or ModoGraph.MetadadosRede or ModoGraph.MetadadosTimeout or ModoGraph.MetadadosPresos => EMetadados(uri),
+        ModoGraph.Jwks500 or ModoGraph.JwksRede => EJwks(uri),
+        _ => uri?.Host == "graph.facebook.com",
     };
 
-    private static HttpResponseMessage Resposta(string corpo, string tipo) =>
-        new(HttpStatusCode.OK) { Content = new StringContent(corpo, Encoding.UTF8, tipo) };
+    private static bool EMetadados(Uri? uri) => uri?.AbsolutePath.Contains("/.well-known/openid-configuration", StringComparison.Ordinal) == true;
+
+    private static bool EJwks(Uri? uri) => uri?.Host == "jwks.exemplo.test";
+
+    private static HttpResponseMessage Resposta(string corpo, string tipo, HttpStatusCode estado = HttpStatusCode.OK) =>
+        new(estado) { Content = new StringContent(corpo, Encoding.UTF8, tipo) };
 
     private sealed class Nada : HttpMessageHandler
     {

@@ -13,6 +13,7 @@ namespace Simansoft.SiGestao.Api;
 [JsonSerializable(typeof(DadosRegistoExterno))]
 [JsonSerializable(typeof(RespostaDebugTokenFacebook))]
 [JsonSerializable(typeof(PerfilFacebook))]
+[JsonSerializable(typeof(RespostaErroFacebook))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext
 {
 }

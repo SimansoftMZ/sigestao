@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Simansoft.SiGestao.Api.Contracts;
@@ -22,11 +23,15 @@ using Simansoft.SiGestao.Core.Identidade;
 namespace Simansoft.SiGestao.Api.Seguranca;
 
 /// <summary>Endpoints <c>entrar</c> e <c>renovar</c>, anónimos; os tokens emitem-se sempre pelo <see cref="SignInManager{TUser}"/>.</summary>
-internal static class AutenticacaoEndpoints
+internal static partial class AutenticacaoEndpoints
 {
     /// <summary>Propósito do estado da entrada com chave de acesso; sem sub-propósito, porque ainda não há utilizador.</summary>
     internal const string PropositoEntradaChaveAcesso = "Simansoft.SiGestao.EntradaChaveAcesso";
 
+    /// <summary>Marca em <see cref="HttpContext.Items"/> de que a origem da chave de acesso foi recusada.</summary>
+    internal const string OrigemRecusada = "Simansoft.SiGestao.OrigemRecusada";
+
+    private const string FalhaOrigem = "origem recusada";
     private const string MensagemGenerica = "O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada.";
     internal const string MensagemRenovacao = "A sessão terminou. Entre de novo.";
 
@@ -76,7 +81,7 @@ internal static class AutenticacaoEndpoints
             .RequireRateLimiting(LimitesPedidos.Autenticacao);
         grupo.MapPost("/externo", EntradaExternaEndpoints.EntrarAsync)
             .WithSummary("Entrar com um fornecedor externo")
-            .WithDescription("Troca o ID token e o nonce do fornecedor pelo token de acesso e o de renovação: entra pelo login associado, ou associa-o a uma conta com o email confirmado se o fornecedor garante o email, e avisa por email. Sem conta nem login, com o email garantido e o auto-registo ligado, responde 202 com o token de registo para concluir em registo/concluir. Token ou nonce recusado e conta não associada respondem 401 e contam nas falhas de entrada do IP; uma alteração simultânea responde 409 e pede um nonce novo. O Facebook aceita o token de acesso clássico ou o ID token do Limited Login; o clássico também pede o nonce (que não vai no token). Nunca associa sozinho nem regista, e se o Graph não responder (só no clássico) dá 503, sem contar nas falhas de entrada.")
+            .WithDescription("Troca o ID token e o nonce do fornecedor pelo token de acesso e o de renovação: entra pelo login associado, ou associa-o a uma conta com o email confirmado se o fornecedor garante o email, e avisa por email. Sem conta nem login, com o email garantido e o auto-registo ligado, responde 202 com o token de registo para concluir em registo/concluir. Token ou nonce recusado e conta não associada respondem 401 e contam nas falhas de entrada do IP; uma alteração simultânea responde 409 e pede um nonce novo. O Facebook aceita o token de acesso clássico ou o ID token do Limited Login; o clássico também pede o nonce (que não vai no token). Nunca associa sozinho nem regista, e se o fornecedor não responder, dá 503, sem contar nas falhas de entrada.")
             .Produces<AccessTokenResponse>(StatusCodes.Status200OK)
             .Produces<RespostaRegistoExterno>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -304,6 +309,7 @@ internal static class AutenticacaoEndpoints
         RegistoUsoUnico usados,
         LimitesPedidos limites,
         TimeProvider relogio,
+        ILoggerFactory logs,
         HttpContext http,
         CancellationToken ct)
     {
@@ -318,18 +324,23 @@ internal static class AutenticacaoEndpoints
             return LimitesPedidos.Recusar(http, esperar);
         }
 
-        // Toda a falha conta e responde o mesmo, sem o motivo e sem log.
-        var utilizador = await ValidarAsync(pedido, contexto, sessoes, passkeys, protecao, usados, relogio, http, ct);
+        // Toda a falha conta e responde o mesmo, sem o motivo; a categoria fica só no log.
+        var (utilizador, falha) = await ValidarAsync(pedido, contexto, sessoes, passkeys, protecao, usados, relogio, http, ct);
         if (utilizador is null)
         {
             reserva.Contar();
+            var log = logs.CreateLogger(typeof(AutenticacaoEndpoints));
+            RegistarFalha(log, falha == FalhaOrigem ? LogLevel.Warning : LogLevel.Information, falha!);
             return Recusar(ChavesAcessoEndpoints.MensagemNaoAceite);
         }
 
         return TypedResults.SignIn(await sessoes.CreateUserPrincipalAsync(utilizador), authenticationScheme: IdentityConstants.BearerScheme);
     }
 
-    private static async Task<Utilizador?> ValidarAsync(
+    [LoggerMessage(Message = "Entrada com chave de acesso recusada: {Categoria}.")]
+    private static partial void RegistarFalha(ILogger logger, LogLevel nivel, string categoria);
+
+    private static async Task<(Utilizador? Utilizador, string? Falha)> ValidarAsync(
         PedidoEntrarChaveAcesso pedido,
         SiGestaoDbContext contexto,
         SignInManager<Utilizador> sessoes,
@@ -342,7 +353,7 @@ internal static class AutenticacaoEndpoints
     {
         if (!CredencialBemFormada(pedido.Credencial))
         {
-            return null;
+            return (null, "credencial mal formada");
         }
 
         string estado;
@@ -353,7 +364,7 @@ internal static class AutenticacaoEndpoints
         }
         catch (Exception e) when (e is CryptographicException or FormatException)
         {
-            return null;
+            return (null, "estado inválido");
         }
 
         PasskeyAssertionResult<Utilizador> resultado;
@@ -368,23 +379,36 @@ internal static class AutenticacaoEndpoints
         }
         catch (Exception e) when (e is ArgumentException or FormatException or JsonException or CryptographicException)
         {
-            return null;
+            return (null, "asserção recusada");
         }
 
         // O estado só se gasta com uma asserção válida, para que só estas ocupem o registo.
-        if (!resultado.Succeeded
-            || !usados.TentarUsar(RegistoUsoUnico.PrefixoEntradaChaveAcesso, estado, validoAte)
-            || !await sessoes.CanSignInAsync(resultado.User))
+        if (!resultado.Succeeded)
         {
-            return null;
+            return (null, http.Items.ContainsKey(OrigemRecusada) ? FalhaOrigem : "asserção recusada");
+        }
+
+        if (!usados.TentarUsar(RegistoUsoUnico.PrefixoEntradaChaveAcesso, estado, validoAte))
+        {
+            return (null, "estado já usado");
+        }
+
+        if (!await sessoes.CanSignInAsync(resultado.User))
+        {
+            return (null, "conta que não pode entrar");
         }
 
         // Lida com tracking depois do handler: a Versao fecha a corrida entre asserções simultâneas.
         var chave = await ChaveAcesso.ProcurarPorCredencial(contexto.Set<ChaveAcesso>().AsTracking(), resultado.Passkey.CredentialId)
             .FirstOrDefaultAsync(c => c.UtilizadorId == resultado.User.Id, ct);
-        if (chave is null || !ContadorAceite(resultado.Passkey.SignCount, chave.Contador))
+        if (chave is null)
         {
-            return null;
+            return (null, "corrida");
+        }
+
+        if (!ContadorAceite(resultado.Passkey.SignCount, chave.Contador))
+        {
+            return (null, "contador que não sobe");
         }
 
         chave.Contador = resultado.Passkey.SignCount;
@@ -397,10 +421,10 @@ internal static class AutenticacaoEndpoints
         }
         catch (DbUpdateConcurrencyException)
         {
-            return null;
+            return (null, "corrida");
         }
 
-        return resultado.User;
+        return (resultado.User, null);
     }
 
     /// <summary>Forma da credencial: rawId base64url de 1 a 1024 bytes e a resposta com os três campos base64url.</summary>

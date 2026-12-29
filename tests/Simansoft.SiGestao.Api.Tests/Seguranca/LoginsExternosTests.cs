@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Api.Tests.Externos;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
 using Simansoft.SiGestao.Testing.Externos;
@@ -165,6 +167,26 @@ public class LoginsExternosTests(ContentoresSgbd contentores)
 
         Assert.Equal(201, (int)resposta.StatusCode);
         Assert.Null(Assert.Single(await host.LerLoginsExternosAsync(id)).Email);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Associar_MetadadosInacessiveis_Responde503(string sgbd)
+    {
+        HostApi? anfitriao = null;
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            s => s.AddHttpClient(ValidadorTokensExternos.NomeCliente)
+                .ConfigurePrimaryHttpMessageHandler(() => new HandlerGraphFalhado(anfitriao!.Emissor.CriarHandler()) { Modo = ModoGraph.MetadadosRede }),
+            configuracao: HostApi.ConfiguracaoFormasEntrada);
+        anfitriao = host;
+        var (id, acesso) = await EntrarAsync(host);
+
+        using var resposta = await AssociarAsync(host, acesso, "Google", NovaChave());
+
+        await HostApi.ConferirProblemaAsync(resposta, 503, "O fornecedor não respondeu. Tente de novo dentro de momentos.");
+        Assert.Empty(await host.LerLoginsExternosAsync(id));
     }
 
     [Theory]

@@ -5,7 +5,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Limites;
@@ -112,6 +115,20 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         Assert.Equal(201, (int)resposta.StatusCode);
         var chave = Assert.Single(await host.LerChavesAcessoAsync(utilizador.Id));
         return new Conta(utilizador, acesso, autenticador, chave.Id);
+    }
+
+    private static readonly string[] Categorias =
+    [
+        "credencial mal formada", "estado inválido", "asserção recusada", "origem recusada",
+        "estado já usado", "conta que não pode entrar", "contador que não sobe", "corrida",
+    ];
+
+    // Desde «antes», um só registo com categoria, com o nível dado e uma das categorias esperadas.
+    private static void ConferirRegisto(HostApi host, int antes, LogLevel nivel, params string[] esperadas)
+    {
+        var registo = Assert.Single(host.Logs.PorNivel.Skip(antes), r => Categorias.Any(c => r.Mensagem.Contains(c, StringComparison.Ordinal)));
+        Assert.Equal(nivel, registo.Nivel);
+        Assert.Contains(esperadas, c => registo.Mensagem.Contains(c, StringComparison.Ordinal));
     }
 
     private static async Task ConferirNaoAceiteAsync(HttpResponseMessage resposta) =>
@@ -226,9 +243,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
             autenticador.Contador = 7;
         }
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(autenticador.CriarAssercao(opcoes), estado);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, caso == EstadoMau.Reutilizado ? "estado já usado" : "estado inválido");
         Assert.Equal(caso == EstadoMau.Reutilizado ? 6 : 5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
 
@@ -256,9 +275,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         using var autenticadorUsado = conta.Autenticador;
         autenticadorUsado.Contador = 6;
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(autenticadorUsado);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "asserção recusada");
         Assert.Empty(await host.LerChavesAcessoAsync(conta.Utilizador.Id));
     }
 
@@ -272,9 +293,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         autenticador.Contador = 6;
         var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync();
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(AdulterarAssinatura(autenticador.CriarAssercao(opcoes)), estado);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "asserção recusada");
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
 
@@ -294,8 +317,8 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
                 resposta["signature"] = "@@@não é base64url!!!";
                 break;
             case Mal.AssinaturaComprimentoErrado:
-                var assinatura = resposta["signature"]!.GetValue<string>();
-                resposta["signature"] = assinatura[..^4];
+                // Corta bytes e volta a codificar: cortar o texto deixa muitas vezes de dar base64url válido.
+                resposta["signature"] = Base64Url.EncodeToString(Base64Url.DecodeFromChars(resposta["signature"]!.GetValue<string>()).AsSpan()[..^3]);
                 break;
             case Mal.DadosAutenticadorTruncados:
                 resposta["authenticatorData"] = Base64Url.EncodeToString(Base64Url.DecodeFromChars(resposta["authenticatorData"]!.GetValue<string>()).AsSpan(0, 10));
@@ -342,9 +365,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         var assercao = Deformar(autenticador.CriarAssercao(opcoes), caso);
         PorDezanoveFalhas(host);
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, caso is Mal.AssinaturaComprimentoErrado or Mal.DadosAutenticadorTruncados or Mal.ClientDataNaoJson ? "asserção recusada" : "credencial mal formada");
         await ConferirContouAsync(host);
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
@@ -363,9 +388,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         var assercao = autenticador.CriarAssercao(raiz.ToJsonString());
         PorDezanoveFalhas(host);
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "asserção recusada");
         await ConferirContouAsync(host);
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
@@ -409,9 +436,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
             _ => 0,
         };
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(autenticador);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "asserção recusada");
         var chave = Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id));
         Assert.Equal(5, chave.Contador);
         Assert.Null(chave.UltimaUtilizacaoEm);
@@ -447,9 +476,11 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         await host.DesactivarAsync(conta.Utilizador.Id);
         autenticador.Contador = 6;
 
+        var antes = host.Logs.PorNivel.Count;
         using var resposta = await host.EntrarChaveAcessoAsync(autenticador);
 
         await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "conta que não pode entrar");
         Assert.Equal(5, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
     }
 
@@ -551,6 +582,7 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
         var (opcoesB, estadoB) = await host.ObterOpcoesEntradaChaveAcessoAsync();
         var assercaoA = autenticador.CriarAssercao(opcoesA);
         var assercaoB = autenticador.CriarAssercao(opcoesB);
+        var antes = host.Logs.PorNivel.Count;
 
         var estados = await Task.WhenAll(
             Task.Run(async () =>
@@ -566,7 +598,66 @@ public class EntradaChaveAcessoTests(ContentoresSgbd contentores)
 
         Assert.Equal(1, estados.Count(e => e == 200));
         Assert.Equal(1, estados.Count(e => e == 401));
+        ConferirRegisto(host, antes, LogLevel.Information, "asserção recusada", "contador que não sobe", "corrida");
         Assert.Equal(6, Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id)).Contador);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Entrar_OrigemForaDaLista_Responde401ContaEAvisa(string sgbd)
+    {
+        // A chave regista-se num host; a entrada faz-se noutro, na mesma base, que não aceita essa origem.
+        await using var registo = await CriarAsync(sgbd);
+        var conta = await RegistarAsync(registo);
+        using var autenticador = conta.Autenticador;
+        autenticador.Contador = 6;
+        var configuracao = HostApi.ConfiguracaoFormasEntrada
+            .Where(p => !p.Key.StartsWith("Identidade:Passkeys:Origens:", StringComparison.Ordinal))
+            .ToDictionary(p => p.Key, p => p.Value);
+        configuracao["Identidade:Passkeys:Origens:0"] = "https://outra.exemplo.co.mz";
+        await using var host = await CriarAsync(sgbd, configuracao);
+        var (opcoes, estado) = await host.ObterOpcoesEntradaChaveAcessoAsync(Ip);
+        var assercao = autenticador.CriarAssercao(opcoes);
+        PorDezanoveFalhas(host);
+        var antes = host.Logs.PorNivel.Count;
+
+        using var resposta = await host.EntrarChaveAcessoAsync(assercao, estado, Ip);
+
+        await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Warning, "origem recusada");
+        Assert.Single(host.Logs.AvisosDesde(antes));
+        Assert.All(host.Logs.PorNivel.Skip(antes), r => Assert.DoesNotContain(Origem, r.Mensagem, StringComparison.Ordinal));
+        await ConferirContouAsync(host);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Entrar_ChaveAlteradaAntesDeGravar_RegistaCorrida(string sgbd)
+    {
+        var interceptor = new AntesDeGravar();
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            s => s.AddSingleton<IInterceptor>(interceptor),
+            configuracao: HostApi.ConfiguracaoFormasEntrada);
+        var conta = await RegistarAsync(host);
+        using var autenticador = conta.Autenticador;
+        autenticador.Contador = 6;
+        // Entre a leitura e a gravação da entrada, o dono renomeia a chave: a Versao muda.
+        interceptor.Armar<ChaveAcesso>(EntityState.Modified, async _ =>
+        {
+            using var renomear = await host.PedidoAsync(HttpMethod.Put, $"{RotaChaves}/{conta.ChaveId}", conta.Acesso, corpo: HostApi.CorpoRenomearChaveAcesso("Outro nome"));
+            Assert.Equal(200, (int)renomear.StatusCode);
+        });
+        var antes = host.Logs.PorNivel.Count;
+
+        using var resposta = await host.EntrarChaveAcessoAsync(autenticador);
+
+        await ConferirNaoAceiteAsync(resposta);
+        ConferirRegisto(host, antes, LogLevel.Information, "corrida");
+        var chave = Assert.Single(await host.LerChavesAcessoAsync(conta.Utilizador.Id));
+        Assert.Equal("Outro nome", chave.Nome);
+        Assert.Equal(5, chave.Contador);
     }
 
     [Theory]

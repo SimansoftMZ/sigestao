@@ -25,7 +25,8 @@ public sealed class BaseTeste
 
     public Guid B { get; }
 
-    public static async Task<BaseTeste> CriarAsync(ContentoresSgbd contentores, string sgbd)
+    /// <summary>Cria a base; a do SQL Server é apagada no fim do teste, a não ser que seja <paramref name="partilhada"/>.</summary>
+    public static async Task<BaseTeste> CriarAsync(ContentoresSgbd contentores, string sgbd, bool partilhada = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var contentor = await contentores.ObterAsync(sgbd, ct);
@@ -33,11 +34,25 @@ public sealed class BaseTeste
         var a = new Empresa("Empresa A", "MZ", "400000001", "Africa/Maputo");
         var b = new Empresa("Empresa B", "MZ", "400000009", "Europe/Lisbon");
         var resultado = new BaseTeste(contentor, cadeia, a, b);
+
+        // Cada base aberta prende memória que o SQL Server não liberta (ver docs/guias/testes.md); o PostgreSQL não precisa.
+        if (!partilhada && sgbd == ContentoresSgbd.SqlServer)
+        {
+            ApagarBasesAttribute.Registar(resultado);
+        }
+
         await using var contexto = resultado.Abrir(null);
         await contexto.Database.EnsureCreatedAsync(ct);
         contexto.AddRange(a, b);
         await contexto.SaveChangesAsync(ct);
         return resultado;
+    }
+
+    /// <summary>Apaga a base.</summary>
+    public void Apagar()
+    {
+        using var contexto = Abrir(null);
+        contexto.Database.EnsureDeleted();
     }
 
     /// <summary>Abre um contexto, com os interceptores dados; sem <paramref name="empresa"/> fica sem empresa activa.</summary>

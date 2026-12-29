@@ -33,7 +33,7 @@ public class CapturaAuditoriaPersistenciaTests(ContentoresSgbd contentores)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private Task<BaseTeste> BaseAsync(string sgbd) =>
-        Bases.GetOrAdd(sgbd, _ => new Lazy<Task<BaseTeste>>(() => BaseTeste.CriarAsync(contentores, sgbd))).Value;
+        Bases.GetOrAdd(sgbd, _ => new Lazy<Task<BaseTeste>>(() => BaseTeste.CriarAsync(contentores, sgbd, partilhada: true))).Value;
 
     private static ContextoAuditoria NovaAuditoria() => new(TimeProvider.System);
 

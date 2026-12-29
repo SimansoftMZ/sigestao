@@ -54,6 +54,10 @@ A instância externa (`SIGESTAO_TESTES_SQLSERVER`) tem precedência sobre a imag
 
 **Ligações no PostgreSQL.** A cadeia de `NovaBase()` leva `Pooling=false`. O Npgsql cria um pool por cadeia de ligação e guarda as ligações livres até 300 s; como cada base tem a sua cadeia, com pool o número de ligações no servidor crescia com o número de bases do processo de testes. Sem pool, o servidor só tem as ligações em uso. O custo é uma ligação nova por cada operação do EF, o que torna os testes PostgreSQL um pouco mais lentos. O contentor arranca com `max_connections=500` (o limite por omissão é 100), como margem para testes com muitas ligações em simultâneo.
 
+**Memória do SQL Server.** Cada base aberta prende memória que o motor não liberta: cerca de 36 MB por base, medido na imagem do Azure SQL Database em ARM64. Com uma base por teste, o contentor chegou a 12,7 GiB dos 15,4 GB do Docker, e noutra execução o Docker deixou de responder com o contentor em 11,87 GiB. Por isso o `Core.Tests` apaga a base de SQL Server no fim do teste que a criou: o atributo de assembly `ApagarBasesAttribute` chama `EnsureDeleted`. No `Core.Tests` completo, numa máquina Windows ARM64, o pico passou de 12,7 para 2,1 GiB e a duração de 31 para cerca de 15 min. Uma base partilhada por vários testes cria-se com `BaseTeste.CriarAsync(contentores, sgbd, partilhada: true)` e fica até ao fim. Não se usa limite de memória (`MSSQL_MEMORY_LIMIT_MB` ou o do contentor): com 4096 MB, os testes falharam com o erro 701 a cerca de 97 bases; o limite só muda o número de bases a que falha. O PostgreSQL não apaga: não tem o problema de memória, e na única prova feita com os dois o Docker bloqueou por disco (causa não apurada).
+
+**Testes em série.** Nas máquinas de desenvolvimento, os projectos com contentores correm-se um de cada vez, com `--max-parallel-test-modules 1`, como o CI em Linux (ADR 0027).
+
 **Como actualizar o digest do Azure SQL Database.** Não é automático. Com um digest novo, muda-se em três sítios: `ImagemSqlServerPorOmissao` em `src/Simansoft.SiGestao.Testing/Contentores/ContentoresSgbd.cs`, a linha `azure` (`imagem-sqlserver`) em `.github/workflows/ci.yml`, e o literal do teste `ImagemSqlServerPorOmissao_Arquitectura_DevolveImagemEsperada` em `tests/Simansoft.SiGestao.Testing.Tests/Contentores/ContentoresTests.cs`. Depois corre-se o CI; se a linha `azure` ficar vermelha por causa da imagem, o PR que actualiza o digest resolve-o.
 
 As linhas de `Theory` por SGBD do projecto `tests/Simansoft.SiGestao.Testing.Tests` (em `Sgbds.cs`) levam o trait `Sgbd`, que o filtro usa.
@@ -101,7 +105,7 @@ dotnet test --no-build --filter-trait "Sgbd=SqlServer"
 Regras desta instância:
 
 - **Sem palavra-passe versionada.** A cadeia leva só o que não é segredo; com autenticação integrada não há palavra-passe. Nunca se põe um segredo na variável em ficheiros versionados.
-- **Bases que ficam.** As bases criadas na instância não são apagadas pelo kit. No runner a instância é descartável; localmente apagam-se à mão.
+- **Bases que ficam.** O kit não apaga as bases da instância externa. O `Core.Tests` apaga as que cria, menos as partilhadas (ver [memória do SQL Server](#integração-com-testcontainers)); as dos outros projectos ficam. No runner a instância é descartável; localmente apagam-se à mão.
 - **Certificado.** O kit força `TrustServerCertificate=true` também na instância externa. É código de testes; não se usa a cadeia para produção.
 - **Windows ARM64.** O .NET arm64 não consegue ligar ao LocalDB (erro 56: falta o `SQLUserInstance.dll` para arm64). Num Windows ARM64 usa-se o Docker, com o contentor do Azure SQL Database (ver acima).
 
@@ -231,7 +235,7 @@ O `NumeradorConcorrenciaTests` prova, na base real de cada SGBD, que o numerador
 O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre o `TestServer` (`Microsoft.AspNetCore.TestHost`). Não sobe a Comunidade nem usa o `Mvc.Testing`: cada teste monta o seu host com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`.
 
 - **`Sgbds`:** as linhas de `Theory` por SGBD, como no `Core.Tests`. `Sgbds.Todos` dá PostgreSQL e SQL Server; `Sgbds.Com(...)` cruza-as com outros valores. As linhas levam o trait `Sgbd`. A fixture `ContentoresSgbd` declara-se no próprio `Sgbds.cs`.
-- **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções e a `EmpresaActual`.
+- **`ContextoApiTeste`:** o contexto da distro de teste. Tem só o construtor com as opções, a `EmpresaActual` e o `ContextoAuditoria`.
 - **`HostApi`:** o host de um teste, `IAsyncDisposable`. `CriarAsync(contentores, sgbd, configurar?, repeticao = false, baseNova = false, email = false)` monta-o com `AddSiGestao<ContextoApiTeste>()`, `UseSiGestao()` e `MapSiGestao()`, e arranca-o. Regista a permissão de teste `Teste.Ler` (`AddPermissoes`) e o `ContadorComandos`.
   - `configurar` regista serviços a mais. Os `IInterceptor` registados nele juntam-se às opções do contexto: é assim que um teste arma o `AntesDeGravar` ou o `FalhaGravacao`.
   - `repeticao` liga `EnableRetryOnFailure` no provedor, como o `AbrirComRepeticao` do `SemearTests`. Sem ele, o contexto configura-se com `ContentorSgbd.Configurar`.
@@ -247,7 +251,7 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
   - `CorpoDarAcesso(email?, perfilId)` e `CorpoMudarAcesso(perfilId, versao)`, os corpos de `POST` e `PUT` de `/v1/seguranca/acessos`; o email pode ser nulo para testar a validação;
   - `DarAcessoComPerfilAsync(empresaId, autorId, utilizadorId, perfilId)`, que dá acesso com um perfil que já existe, pelo `GestorAcessos`, numa transacção;
   - `PerfilAdministradorAsync(empresaId)`, que lê o perfil Administrador da empresa, e `InstantaneoDosAcessosAsync(empresaId)`, uma linha `id|utilizador|perfil|versao` por acesso, para provar que nada mudou;
-  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção; `LigarMudarPalavraPasseAsync(id)`, por `ExecuteUpdate`, sem mexer no carimbo; `ConfirmarEmailAsync(id)`, que marca o `EmailConfirmado` por `ExecuteUpdate`, também sem mexer no carimbo;
+  - `DesactivarAsync`, pelo `GestorAcessos`, numa transacção; `LigarMudarPalavraPasseAsync(id)` e `ConfirmarEmailAsync(id)`, que gravam pelo `SaveChanges` através de `AlterarNaBaseAsync<T>(id, alterar, empresa)`, sem mexer no carimbo; a `Versao` da entidade sobe;
   - `CorpoConvidar(email?, perfilId)`, o corpo de `POST /v1/seguranca/convites`; o email pode ser nulo para testar a validação;
   - `LerConvitesAsync(empresaId)`, num contexto novo e sem tracking, por `Id`, para provar o estado de cada convite e que nada mudou;
   - `ConferirProblemaAsync`, que confere o estado, o `application/problem+json` e o `detail` exacto.
@@ -257,7 +261,7 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
 
 - **`AntesDeGravar`:** `SaveChangesInterceptor` que corre uma acção uma só vez, antes do `SaveChanges`, quando há uma entidade armada no estado dado: `Armar<T>(estado, accao)`. A acção recebe o contexto e pode gravar um rival por outra ligação, ou lançar uma excepção. Desarma-se antes de correr, porque a acção grava por outro contexto, que também passa pelo interceptor. `CorridasTests.cs` usa-o para provocar a corrida no ponto exacto antes da gravação: o teste é determinista, sem paralelismo nem tempos.
 - **`FalhaGravacao`:** `SaveChangesInterceptor` que lança `DbUpdateException` no `SavingChangesAsync` quando há um `T` `Added`: `Armar<T>()` e `Desarmar()`. Prova o ramo da excepção que não é de concorrência, em `InstalacaoTests` com `repeticao`: a excepção sobe e nada fica gravado.
-- **`FalhaNoCommit`:** `DbTransactionInterceptor` que lança a excepção armada com `Armar(excepcao)` uma só vez, em `TransactionCommittingAsync`, antes de a base confirmar; a transacção desfaz-se no `Dispose`. Ao contrário do `FalhaGravacao`, que falha no `SaveChanges`, falha no commit, o ponto onde a repetição (`repeticao: true`) actua. Usa-se com `configurar: s => s.AddSingleton<IInterceptor>(falha)`. O teste da #108 (`Convidar_RepeticaoDepoisDoCommitFalhado_UmSoPendente`) arma uma `TimeoutException`, e no PostgreSQL uma `NpgsqlException` que a leva dentro, que o provedor reconhece como transitória. Se a detecção de transitórias de um provedor mudar, o teste deixa de provar a repetição e falha por outro motivo.
+- **`FalhaNoCommit`:** `DbTransactionInterceptor` que lança a excepção armada com `Armar(excepcao)` uma só vez, em `TransactionCommittingAsync`, antes de a base confirmar; a transacção desfaz-se no `Dispose`. Ao contrário do `FalhaGravacao`, que falha no `SaveChanges`, falha no commit, o ponto onde a repetição (`repeticao: true`) actua. Usa-se com `configurar: s => s.AddSingleton<IInterceptor>(falha)`. O teste da #108 (`Convidar_RepeticaoDepoisDoCommitFalhado_UmSoPendente`) arma uma `TimeoutException`, e no PostgreSQL uma `NpgsqlException` que a leva dentro, que o provedor reconhece como transitória. Se a detecção de transitórias de um provedor mudar, o teste deixa de provar a repetição e falha por outro motivo. `Armada` diz se a excepção ainda não rebentou: depois do pedido, `Assert.False(falha.Armada)` prova que o commit a consumiu.
 - **`RelogioAjustavel`:** um `TimeProvider` cujo `Agora` o teste ajusta, e que começa na hora actual. É o relógio que a validade dos tokens usa (o handler bearer e o `renovar` lêem o `TimeProvider` do contentor). O `RelogioFixo` do kit não serve, porque não avança. Os testes do bloqueio comparam com o relógio real, que o `RelogioAjustavel` não altera.
 - **`LogsCapturados`:** um `ILoggerProvider` com nível `Trace`, que guarda a mensagem formatada e a excepção de cada registo. O teste do fluxo completo exige que haja registos, para não passar com a captura desligada, e confere que nenhuma palavra-passe, token ou hash aparece neles.
 - **Interruptor do JSON:** o `.csproj` tem `JsonSerializerIsReflectionEnabledByDefault=false`. Se o servidor serializar um tipo sem source generator, falha já em JIT, e não só em AOT. Os pedidos enviam-se com `JsonContent.Create(pedido, SiGestaoJsonContext.Default.PedidoEntrar)`, o que confirma também os nomes em camelCase.
@@ -266,7 +270,7 @@ O `tests/Simansoft.SiGestao.Api.Tests` testa os endpoints num host mínimo sobre
 - **Convites e aviso de acesso** (`Api.Tests/Seguranca/ConvitesTests.cs` e `AvisosSegurancaTests.cs`): correm nos SGBD, com `email = true`, salvo indicação. O link e o token lêem-se do `Texto` da mensagem; o token valida-se com `ConvitesEndpoints.PropositoToken` e devolve o `Id` do convite. O limite de envio gasta-se com `TentarEnvioAutenticado` e a chave `{empresa:N}:{email}`, em vez de fazer três pedidos. O OpenAPI das quatro rotas confere-se em `LimitesIpTests`, sem base (`Documento_Convites_Documenta`), e o da aceitação em `Documento_AceitarConvite_Documenta`.
 - **Aceitação do convite** (`Api.Tests/Seguranca/ConvitesAceitarTests.cs`, a parte `partial` de `ConvitesTests`): correm nos SGBD, com `email = true`. O token tira-se da mensagem de `POST convites`, e os testes de corrida (`Aceitar_CorridaNoIndice_Responde409`) armam o `AntesDeGravar` no ponto exacto da gravação. Quem avança o `RelogioAjustavel` renova os tokens pelo `AvancarAsync`, porque a Data Protection usa o relógio do sistema.
 - **Unitários no mesmo projecto:** `SiGestaoExtensionsTests` não tem trait `Sgbd`, por isso corre também em `windows-latest` e `macos-26-intel`.
-- **`IpTeste`** (`IpTeste.cs`): `Usar(WebApplication)` põe um middleware que, com o cabeçalho `X-Ip-Teste`, define o `RemoteIpAddress`, que o `TestServer` deixa nulo. O `HostApi` chama-o antes do `UseSiGestao()`, e `EntrarAsync` e `RenovarAsync` aceitam `ip` para o enviar. Um host sem base (como o do `EnvioEmailTests`) põe o mesmo middleware à mão.
+- **`IpTeste`** (`IpTeste.cs`): `Usar(WebApplication)` põe um middleware que, com o cabeçalho `X-Ip-Teste`, define o `RemoteIpAddress`, que o `TestServer` deixa nulo. O `HostApi` chama-o antes do `UseSiGestao()`, e `EntrarAsync` e `RenovarAsync` aceitam `ip` para o enviar. Um host sem base (como o do `EnvioEmailTests`) põe o mesmo middleware à mão. Para dar um IP a outros pedidos, põe-se o cabeçalho no cliente, `host.Cliente.DefaultRequestHeaders.Add(IpTeste.Cabecalho, "203.0.113.21")`, e `Remove` com o mesmo nome volta a nulo; para um só pedido, `pedido.Headers.Add(IpTeste.Cabecalho, ip)`. Sem o cabeçalho, o IP fica nulo nos registos.
 - **IP distinto por teste.** Os limites contam por IP, e os testes correm no mesmo SGBD e no mesmo processo. Um teste que faça mais de 20 entradas falhadas ou mais de 60 pedidos de autenticação no minuto usa um IP só seu, com `ip`, senão contamina os outros.
 - **Limites** (`Api.Tests/Limites/`): `ChaveIpTests` e `ContadorReservasTests` são unitários, com o `RelogioAjustavel`; `LimitesPedidosTests` testa as partições por email e o registo de chaves de acesso por utilizador (`TentarRegistoChaveAcesso`); `LimitesIpTests` (sem base) prova o 429 e o `Retry-After` de `entrar`, `renovar`, `metodos` e `publico` (também `convites/aceitar`), e o OpenAPI; `LimitesIpTests` também prova que `recuperar` e `redefinir` partilham o limite `publico`, e que `metodos` tem contador próprio (não gasta o de `autenticacao`). O limite do corpo prova-se em `LimitesIpTests` com o host Kestrel (`ConstruirAsync(kestrel: true)`, com `UseUrls` em vez do `UseTestServer`), porque o `TestServer` ignora o limite do corpo: 413 nos três grupos anónimos, com `Content-Length` e `chunked`, e 400 num corpo no limite. `ChavesAcessoTests` prova as 30 tentativas por hora nos SGBD; `FalhasEntradaTests` (nos SGBD) prova a reserva antes da verificação, o CAPTCHA e a devolução do lugar. As políticas do .NET usam o relógio do sistema: os testes provam o 429 e o `Retry-After`, não a libertação da janela. A libertação prova-se no `ContadorReservas`, com o `RelogioAjustavel`.
 
@@ -291,6 +295,22 @@ O `tests/Simansoft.SiGestao.Comunidade.Tests` confere a documentação da API no
 - **Email único.** Cada linha do `Theory` (um por SGBD) usa um email com `Guid`, porque o Mailpit é partilhado. A mensagem procura-se por destinatário, com nova leitura a cada 200 ms até 30 s, porque a fila envia em segundo plano.
 - **Sem segredos na saída.** O token tira-se do texto da mensagem; o teste não escreve token, palavra-passe nem email na saída. O `Seguranca=Nenhuma` só existe na configuração do teste.
 - **Limite de pedidos.** O host faz só dois pedidos `publico` (o limite é de 10 por minuto e por IP), e o relógio não avança, para o JWT não expirar.
+
+## Registos de auditoria
+
+Os registos de um teste lêem-se sem o filtro «Empresa», porque os de utilizadores não têm empresa e os de outra empresa ficariam de fora:
+
+```csharp
+var registos = await contexto.Set<RegistoAuditoria>()
+    .IgnoreQueryFilters()
+    .AsNoTracking()
+    .Where(r => r.Correlacao == auditoria.Correlacao)
+    .ToListAsync(ct);
+```
+
+- **Pela correlação.** `Correlacao` é a do `ContextoAuditoria` que o teste criou, e junta os registos de todas as gravações dessa operação. Para uma entidade só, filtra-se também pelo `EntidadeId`.
+- **No `HostApi`.** `LerRegistosAsync(filtro)` faz a mesma leitura, num contexto novo e sem tracking, e devolve uma lista: `await host.LerRegistosAsync(r => r.Correlacao == correlacao)`. Os testes de `Api.Tests` usam-no em vez do bloco acima.
+- **Os dados pelo JSON.** `Dados` é texto, e comparar o texto depende da formatação. Compara-se com `JsonNode.DeepEquals(JsonNode.Parse(registo.Dados), JsonNode.Parse(esperado))`.
 
 ## Nomes
 

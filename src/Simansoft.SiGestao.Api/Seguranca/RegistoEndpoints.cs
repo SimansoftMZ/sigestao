@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -97,6 +99,7 @@ internal static class RegistoEndpoints
         PedidoConcluirRegisto pedido,
         SiGestaoDbContext contexto,
         IServiceScopeFactory ambitos,
+        [FromServices] ContextoAuditoria auditoria,
         IDataProtectionProvider protecao,
         SignInManager<Utilizador> sessoes,
         OpcoesIdentidade opcoes,
@@ -168,6 +171,7 @@ internal static class RegistoEndpoints
         var resultado = await EmpresasEndpoints.CriarEmpresaAsync(
             contexto,
             ambitos,
+            auditoria,
             pedido.NomeEmpresa,
             pedido.Pais,
             pedido.NumeroFiscal,

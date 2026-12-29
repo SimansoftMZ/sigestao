@@ -1,10 +1,12 @@
 using System.Text;
+using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Seguranca;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -184,6 +186,66 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
         Assert.NotEqual(carimboAntes, depois.CarimboSeguranca);
         Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
         Assert.Equal(versaoAntes + 1, depois.Versao);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_InstanciaNaoSeguida_RegistaAntesEDepois(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var lido = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        var nomeAntes = lido.Nome;
+        lido.Nome = "Nome novo";
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var gestor = ambito.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+
+        var resultado = await gestor.UpdateSecurityStampAsync(lido);
+
+        Assert.True(resultado.Succeeded, string.Join(';', resultado.Errors.Select(e => e.Code)));
+        var registo = Assert.Single(await LerRegistosAsync(host, utilizador.Id), r => r.Accao == "Alteracao");
+        Assert.Equal(utilizador.Id, registo.AfectadoId);
+        var dados = JsonNode.Parse(registo.Dados)!.AsObject();
+        // Os campos iguais aos guardados não entram.
+        string[] campos = ["CarimboSeguranca", "Nome"];
+        Assert.Equal(campos, dados.Select(c => c.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(nomeAntes, dados["Nome"]!["antes"]!.GetValue<string>());
+        Assert.Equal("Nome novo", dados["Nome"]!["depois"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"oculto":true}"""), dados["CarimboSeguranca"]), registo.Dados);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task UpdateAsync_InstanciaNaoSeguidaComVersaoAntiga_FalhaSemRegisto(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var antiga = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        var actual = (await host.LerUtilizadorAsync(utilizador.Id))!;
+        await using (var primeiro = host.Servicos.CreateAsyncScope())
+        {
+            var gestor1 = primeiro.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+            Assert.True((await gestor1.UpdateSecurityStampAsync(actual)).Succeeded);
+        }
+
+        antiga.Nome = "Nome recusado";
+        await using var segundo = host.Servicos.CreateAsyncScope();
+        var gestor2 = segundo.ServiceProvider.GetRequiredService<UserManager<Utilizador>>();
+
+        var resultado = await gestor2.UpdateSecurityStampAsync(antiga);
+
+        Assert.False(resultado.Succeeded);
+        var registo = Assert.Single(await LerRegistosAsync(host, utilizador.Id), r => r.Accao == "Alteracao");
+        Assert.DoesNotContain("Nome recusado", registo.Dados, StringComparison.Ordinal);
+    }
+
+    private static async Task<List<RegistoAuditoria>> LerRegistosAsync(HostApi host, Guid entidadeId)
+    {
+        await using var ambito = host.Servicos.CreateAsyncScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+        return await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.EntidadeId == entidadeId)
+            .ToListAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]

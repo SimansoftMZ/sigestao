@@ -73,6 +73,8 @@ dotnet ef migrations add FusoEmpresa --startup-project src/Simansoft.SiGestao.Co
 
 As empresas que já existiam ficam com `Fuso` vazio. O `Hoje` delas lança excepção até o fuso ser definido com um identificador IANA válido.
 
+A tabela `RegistoAuditoria` entrou numa migração seguinte, `Auditoria`, gerada com o mesmo comando e o nome trocado; ver [Auditoria](#auditoria).
+
 ## Configuração: SGBD e cadeia de ligação
 
 O host lê duas chaves obrigatórias (as da Data Protection, opcionais, estão em [API HTTP e OpenAPI](#api-http-e-openapi)):
@@ -302,6 +304,8 @@ app.UseSiGestao();
 
 A Comunidade faz isto com `ProxiesConfiaveis`: uma entrada por endereço IPv4 ou IPv6, sem redes CIDR, por exemplo `ProxiesConfiaveis:0=10.0.0.5` (ou `ProxiesConfiaveis__0=10.0.0.5` por variável de ambiente). Um endereço inválido impede o arranque, com a chave na mensagem. Sem a chave, o `X-Forwarded-For` ignora-se.
 
+O IP gravado na auditoria é o mesmo endereço que os limites usam, mas completo: em IPv6 não se grava o /64. Sem `UseForwardedHeaders` atrás de um proxy, fica gravado o IP do proxy, e os registos já gravados não se corrigem, porque a auditoria só acrescenta (ver [Auditoria](#auditoria)).
+
 **CAPTCHA.** A distro regista a sua verificação como `IFiltroCaptcha` (um `IEndpointFilter`), por exemplo com `builder.Services.AddScoped<IFiltroCaptcha, MeuFiltroCaptcha>()`. `entrar` passa por ele antes do corpo do endpoint, e a sua recusa é a resposta do filtro; a entrada com chave de acesso não passa por ele. Sem filtro registado, não corre nada.
 
 **Limites em memória.** Os contadores vivem em cada instância: uma distro com várias instâncias atrás de um balanceador tem limites por instância, e os contadores perdem-se num reinício.
@@ -448,6 +452,13 @@ O mesmo vale para os utilizadores e os acessos: os acessos das empresas do `Demo
 
 ## Opções do contexto
 
+O construtor do contexto da distro recebe as opções, a `EmpresaActual` e o `ContextoAuditoria`, e passa-os à base. O `ContextoAuditoria` é obrigatório, e o `AddSiGestao` regista-o por âmbito; a distro não o cria:
+
+```csharp
+public MeuContexto(DbContextOptions<MeuContexto> opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
+    : base(opcoes, empresaActual, contextoAuditoria) { }
+```
+
 As opções do contexto acrescentam-se em dois sítios, e o `OnConfiguring` do `SiGestaoDbContext` está selado: a distro não o pode sobrepor. O `IsolamentoInterceptor` é sempre acrescentado por ele, quer as opções venham do host quer da fábrica.
 
 - **No host, por `AddDbContext`.** O `Comandos.RegistarServicos` regista a `EmpresaActual` (âmbito por pedido), o contexto com `Sgbd.Configurar` no lambda das opções, o `TimeProvider.System` (singleton) e o `Numerador` (âmbito por pedido). A distro acrescenta as suas opções no mesmo lambda, e uma distro própria regista o `TimeProvider.System` e o `Numerador` do mesmo modo:
@@ -469,9 +480,68 @@ Não se chama `UseNpgsql` ou `UseSqlServer` à parte: o `Sgbd.Configurar` já es
 Uma distro que ligue `EnableRetryOnFailure` tem de pôr a transacção dentro de `CreateExecutionStrategy().ExecuteAsync`, porque a estratégia com repetição não aceita transacções abertas pelo utilizador fora dela. A transacção em que se numera, e a chamada ao `Semeador.SemearAsync`, ficam dentro do corpo, que se repete por inteiro; por isso os contextos criam-se dentro do corpo. Um `semear` com repetição automática, em que `catalogo` é o `CatalogoPermissoes` do host e `calcularHash` é a função que o `semear` do host passa (nula num cenário sem utilizadores):
 
 ```csharp
+var auditoria = ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>(); // o do âmbito do comando
+auditoria.Origem = OrigemAuditoria.Comando;
 var estrategia = contexto.Database.CreateExecutionStrategy();
-await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), cenario, catalogo, calcularHash));
+await estrategia.ExecuteAsync(() => Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual, auditoria), cenario, catalogo, calcularHash));
 ```
+
+## Auditoria
+
+A tabela `RegistoAuditoria` guarda quem fez o quê e quando. Só se acrescenta: nunca se altera nem se apaga (ADR 0024).
+
+Cada `SaveChanges` do `SiGestaoDbContext` acrescenta, na mesma transacção, um registo por entidade auditada criada, alterada ou eliminada. O registo leva:
+
+- `Accao` (`Criacao`, `Alteracao` ou `Eliminacao`), `Entidade` (o nome da tabela) e `EntidadeId`.
+- `EmpresaId`: o da entidade de empresa, ou o `Id` da `Empresa`. `AfectadoId`: o do `Utilizador`, ou o valor da propriedade marcada com `AfectaUtilizador()` (na eliminação, o original).
+- `Dados`: por campo, `antes` e `depois`. Criação só leva `depois`, eliminação só `antes`, e uma alteração só os campos que mudaram. Os campos de tipos complexos saem como `Complexo.Campo`. `Id`, `Versao` e `EmpresaId` de topo não entram.
+- `Momento`, um por gravação; `Correlacao`, a do `ContextoAuditoria` da operação, que pode juntar várias gravações; e `Versao` 1.
+- `AutorId`, `Ip` e `Origem` copiam-se do `ContextoAuditoria`. Preenche-os o `UseSiGestao`, em cada pedido que chega ao tratamento: origem `Api`, o IP do pedido e o autor só com a sessão validada (ver [tratamento do pedido](api.md#tratamento-do-pedido)). Os comandos da Comunidade põem a origem `Comando`, sem autor nem IP. Um âmbito novo no mesmo pedido chama `ContextoAuditoria.CopiarDe` antes de gravar (ver [convenções](convencoes.md#modelo-de-dados)). Sem isso, e num *worker*, que não usa `UseSiGestao`, a origem fica `Sistema`, sem autor nem IP.
+
+Os dependentes que estejam no contexto quando se grava um `Remove` também ficam registados: como `Eliminacao` os que caem em cascata, como `Alteracao` os que ficam com a referência a nulo. O `CascadeChanges()` marca-os antes das regras, mesmo com `CascadeTiming.Never` na distro.
+
+As marcas seguintes dizem à auditoria o que fazer com cada parte do modelo. As entidades da base já vêm marcadas; a distro e os módulos marcam as suas, na configuração de cada entidade:
+
+- `ForaDaAuditoria()`: a entidade ou a propriedade não entra na auditoria. Usa-se em contadores e datas de última utilização.
+- `OcultoNaAuditoria()`: a propriedade é um segredo. A auditoria regista que mudou, sem o valor. Existe para propriedades e para propriedades de tipos complexos.
+- `AfectaUtilizador()`: a propriedade `Guid` ou `Guid?` que diz o utilizador afectado pela alteração, como o `UtilizadorId` de um acesso. Com outro tipo, lança `InvalidOperationException`.
+
+```csharp
+modelBuilder.Entity<Terminal>(t => // uma entidade da distro
+{
+    t.Property(x => x.ChaveSecreta).HasMaxLength(500).OcultoNaAuditoria();
+    t.Property(x => x.UltimaUtilizacaoEm).ForaDaAuditoria();
+    t.Property(x => x.UtilizadorId).AfectaUtilizador();
+});
+```
+
+**Gravações falhadas.** Uma regra recusada, um conflito de `Versao`, um erro da base ou um cancelamento não deixam registos no contexto: os registos ainda por gravar saem dele no fim do `SaveChanges`, e a nova tentativa grava um só. Com `acceptAllChangesOnSuccess: false`, a gravação seguinte volta a capturar. Os registos alterados ou eliminados não saem, porque a regra os recusa.
+
+**Tipos recusados.** A captura lança `NotSupportedException` no `SaveChanges`, com a entidade e a propriedade na mensagem, antes de a base receber a gravação:
+
+- um tipo sem escrita conhecida (fora de texto, `char`, `bool`, inteiros, `float`, `double`, `decimal`, `Guid`, datas, horas, `TimeSpan` e nulo);
+- uma colecção primitiva;
+- uma propriedade com valor gerado pela base, incluindo `HasDefaultValue`, porque na criação o valor ainda não existe quando se captura; a recusa vale para todas as acções;
+- uma colecção complexa ou uma complexa opcional.
+
+Nos três primeiros casos, `ForaDaAuditoria()` ou `OcultoNaAuditoria()` na propriedade evitam a recusa. No último não há marca para a propriedade: não se usam, e uma complexa opcional pode passar a obrigatória. Uma entidade inteira com `ForaDaAuditoria()` nunca é recusada, mas também não fica auditada.
+
+**Garantias.** Por omissão, o `SaveChanges` abre a sua própria transacção, e é aí que o registo e a alteração ficam juntos. Com `AutoTransactionBehavior.Never` essa garantia deixa de valer. No SQL Server com MARS o EF não usa savepoints: dentro de uma transacção do chamador, depois de uma gravação falhada, faz-se `Rollback` e não `Commit`, senão pode ficar só uma parte.
+
+**Cascatas só da base.** Uma eliminação em cascata feita só pela base, quando o dependente não foi carregado, não regista o dependente. Por exemplo, `PerfilPermissao` tem `DeleteBehavior.Cascade`: apagar um perfil sem carregar as suas permissões deixa estas sem registo.
+
+**Escritas em lote.** Numa entidade auditada, o `IsolamentoInterceptor` só deixa passar o `ExecuteUpdate` que atribui apenas a `Versao` (regra A8, [ADR 0024](../adr/0024-auditoria.md)). O `ExecuteDelete` é sempre recusado, e qualquer outro `ExecuteUpdate` também, com `InvalidOperationException` «Numa entidade auditada, em lote só se actualiza a Versao; leia as linhas e grave pelo SaveChanges.». Para alterar ou apagar uma linha auditada há duas alternativas:
+
+- lê-la com `AsTracking` e grava-a pelo `SaveChanges`, que a captura regista;
+- marcar a entidade com `ForaDaAuditoria()`, se ela não tem de ficar registada; a escrita em lote então passa, como nas entidades fora da auditoria.
+
+As regras seguintes valem para todas as entidades:
+
+- um tipo que não herda de `Entidade` também precisa da marca `ForaDaAuditoria()` para se escrever em lote, embora a captura nunca o registe;
+- um tipo base ou uma interface que cubra alguma entidade auditada é recusado, e uma projecção (`Select`, `Join`, ...) também;
+- um seletor que passe por uma navegação ou por um tipo `owned` é recusado como forma não reconhecida, também nas entidades fora da auditoria.
+
+Limites: SQL escrito à mão (`FromSql`, `ExecuteSql`) escapa ao interceptor. Um `ExecuteDelete` numa entidade fora da auditoria, com cascata da base para dependentes auditados, apaga-os sem registo. Atenção: uma relação obrigatória declarada com `HasOne` sem `OnDelete`, fora de `ReferenciaDeEmpresa`, fica em `Cascade` por omissão do EF; declara o `OnDelete` à mão quando não se quer essa cascata.
 
 ## Testes
 

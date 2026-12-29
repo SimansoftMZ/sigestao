@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -95,14 +96,14 @@ internal static class EmpresasEndpoints
         return TypedResults.Ok(empresas);
     }
 
-    private static async Task<IResult> CriarAsync(PedidoCriarEmpresa pedido, SiGestaoDbContext contexto, IServiceScopeFactory ambitos, CancellationToken ct)
+    private static async Task<IResult> CriarAsync(PedidoCriarEmpresa pedido, SiGestaoDbContext contexto, IServiceScopeFactory ambitos, [FromServices] ContextoAuditoria auditoria, CancellationToken ct)
     {
         if (pedido.Nome is null || pedido.Pais is null || pedido.NumeroFiscal is null || pedido.Fuso is null)
         {
             return Recusar(StatusCodes.Status400BadRequest, "Indique o nome, o país, o número fiscal e o fuso.");
         }
 
-        return await CriarEmpresaAsync(contexto, ambitos, pedido.Nome, pedido.Pais, pedido.NumeroFiscal, pedido.Fuso, (_, _) => Task.FromResult<(Guid, IResult?)>((pedido.AdministradorId, null)), null, ct);
+        return await CriarEmpresaAsync(contexto, ambitos, auditoria, pedido.Nome, pedido.Pais, pedido.NumeroFiscal, pedido.Fuso, (_, _) => Task.FromResult<(Guid, IResult?)>((pedido.AdministradorId, null)), null, ct);
     }
 
     /// <summary>Cria a empresa, o perfil Administrador e o acesso numa só transacção. O <paramref name="administrador"/> corre no âmbito sem empresa, depois de gravada a empresa, e dá o administrador (ou recusa).
@@ -110,6 +111,7 @@ internal static class EmpresasEndpoints
     internal static async Task<IResult> CriarEmpresaAsync(
         SiGestaoDbContext contexto,
         IServiceScopeFactory ambitos,
+        ContextoAuditoria auditoria,
         string nome,
         string pais,
         string numeroFiscal,
@@ -131,6 +133,7 @@ internal static class EmpresasEndpoints
 
             // Âmbito A: contexto sem empresa activa (mesmo com X-Empresa no pedido), para gravar a empresa.
             await using var ambitoA = ambitos.CreateAsyncScope();
+            ambitoA.ServiceProvider.GetRequiredService<ContextoAuditoria>().CopiarDe(auditoria);
             var contextoA = ambitoA.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
             await using var transaccao = await contextoA.Database.BeginTransactionAsync(ct);
             if (await Existe(contextoA, empresa, ct))
@@ -171,6 +174,7 @@ internal static class EmpresasEndpoints
 
             // Âmbito B: contexto da empresa nova, na mesma ligação e transacção (como o Semeador).
             await using var ambitoB = ambitos.CreateAsyncScope();
+            ambitoB.ServiceProvider.GetRequiredService<ContextoAuditoria>().CopiarDe(auditoria);
             ambitoB.ServiceProvider.GetRequiredService<EmpresaActual>().Definir(empresa.Id);
             var contextoB = ambitoB.ServiceProvider.GetRequiredService<SiGestaoDbContext>();
             contextoB.Database.SetDbConnection(contextoA.Database.GetDbConnection());

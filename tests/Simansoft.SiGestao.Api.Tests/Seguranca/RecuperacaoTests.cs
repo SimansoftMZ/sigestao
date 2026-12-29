@@ -55,6 +55,8 @@ public partial class RecuperacaoTests(ContentoresSgbd contentores)
             Invalido.DeConfirmacao,
             Invalido.PalavraPasseMudada);
 
+    public static IEnumerable<TheoryDataRow<string, bool>> CasosRedefinirComBearer => Sgbds.Com(false, true);
+
     [GeneratedRegex(@"https://app\.exemplo\.test/palavra-passe/redefinir\?\S+")]
     private static partial Regex PadraoLink();
 
@@ -223,6 +225,35 @@ public partial class RecuperacaoTests(ContentoresSgbd contentores)
         Assert.Equal(401, (int)antigo.StatusCode);
         using var renovada = await host.RenovarAsync(renovacao);
         Assert.Equal(401, (int)renovada.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosRedefinirComBearer))]
+    public async Task Redefinir_TokenDoLink_RegistaIpSemAutor(string sgbd, bool comBearer)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, email: true);
+        var (utilizador, token) = await PedirLinkAsync(host);
+        string? acesso = null;
+        if (comBearer)
+        {
+            (acesso, _) = await host.ObterTokensAsync(await host.CriarUtilizadorAsync());
+        }
+
+        var antes = (await host.LerRegistosAsync(r => r.EntidadeId == utilizador.Id)).Select(r => r.Id).ToHashSet();
+        host.Cliente.DefaultRequestHeaders.Add(IpTeste.Cabecalho, "203.0.113.23");
+
+        using var resposta = await host.PedidoAsync(
+            HttpMethod.Post,
+            RotaRedefinir,
+            acesso,
+            corpo: JsonContent.Create(new PedidoConcluirRecuperacao(utilizador.Id, token, PalavraPasseNova), SiGestaoJsonContext.Default.PedidoConcluirRecuperacao));
+
+        Assert.Equal(204, (int)resposta.StatusCode);
+        var registo = Assert.Single(await host.LerRegistosAsync(r => r.EntidadeId == utilizador.Id), r => !antes.Contains(r.Id));
+        Assert.Equal("Utilizador", registo.Entidade);
+        Assert.Equal("Api", registo.Origem);
+        Assert.Equal("203.0.113.23", registo.Ip);
+        Assert.Null(registo.AutorId);
     }
 
     [Theory]

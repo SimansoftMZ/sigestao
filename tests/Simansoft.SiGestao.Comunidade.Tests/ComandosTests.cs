@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
@@ -40,7 +41,7 @@ public class ComandosTests(ContentoresSgbd contentores)
 
         Assert.True(codigo == 0, erro.ToString());
         var opcoes = contentor.Configurar(new DbContextOptionsBuilder<ComunidadeDbContext>(), cadeia);
-        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
+        await using var contexto = new ComunidadeDbContext(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
         var migracoes = await contexto.Database.GetAppliedMigrationsAsync(ct);
         using var desenho = new ComunidadeDesignTimeFactory().CreateDbContext([sgbd]);
         Assert.Equal(desenho.Database.GetMigrations(), migracoes);
@@ -62,6 +63,8 @@ public class ComandosTests(ContentoresSgbd contentores)
         Assert.Equal(0, await contexto.Set<ChaveAcesso>().CountAsync(ct));
         Assert.Equal(0, await contexto.Set<LoginExterno>().CountAsync(ct));
         Assert.Equal(sgbd == ContentoresSgbd.PostgreSql ? "bytea" : "varbinary", await TipoDaColunaAsync(contexto, "LoginExterno", "ChaveFornecedor", ct));
+        Assert.Contains(migracoes, m => m.EndsWith("_Auditoria", StringComparison.Ordinal));
+        Assert.Equal(0, await contexto.Set<RegistoAuditoria>().IgnoreQueryFilters().AsNoTracking().CountAsync(ct));
     }
 
     private static async Task<string?> TipoDaColunaAsync(DbContext contexto, string tabela, string coluna, CancellationToken ct)
@@ -244,6 +247,33 @@ public class ComandosTests(ContentoresSgbd contentores)
 
         using var leitor = new StreamReader(contexto.Response.Body);
         Assert.Equal(esperado, await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1", "10.0.0.1", "203.0.113.9")]
+    [InlineData("10.0.0.1", "192.0.2.5", "192.0.2.5")]
+    [InlineData(null, "10.0.0.1", "10.0.0.1")]
+    public async Task ConstruirHost_ProxiesConfiaveis_IpNaAuditoria(string? proxy, string origem, string esperado)
+    {
+        var configuracao = proxy is null ? null : new Dictionary<string, string?> { ["ProxiesConfiaveis:0"] = proxy };
+        await using var host = await HostComunidade.CriarAsync(
+            configuracao,
+            mapearExtra: a => a.MapGet("/teste/auditoria", (HttpContext c) =>
+            {
+                var auditoria = c.RequestServices.GetRequiredService<ContextoAuditoria>();
+                return $"{auditoria.Origem}|{auditoria.AutorId}|{auditoria.Ip}";
+            }).AllowAnonymous());
+
+        var contexto = await host.Servidor.SendAsync(c =>
+        {
+            c.Request.Method = "GET";
+            c.Request.Path = "/teste/auditoria";
+            c.Connection.RemoteIpAddress = IPAddress.Parse(origem);
+            c.Request.Headers["X-Forwarded-For"] = "203.0.113.9";
+        }, TestContext.Current.CancellationToken);
+
+        using var leitor = new StreamReader(contexto.Response.Body);
+        Assert.Equal($"Api||{esperado}", await leitor.ReadToEndAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]

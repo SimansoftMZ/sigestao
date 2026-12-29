@@ -16,7 +16,7 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219152214_FormasEntrada";
+    public override string LastMigrationId => "20261222063720_Auditoria";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,70 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Simansoft.SiGestao.Core.Auditoria.RegistoAuditoria", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Accao")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid?>("AfectadoId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("AutorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("Correlacao")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Dados")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)")
+                    .HasAnnotation("SiGestao:TextoLivre", true);
+
+                b.Property<Guid?>("EmpresaId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Entidade")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<Guid?>("EntidadeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Ip")
+                    .HasMaxLength(45)
+                    .HasColumnType("nvarchar(45)");
+
+                b.Property<DateTime>("Momento")
+                    .HasPrecision(6)
+                    .HasColumnType("datetime2(6)");
+
+                b.Property<string>("Origem")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int>("Versao")
+                    .IsConcurrencyToken()
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "AfectadoId", "Momento" }, "IX_RegAud_Afectado_Momento");
+
+                b.HasIndex(new[] { "EmpresaId", "Momento" }, "IX_RegAud_Empresa_Momento");
+
+                b.HasIndex(new[] { "EntidadeId" }, "IX_RegAud_Entidade");
+
+                b.ToTable("RegistoAuditoria");
+
+                b.HasAnnotation("SiGestao:ForaDaAuditoria", true);
+            });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Empresas.Empresa", b =>
             {
@@ -77,7 +141,8 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<Guid>("UtilizadorId")
-                    .HasColumnType("uniqueidentifier");
+                    .HasColumnType("uniqueidentifier")
+                    .HasAnnotation("SiGestao:AfectaUtilizador", true);
 
                 b.Property<int>("Versao")
                     .IsConcurrencyToken()
@@ -121,7 +186,8 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bit");
 
                 b.Property<long>("Contador")
-                    .HasColumnType("bigint");
+                    .HasColumnType("bigint")
+                    .HasAnnotation("SiGestao:ForaDaAuditoria", true);
 
                 b.Property<byte[]>("CredencialId")
                     .IsRequired()
@@ -150,10 +216,12 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("UltimaUtilizacaoEm")
                     .HasPrecision(6)
-                    .HasColumnType("datetime2(6)");
+                    .HasColumnType("datetime2(6)")
+                    .HasAnnotation("SiGestao:ForaDaAuditoria", true);
 
                 b.Property<Guid>("UtilizadorId")
-                    .HasColumnType("uniqueidentifier");
+                    .HasColumnType("uniqueidentifier")
+                    .HasAnnotation("SiGestao:AfectaUtilizador", true);
 
                 b.Property<bool>("UtilizadorVerificado")
                     .HasColumnType("bit");
@@ -252,10 +320,12 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("UltimaUtilizacaoEm")
                     .HasPrecision(6)
-                    .HasColumnType("datetime2(6)");
+                    .HasColumnType("datetime2(6)")
+                    .HasAnnotation("SiGestao:ForaDaAuditoria", true);
 
                 b.Property<Guid>("UtilizadorId")
-                    .HasColumnType("uniqueidentifier");
+                    .HasColumnType("uniqueidentifier")
+                    .HasAnnotation("SiGestao:AfectaUtilizador", true);
 
                 b.Property<int>("Versao")
                     .IsConcurrencyToken()
@@ -348,12 +418,14 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("BloqueadoAte")
                     .HasPrecision(6)
-                    .HasColumnType("datetime2(6)");
+                    .HasColumnType("datetime2(6)")
+                    .HasAnnotation("SiGestao:ForaDaAuditoria", true);
 
                 b.Property<string>("CarimboSeguranca")
                     .IsRequired()
                     .HasMaxLength(100)
-                    .HasColumnType("nvarchar(100)");
+                    .HasColumnType("nvarchar(100)")
+                    .HasAnnotation("SiGestao:OcultoNaAuditoria", true);
 
                 b.Property<string>("Email")
                     .IsRequired()
@@ -370,7 +442,8 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("HashPalavraPasse")
                     .HasMaxLength(500)
-                    .HasColumnType("nvarchar(500)");
+                    .HasColumnType("nvarchar(500)")
+                    .HasAnnotation("SiGestao:OcultoNaAuditoria", true);
 
                 b.Property<bool>("MudarPalavraPasse")
                     .HasColumnType("bit");
@@ -381,7 +454,8 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(200)");
 
                 b.Property<int>("TentativasFalhadas")
-                    .HasColumnType("int");
+                    .HasColumnType("int")
+                    .HasAnnotation("SiGestao:ForaDaAuditoria", true);
 
                 b.Property<int>("Versao")
                     .IsConcurrencyToken()
@@ -429,6 +503,8 @@ partial class ComunidadeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("ContadorSerie");
+
+                b.HasAnnotation("SiGestao:ForaDaAuditoria", true);
             });
 
         modelBuilder.Entity("Simansoft.SiGestao.Core.Numeracao.Serie", b =>

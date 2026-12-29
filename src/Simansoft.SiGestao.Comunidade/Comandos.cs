@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Core.Numeracao;
@@ -192,6 +193,7 @@ public static class Comandos
         }
 
         using var ambito = app.Services.CreateScope();
+        ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>().Origem = OrigemAuditoria.Comando;
         var contexto = ambito.ServiceProvider.GetRequiredService<ComunidadeDbContext>();
         if (semear)
         {
@@ -218,7 +220,8 @@ public static class Comandos
             try
             {
                 var opcoes = ambito.ServiceProvider.GetRequiredService<DbContextOptions<ComunidadeDbContext>>();
-                await Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual), escolhido!, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>(), calcularHash);
+                var auditoria = ambito.ServiceProvider.GetRequiredService<ContextoAuditoria>();
+                await Semeador.SemearAsync(actual => new ComunidadeDbContext(opcoes, actual, auditoria), escolhido!, ambito.ServiceProvider.GetRequiredService<CatalogoPermissoes>(), calcularHash);
             }
             // Só a recusa do Semeador; os erros transitórios que o EF embrulha propagam-se com a pilha.
             catch (InvalidOperationException ex) when (ex.InnerException is null)

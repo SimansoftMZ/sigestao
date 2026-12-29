@@ -15,11 +15,7 @@ internal static class ChaveIp
             return string.Empty;
         }
 
-        if (endereco.IsIPv4MappedToIPv6)
-        {
-            endereco = endereco.MapToIPv4();
-        }
-
+        endereco = Desmapear(endereco);
         if (endereco.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
         {
             return endereco.ToString();
@@ -30,4 +26,13 @@ internal static class ChaveIp
         bytes[8..].Clear();
         return new IPAddress(bytes).ToString() + "/64";
     }
+
+    /// <summary>Escreve o endereço completo, para os registos de auditoria.</summary>
+    /// <param name="endereco">Endereço remoto do pedido.</param>
+    /// <returns>O texto, ou nulo sem endereço.</returns>
+    public static string? Texto(IPAddress? endereco) =>
+        // Reconstruído pelos bytes, o IPv6 perde a zona, que podia passar o tamanho da coluna.
+        endereco is null ? null : new IPAddress(Desmapear(endereco).GetAddressBytes()).ToString();
+
+    private static IPAddress Desmapear(IPAddress endereco) => endereco.IsIPv4MappedToIPv6 ? endereco.MapToIPv4() : endereco;
 }

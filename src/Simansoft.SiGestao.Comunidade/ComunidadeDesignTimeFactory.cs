@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 using Simansoft.SiGestao.Comunidade.Data;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Empresas;
 
 namespace Simansoft.SiGestao.Comunidade;
@@ -16,6 +17,6 @@ public sealed class ComunidadeDesignTimeFactory : IDesignTimeDbContextFactory<Co
         var opcoes = new DbContextOptionsBuilder<ComunidadeDbContext>();
         // Cadeia fictícia: em tempo de desenho não se liga à base.
         Sgbd.Configurar(opcoes, args.FirstOrDefault(), "Server=localhost;Database=sigestao");
-        return new ComunidadeDbContext(opcoes.Options, new EmpresaActual());
+        return new ComunidadeDbContext(opcoes.Options, new EmpresaActual(), new ContextoAuditoria(TimeProvider.System));
     }
 }

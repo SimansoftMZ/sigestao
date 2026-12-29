@@ -69,6 +69,8 @@ public class EmpresasTests(ContentoresSgbd contentores)
         var numeroFiscal = HostApi.NovoNumeroFiscal();
         var nome = $"Nova {Guid.NewGuid():N}";
 
+        host.Cliente.DefaultRequestHeaders.Add(IpTeste.Cabecalho, "203.0.113.21");
+
         // Com X-Empresa, o contexto do pedido tem empresa activa; a criação não pode depender dele.
         using var resposta = await host.PedidoAsync(
             HttpMethod.Post,
@@ -92,6 +94,19 @@ public class EmpresasTests(ContentoresSgbd contentores)
         var daEmpresa = Assert.Single(dados.Empresas, e => e.Id == criada.Id);
         Assert.Equal("Administrador", daEmpresa.Perfil);
         Assert.True(daEmpresa.Administrador);
+
+        // Os dois âmbitos da criação gravam com o contexto de auditoria do pedido.
+        var registos = await host.LerRegistosAsync(r => r.EmpresaId == criada.Id);
+        Assert.Contains(registos, r => r.Entidade == "Empresa" && r.Accao == "Criacao");
+        Assert.Contains(registos, r => r.Entidade == "Perfil" && r.Accao == "Criacao");
+        Assert.Contains(registos, r => r.Entidade == "Acesso" && r.Accao == "Criacao");
+        Assert.All(registos, r =>
+        {
+            Assert.Equal("Api", r.Origem);
+            Assert.Equal(administrador.Id, r.AutorId);
+            Assert.Equal("203.0.113.21", r.Ip);
+        });
+        Assert.Single(registos.Select(r => r.Correlacao).Distinct());
     }
 
     [Theory]

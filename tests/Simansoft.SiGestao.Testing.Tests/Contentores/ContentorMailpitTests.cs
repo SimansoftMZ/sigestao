@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting.Internal;
 
 using Simansoft.SiGestao.Api;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Empresas;
 using Simansoft.SiGestao.Testing.Contentores;
@@ -16,8 +17,8 @@ namespace Simansoft.SiGestao.Testing.Tests.Contentores;
 [Trait("Contentor", "Mailpit")]
 public class ContentorMailpitTests(ContentorMailpit mailpit)
 {
-    private sealed class ContextoMinimo(DbContextOptions<ContextoMinimo> opcoes, EmpresaActual empresaActual)
-        : SiGestaoDbContext(opcoes, empresaActual);
+    private sealed class ContextoMinimo(DbContextOptions<ContextoMinimo> opcoes, EmpresaActual empresaActual, ContextoAuditoria contextoAuditoria)
+        : SiGestaoDbContext(opcoes, empresaActual, contextoAuditoria);
 
     [Fact]
     public async Task EnviarAsync_EnviadorSmtpParaMailpit_DevolveTextoEHtmlPelaApi()

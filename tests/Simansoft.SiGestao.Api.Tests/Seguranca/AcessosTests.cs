@@ -155,13 +155,8 @@ public class AcessosTests(ContentoresSgbd contentores)
     private static async Task<HostApi> CriarAsync(ContentoresSgbd contentores, string sgbd, AntesDeGravar interceptor) =>
         await HostApi.CriarAsync(contentores, sgbd, s => s.AddSingleton<IInterceptor>(interceptor));
 
-    private static async Task RenomearAsync(HostApi host, Guid utilizadorId, string nome)
-    {
-        await using var ambito = host.Servicos.CreateAsyncScope();
-        await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
-            .Where(u => u.Id == utilizadorId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.Nome, nome), TestContext.Current.CancellationToken);
-    }
+    private static Task RenomearAsync(HostApi host, Guid utilizadorId, string nome) =>
+        host.AlterarNaBaseAsync<Utilizador>(utilizadorId, u => u.Property(x => x.Nome).CurrentValue = nome);
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]

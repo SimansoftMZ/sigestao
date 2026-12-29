@@ -36,7 +36,7 @@ internal static class AutenticacaoEndpoints
 
     public static void MapAutenticacao(this RouteGroupBuilder v1)
     {
-        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().WithTags("Segurança — Autenticação");
+        var grupo = v1.MapGroup("/seguranca/autenticacao").AllowAnonymous().WithTags("Segurança — Autenticação").WithMetadata(LimiteCorpo.Instancia);
         grupo.MapPost("/entrar", EntrarAsync)
             .WithSummary("Entrar")
             .WithDescription("Autentica com o email e a palavra-passe e devolve o token de acesso e o de renovação.")
@@ -89,7 +89,7 @@ internal static class AutenticacaoEndpoints
             .WithDescription("Diz que formas de entrar a instalação tem configuradas e, para cada fornecedor externo, os client ID que aceita. Nunca devolve segredos.")
             .Produces<RespostaMetodosAutenticacao>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
-            .RequireRateLimiting(LimitesPedidos.Autenticacao);
+            .RequireRateLimiting(LimitesPedidos.Metodos);
         grupo.MapPost("/confirmar-email", ConfirmarEmailAsync)
             .WithSummary("Confirmar o email")
             .WithDescription("Confirma o email com o utilizador e o token do link recebido. Termina as sessões abertas do utilizador.")

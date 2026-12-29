@@ -559,6 +559,58 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Registar_31TentativasNaHora_Responde429(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var utilizador = await host.CriarUtilizadorAsync();
+        var (acesso, _) = await host.ObterTokensAsync(utilizador);
+        var (_, acessoOutro) = await EntrarAsync(host);
+        using var autenticador = NovoAutenticador();
+        var (opcoes, estado) = await host.OpcoesChaveAcessoAsync(acesso);
+        var credencial = autenticador.CriarCredencial(opcoes);
+        for (var i = 0; i < 30; i++)
+        {
+            using var antes = await host.RegistarChaveAcessoAsync(acesso, "{}", Forjar(host, utilizador.Id, TimeSpan.FromMinutes(5)), "Chave");
+            Assert.Equal(400, (int)antes.StatusCode);
+        }
+
+        using var resposta = await host.RegistarChaveAcessoAsync(acesso, credencial, estado, "Chave");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, "Demasiados pedidos. Tente de novo mais tarde.");
+        Assert.NotNull(resposta.Headers.RetryAfter?.Delta);
+        using var novasOpcoes = await host.PedidoAsync(HttpMethod.Post, Rota + "/opcoes", acesso);
+        Assert.Equal(200, (int)novasOpcoes.StatusCode);
+        using var outroAutenticador = NovoAutenticador();
+        using var doOutro = await host.RegistarChaveAcessoAsync(acessoOutro, outroAutenticador, "Chave");
+        Assert.Equal(201, (int)doOutro.StatusCode);
+        var logs = string.Join(Environment.NewLine, host.Logs.Registos.Select(r => $"{r.Mensagem} {r.Excepcao}"));
+        Assert.Contains(utilizador.Id.ToString("N"), logs, StringComparison.Ordinal);
+        Assert.DoesNotContain(utilizador.Email!, logs, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Registar_EstadoInvalido_NaoGastaOLimite(string sgbd)
+    {
+        await using var host = await CriarAsync(sgbd);
+        var (_, acesso) = await EntrarAsync(host);
+        using var autenticador = NovoAutenticador();
+        var (opcoes, estado) = await host.OpcoesChaveAcessoAsync(acesso);
+        var credencial = autenticador.CriarCredencial(opcoes);
+        var alterado = estado[..(estado.Length / 2)] + (estado[estado.Length / 2] == 'A' ? 'B' : 'A') + estado[(estado.Length / 2 + 1)..];
+        for (var i = 0; i < 30; i++)
+        {
+            using var antes = await host.RegistarChaveAcessoAsync(acesso, credencial, alterado, "Chave");
+            Assert.Equal(400, (int)antes.StatusCode);
+        }
+
+        using var resposta = await host.RegistarChaveAcessoAsync(acesso, credencial, estado, "Chave");
+
+        Assert.Equal(201, (int)resposta.StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task Registar_Logs_SemEstadoCredencialNemChavePublica(string sgbd)
     {
         await using var host = await CriarAsync(sgbd);

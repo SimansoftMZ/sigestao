@@ -14,7 +14,7 @@ Existem estas rotas:
 | `POST /v1/seguranca/autenticacao/renovar` | Anónimo |
 | `POST /v1/seguranca/autenticacao/chave-acesso/opcoes` | Anónimo, com o limite `autenticacao`; só com `Identidade:Passkeys:Dominio` (ver [Entrar com chave de acesso](#entrar-com-chave-de-acesso)) |
 | `POST /v1/seguranca/autenticacao/chave-acesso` | Anónimo, com os limites `autenticacao` e `falhas-entrada`; só com `Identidade:Passkeys:Dominio` |
-| `GET /v1/seguranca/autenticacao/metodos` | Anónimo, com o limite `autenticacao` (ver [Formas de entrar](#formas-de-entrar)) |
+| `GET /v1/seguranca/autenticacao/metodos` | Anónimo, com o limite `metodos` (ver [Formas de entrar](#formas-de-entrar)) |
 | `POST /v1/seguranca/autenticacao/externo/nonce` | Anónimo, com o limite `autenticacao`; 404 sem fornecedor externo configurado (ver [Nonce de fornecedor externo](#nonce-de-fornecedor-externo)) |
 | `POST /v1/seguranca/autenticacao/externo` | Anónimo, com o limite `autenticacao`, e `falhas-entrada`; responde 202 com o token de registo quando há registo com um fornecedor (ver [Entrar com um fornecedor](#entrar-com-um-fornecedor) e [Registar com um fornecedor](#registar-com-um-fornecedor)) |
 | `POST /v1/seguranca/autenticacao/confirmar-email` | Anónimo |
@@ -28,7 +28,7 @@ Existem estas rotas:
 | `GET /v1/seguranca/eu/metodos` | Autenticado; sem a palavra-passe temporária |
 | `POST /v1/seguranca/eu/email/confirmar` | Autenticado; também com a palavra-passe temporária |
 | `POST /v1/seguranca/eu/chaves-acesso/opcoes` | Autenticado, com sessão recente; sem a palavra-passe temporária |
-| `POST /v1/seguranca/eu/chaves-acesso` | Autenticado, com sessão recente; sem a palavra-passe temporária |
+| `POST /v1/seguranca/eu/chaves-acesso` | Autenticado, com sessão recente; sem a palavra-passe temporária; 30 tentativas por hora por utilizador (ver [Chaves de acesso](#chaves-de-acesso)) |
 | `GET /v1/seguranca/eu/chaves-acesso` | Autenticado; sem a palavra-passe temporária |
 | `PUT /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado; sem a palavra-passe temporária |
 | `DELETE /v1/seguranca/eu/chaves-acesso/{id}` | Autenticado, com sessão recente; sem a palavra-passe temporária |
@@ -80,7 +80,7 @@ app.MapOpenApi().AllowAnonymous();                    // o documento OpenAPI, se
 - a `EmpresaActual`, com `TryAddScoped`: só se a distro não a tiver registado antes;
 - o `ContextoAuditoria`, com `TryAddScoped`, ao lado da `EmpresaActual`: só se a distro não o tiver registado antes;
 - `TimeProvider.System`, só se a distro não tiver registado outro;
-- os limites de pedidos por IP (`AddRateLimiter`, com as políticas `publico` e `autenticacao`, e o `LimitesPedidos`, em memória; ver [Limites de pedidos](#limites-de-pedidos));
+- os limites de pedidos por IP (`AddRateLimiter`, com as políticas `publico`, `autenticacao` e `metodos`, e o `LimitesPedidos`, em memória; ver [Limites de pedidos](#limites-de-pedidos));
 - a autenticação por tokens bearer: acesso de 1 hora e renovação de 14 dias;
 - os fornecedores de tokens do Identity para a confirmação de email (24 horas) e a recuperação (1 hora), registados por tipo, sem reflexão (ver [Confirmação do email](#confirmação-do-email));
 - o Identity sobre o `UtilizadorStore`, com as regras de palavra-passe, o bloqueio e a confirmação pelo estado activo;
@@ -336,9 +336,11 @@ O nome tem de ter entre 1 e 100 caracteres, sem espaços no início nem no fim.
 | 409 | a conta já tem 20 chaves | Já tem 20 chaves de acesso: apague uma antes de registar outra. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
+| 429 | mais de 30 tentativas com estado válido na última hora, do mesmo utilizador (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
 
 - **Estado de uso único.** Um estado usa-se uma só vez nesta instância: um segundo pedido com o mesmo estado responde 400. O registo guarda só o hash, em memória, até 100 000 valores válidos. Cheio, recusa os pedidos com a mesma mensagem e a instância escreve um aviso (`Warning`) no registo, sem o valor. Com várias instâncias, ver [criar uma distro](criar-uma-distro.md#formas-de-entrar).
 - **Limite de 20.** A contagem faz-se antes de gravar, sem bloqueio. Dois pedidos em simultâneo podem deixar a conta com 21 chaves; não dá acesso a ninguém.
+- **Limite de 30 por hora.** Por utilizador, em janela deslizante (ver [Limites de pedidos](#limites-de-pedidos)). Só contam os pedidos cujo estado se lê, do próprio utilizador: um nome ou um estado em falta, ou um estado forjado ou alterado, não contam. Uma credencial recusada com estado válido conta, e gasta o estado. O 429 não gasta o estado. Os `opcoes` não têm este limite. Ao atingi-lo, o registo deixa um aviso no log com o nome do limite e a chave (`utilizador:` e o identificador, nunca o email).
 - **Aviso.** Com sucesso, o email confirmado recebe o aviso `chave-acesso-registada`.
 
 **Listar.** `GET /v1/seguranca/eu/chaves-acesso`, sem corpo. Ordem: data de criação e depois o identificador. Cada item tem `id`, `nome`, `criadaEm` e `ultimaUtilizacaoEm`; a resposta não traz a chave pública nem a credencial.
@@ -480,6 +482,7 @@ O token vai no corpo, nunca no caminho do pedido.
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
 | 429 | mais de 10 pedidos no minuto, do mesmo IP (política `publico`, partilhada com `recuperar` e `redefinir`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **O 400 é sempre o mesmo** para os casos da tabela, para não dizer se o utilizador existe. Uma conta inactiva também responde 400.
@@ -505,6 +508,7 @@ Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os 
 | 202 | sempre, salvo as recusas abaixo: exista ou não a conta, esteja ou não activa e confirmada | — |
 | 400 | `email` nulo ou vazio | Indique o email. |
 | 429 | mais de 3 pedidos por hora para o mesmo email, ou mais de 10 por minuto do mesmo IP (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Não enumera contas.** A resposta 202 é a mesma, com o mesmo corpo (vazio) e os mesmos cabeçalhos, para qualquer email. Só a conta **activa e com o email confirmado** recebe o link: para as outras não se gera token nem se envia nada.
@@ -532,6 +536,7 @@ Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os 
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | 409 | a conta mudou entretanto (concorrência) | A conta foi alterada entretanto. Tente de novo. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (política `publico`) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Sempre a mesma resposta.** Os casos da primeira linha de 400 têm a mesma mensagem, para não dizer se o utilizador existe. A validação da palavra-passe só corre com um token válido: com token inválido, uma palavra-passe curta responde à mesma mensagem. O token continua a valer depois de uma palavra-passe recusada, e o mesmo link serve com outra palavra-passe.
@@ -601,6 +606,7 @@ Recusas, todas em `ProblemDetails`:
 | 400 | `email` ou `palavraPasse` nulos ou vazios | Indique o email e a palavra-passe. |
 | 401 | palavra-passe errada, email inexistente, utilizador inactivo, sem palavra-passe ou com a conta bloqueada | O email ou a palavra-passe estão errados, ou a conta está temporariamente bloqueada. |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 
 Todos os 401 têm a mesma mensagem, para não revelar se o email existe, se a conta está inactiva ou bloqueada, nem se a palavra-passe está certa.
 
@@ -654,6 +660,7 @@ Com sucesso, a resposta é o `AccessTokenResponse` de `entrar`, do mesmo formato
 | 404 | sem `Identidade:Passkeys:Dominio` | Esta forma de entrar não está configurada nesta instalação. |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 
 Depois da validação do corpo (credencial em objecto e estado preenchido), toda a falha responde a mesma 401 e conta para o `falhas-entrada` do IP. A resposta não diz o motivo e nada se regista em log. As falhas são:
 
@@ -703,6 +710,7 @@ Resposta `200` com o `AccessTokenResponse`, ou `202` com o token de registo, qua
 | 503 | o Graph do Facebook não responde: rede, tempo esgotado, 5xx ou resposta acima de 256 KiB | O fornecedor não respondeu. Tente de novo dentro de momentos. | não |
 | 415 | `Content-Type` que não é `application/json` | O corpo do pedido tem de ser application/json. | não |
 | 429 | o IP tem 20 falhas na última hora, ou mais de 60 pedidos de autenticação no minuto | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) | não |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. | não |
 
 - **Nonce.** Um token recusado não gasta o nonce, e um 400, um 404 ou um 503 do Graph nem chegam a validá-lo. Mas um token válido gasta-o logo, seja qual for a resposta depois: o 200, o 202, o 401 de conta não associada e o 409. Por isso, para tentar outra vez com um token que passou a validação, o cliente pede um nonce novo. O 409 pede-o sempre.
 - **Corrida.** O 409 vem de uma alteração simultânea da conta ou de um par que outro pedido acabou de gravar. A entrada limpa o estado da base antes de responder, e não conta como falha. Outra falha de gravação, sem o par activo, segue como erro do servidor.
@@ -814,6 +822,7 @@ Com sucesso, a resposta é um `AccessTokenResponse` com tokens novos, do mesmo f
 | 401 | utilizador inactivo | A sessão terminou. Entre de novo. |
 | 401 | carimbo de segurança mudou (por exemplo, por `UpdateSecurityStampAsync`) | A sessão terminou. Entre de novo. |
 | 429 | mais de 60 pedidos de autenticação no minuto, do mesmo IP (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 
 A validade é medida pelo `TimeProvider` do contentor. A renovação não pede palavra-passe.
 
@@ -833,7 +842,7 @@ Um endpoint que exige sessão recente responde 403 «Entre de novo para continua
 
 ## Formas de entrar
 
-`GET /v1/seguranca/autenticacao/metodos` é anónimo e não tem corpo. Diz que formas de entrar a instalação tem configuradas. Tem o limite `autenticacao`: 60 pedidos por minuto e por IP, partilhados com `entrar`, `renovar`, as rotas de [entrada com chave de acesso](#entrar-com-chave-de-acesso) e a [entrada com um fornecedor externo](#entrar-com-um-fornecedor) (ver [Limites de pedidos](#limites-de-pedidos)).
+`GET /v1/seguranca/autenticacao/metodos` é anónimo e não tem corpo. Diz que formas de entrar a instalação tem configuradas. Tem o limite `metodos`: 60 pedidos por minuto e por IP, com contador próprio, que não é o de `autenticacao`. Por isso não gasta o de `entrar`, `renovar`, das rotas de [entrada com chave de acesso](#entrar-com-chave-de-acesso) nem da [entrada com um fornecedor externo](#entrar-com-um-fornecedor) (ver [Limites de pedidos](#limites-de-pedidos)). Ao passar o limite, responde 429 com `Retry-After`.
 
 Resposta `200`:
 
@@ -1216,6 +1225,7 @@ Em qualquer dos casos, o convite fica `Aceite`, e os outros convites pendentes d
 | 409 | quem enviou o convite já não tem acesso à empresa, ou o perfil do convite já não cabe nas permissões dele (#106); o convite fica `Pendente` | Quem enviou o convite já não o pode dar. |
 | 409 | o convite foi alterado entretanto (outro convite substituiu este, por exemplo) | O convite foi alterado entretanto; abra o link mais recente. |
 | 409 | outra via criou a conta com este email, deu acesso à conta, ou associou o par do `externo`, enquanto a aceitação corria; o convite fica `Pendente` | A conta mudou entretanto; abra o link de novo. |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (com `Retry-After`) | Demasiados pedidos. Tente de novo mais tarde. |
 | 503 | o Graph do Facebook não responde, no `externo`; o convite fica `Pendente` e o nonce não se gasta | O fornecedor não respondeu. Tente de novo dentro de momentos. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
@@ -1262,6 +1272,7 @@ Quem não tem conta cria a conta, a empresa e o acesso em dois passos, sem um ad
 | 400 | `email` nulo ou vazio | Indique o email. |
 | 400 | email que o normalizador do Identity não aceita, ou com `U+0000` | O email é inválido. |
 | 429 | mais de 10 pedidos por minuto do mesmo IP (política `publico`), ou mais de 3 por hora para o mesmo email (ver [Limites de pedidos](#limites-de-pedidos)) | Demasiados pedidos. Tente de novo mais tarde. (com `Retry-After`) |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 503 | sem envio de email disponível | O envio de email não está disponível nesta instalação. |
 
 - **Sem conta**, sai um email com o link `{Email:UrlCliente}/registo/concluir?token={token}`, com o token codificado. O token vale **24 horas**, é protegido pela Data Protection com o propósito `Simansoft.SiGestao.Registo`, e leva o email **como foi escrito**, não normalizado. A unicidade continua a ser pelo email normalizado.
@@ -1295,6 +1306,7 @@ Com sucesso, numa só transacção, criam-se a conta, a empresa, o perfil Admini
 | 400 | nome ou dados da empresa recusados pelo `Utilizador` ou pela `Empresa` | a mensagem do construtor, sem o nome do parâmetro |
 | 400 | palavra-passe recusada pelas regras (ver [Palavra-passe](#palavra-passe)) | as descrições do Identity, em português |
 | 400 | corpo que não se consegue ler (ver [Erros](#erros)) | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
+| 413 | corpo acima de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)) | O corpo do pedido é demasiado grande. |
 | 404 | com o token do registo com um fornecedor, o fornecedor está desligado nesta instalação (ver [Registar com um fornecedor](#registar-com-um-fornecedor)) | Esta forma de entrar não está configurada nesta instalação. |
 | 409 | já existe conta com este email (criada depois do link, ou numa corrida) | Já existe uma conta com este email: entre, ou recupere a palavra-passe. |
 | 409 | já existe empresa com o mesmo número fiscal neste país (sem distinguir maiúsculas) | Já existe uma empresa com este número fiscal neste país. |
@@ -1315,7 +1327,9 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 
 | Limite | Onde | Quando conta | Limite |
 |---|---|---|---|
-| `autenticacao` | `entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `externo/nonce` e `externo`, com o mesmo contador | cada pedido | 60 por minuto, por IP |
+| `autenticacao` | `entrar`, `renovar`, `chave-acesso/opcoes`, `chave-acesso`, `externo/nonce` e `externo`, com o mesmo contador | cada pedido | 60 por minuto, por IP |
+| `metodos` | `GET autenticacao/metodos`, com contador próprio | cada pedido | 60 por minuto, por IP |
+| registo de chaves de acesso (`TentarRegistoChaveAcesso`, chave `utilizador:{id:N}`) | `eu/chaves-acesso` (POST) | só os pedidos cujo estado se lê, antes de gastar o estado | 30 por hora, por utilizador, em janela deslizante |
 | `publico` | `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com o mesmo contador | cada pedido | 10 por minuto, por IP |
 | `falhas-entrada` | `entrar`, `chave-acesso` e `externo` | só as entradas falhadas | 20 por hora, por IP, em janela deslizante |
 | envio por utilizador (`TentarEnvioAutenticado`, chave `utilizador:{id:N}`) | `eu/email/confirmar` | cada pedido que chega ao envio | 3 por hora, por utilizador, em janela deslizante |
@@ -1323,10 +1337,11 @@ Os endpoints anónimos têm limites por IP, com janela fixa, em memória e por i
 | envio por email (`TentarEnvioPublico`, chave `email:{normalizado}`) | `recuperar` e `registo` | cada pedido com email que se pesquisa, antes da procura | 3 por hora, por email, em janela deslizante |
 | registos concluídos (`RegistosConcluidos`, chave `ChaveIp`) | `registo/concluir` | só os que dão 200; reserva-se antes de criar e o lugar volta nas recusas e excepções | `Identidade:RegistosPorIpPorDia` (5 por omissão) por IP, em 24 horas, em janela deslizante |
 
+- **Corpo.** Nos endpoints anónimos com corpo de `autenticacao`, `registo` e `convites/aceitar`, o corpo tem no máximo 65 536 bytes (64 KB), com `Content-Length` ou com `chunked`. Acima disso, responde 413 em `ProblemDetails`, com a mensagem de [Erros](#erros). O limite aplica-se no servidor (ver [Limites conhecidos](#limites-conhecidos)); as rotas autenticadas mantêm o limite do servidor.
 - **Chave IP.** É o IP da ligação: em IPv4, o endereço; em IPv6, o prefixo /64, porque um cliente costuma ter um /64 inteiro; um IPv4 mapeado em IPv6 conta como IPv4. Um pedido sem IP (por exemplo, no `TestServer`) partilha uma partição única.
 - **Atrás de um proxy**, o IP da ligação é o do proxy e todos os clientes contam juntos. Ver [criar uma distro](criar-uma-distro.md#proxy-e-limites-de-pedidos).
 - **`falhas-entrada`.** Antes de verificar a palavra-passe, `entrar` reserva um lugar; a entrada com chave reserva-o antes de ler o estado e a asserção, e a entrada com fornecedor externo antes de validar o token. Com 20 falhas na última hora, o pedido responde 429 sem verificar nada, mesmo com a palavra-passe certa. Uma entrada com sucesso não conta. Pedidos em paralelo não passam do limite: a reserva é feita antes da verificação. Uma excepção ou um cancelamento durante a verificação devolve o lugar. Um pedido sem email ou sem palavra-passe, na entrada com chave sem credencial ou estado, e na entrada com fornecedor com campos em falta ou fornecedor desconhecido, responde 400 antes da reserva; o fornecedor desligado responde 404 também antes dela.
-- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar`, `renovar`, `metodos`, nas duas rotas de chave de acesso, no nonce e na entrada com fornecedor externo (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`.
+- **Política `publico`.** Está registada (10 por minuto, por IP) para os endpoints anónimos que não são de entrada; usam-na `confirmar-email`, `recuperar`, `redefinir`, `convites/aceitar`, `registo` e `registo/concluir`, com um só contador por IP. A política `autenticacao` está em `entrar`, `renovar`, nas duas rotas de chave de acesso, no nonce e na entrada com fornecedor externo (por endpoint, não no grupo `/v1/seguranca/autenticacao`): uma rota que a distro acrescente a esse grupo não leva o limite `autenticacao`. A política `metodos` está só em `GET metodos`, com o seu próprio contador.
 - **Limitadores por email.** O `LimitesPedidos` tem dois limitadores por email, de 3 por hora em janela deslizante (`TentarEnvioPublico` e `TentarEnvioAutenticado`, com a espera até o envio mais antigo sair da hora). `eu/email/confirmar` usa `TentarEnvioAutenticado` com a chave `utilizador:{id:N}`. Os convites (`POST` e `reenviar`) e `POST acessos` usam o mesmo limitador com a chave `{empresa:N}:{email}`, que os três partilham: três envios por hora para o mesmo email numa empresa, venham de onde vierem. `TentarEnvioPublico` usa-o `recuperar` e `registo`, com a chave `email:{normalizado}`; os pedidos dos dois somam-se. Um limite esgotado responde 429 com `Retry-After` nos convites e no `reenviar`, e não recusa nada no `POST acessos` (ver [Convites](#convites)).
 - **CAPTCHA.** Uma distro pode registar um `IFiltroCaptcha` (um `IEndpointFilter`). `entrar` passa por ele antes do corpo, portanto antes da reserva, e `recuperar` passa por ele antes do corpo; a entrada com chave de acesso e a entrada com fornecedor externo não passam por ele. Sem filtro registado, não corre nada.
 - **Limites por instância.** Os contadores estão em memória: perdem-se num reinício e não se somam entre instâncias.
@@ -1347,7 +1362,8 @@ Os erros que os endpoints devolvem são `ProblemDetails` (RFC 9457), com `Conten
 |---|---|---|
 | corpo `null` ou vazio, JSON malformado, um campo com o tipo errado ou um campo obrigatório em falta | 400 | O pedido não se consegue ler: confirme o corpo JSON (campos e tipos) e os parâmetros. |
 | `Content-Type` que não é `application/json` | 415 | O corpo do pedido tem de ser application/json. |
-| outro estado do leitor, como 413 ou 408 | o mesmo estado | O pedido não se consegue ler. |
+| 413, de qualquer rota: nas anónimas com corpo, o limite de 65 536 bytes (ver [Limites de pedidos](#limites-de-pedidos)); nas outras, o do servidor | 413 | O corpo do pedido é demasiado grande. |
+| outro estado do leitor, como 408 | o mesmo estado | O pedido não se consegue ler. |
 
 Os parâmetros de rota e de query mal formados, na distro, dão o mesmo 400.
 
@@ -1383,11 +1399,11 @@ O documento traz:
   - uma rota com autorização (metadados `IAuthorizeData`, `AuthorizationPolicy` ou `IAuthorizationRequirementData`, ou a `FallbackPolicy` da aplicação) leva o requisito `Bearer` e as respostas 400, 401 e 403. Se a política efectiva nomeia esquemas e nenhum é o bearer do siGestão, fica sem o requisito `Bearer` (a distro documenta o seu esquema), mas mantém o 401 e o 403;
   - uma rota sem autorização e sem `AllowAnonymous()` passa pelo tratamento do pedido quando traz um token: leva a autenticação como opcional (um requisito vazio e o `Bearer`) e as respostas 400, 401 (só sessão terminada; um token inválido não autentica e o pedido segue) e 403;
   - uma rota com `AllowAnonymous()` fica sem autenticação nem estas respostas;
-  - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`);
+  - nas operações com corpo, 400 e 415, também sem autorização (como `entrar`), e 413 nas que têm o limite do corpo das rotas anónimas;
   - o 400 junta só as causas que se aplicam: o `X-Empresa` em falta ou inválido, se o endpoint exige empresa ou permissão; o `X-Empresa` inválido quando enviado, nas outras rotas que não são anónimas; e o corpo ilegível ou com campos em falta, se a operação tem corpo;
   - e as que o endpoint declara, como o 409 de `eu/palavra-passe`, com a sua própria descrição (`[ProducesResponseType<ProblemDetails>(409, Description = ...)]` no método, porque o `ProducesProblem` não aceita descrição);
 - um endpoint com `.ExigeEnvioEmail()` leva também o 503, em `ProblemDetails`;
-- um endpoint com limite de pedidos (`entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `externo/nonce`, `externo`, `confirmar-email`, `recuperar`, `redefinir`, `registo` e `registo/concluir`), ou que declare um 429 (como `eu/email/confirmar`, pelo limite por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
+- um endpoint com limite de pedidos (`entrar`, `renovar`, `metodos`, `chave-acesso/opcoes`, `chave-acesso`, `externo/nonce`, `externo`, `confirmar-email`, `recuperar`, `redefinir`, `registo` e `registo/concluir`), ou que declare um 429 (como `eu/email/confirmar` e `eu/chaves-acesso`, pelos limites por utilizador), leva o 429 em `ProblemDetails`, com o cabeçalho `Retry-After` (inteiro);
 - a descrição dos DTO, tirada dos comentários XML do `Api.Contracts`.
 
 As descrições das respostas são em português. Os estados com texto genérico no transformador (200, 201, 204, 400, 401, 403, 404, 409, 415, 422 e 500) trocam a frase inglesa do estado, ou uma descrição vazia, por esse texto; os outros estados ficam com o que o endpoint declara. Cada operação tem de estar documentada: o teste `OpenApiTests` da Comunidade falha com uma operação sem resumo, descrição, etiqueta ou resposta (ver [testes](testes.md#documentação-openapi)).
@@ -1410,6 +1426,7 @@ Estes pontos chegam em fases seguintes, como está no [plano da identidade](../p
 - **Desactivação durante um pedido.** Um utilizador desactivado depois do passo 1 do tratamento do pedido acaba esse pedido. O pedido seguinte já é recusado.
 - **Bloqueio com pedidos em paralelo.** A contagem de falhas grava-se com a `Versao`. Se vários pedidos com a palavra-passe errada para a mesma conta correrem em simultâneo, só um conta; os outros recebem a mensagem genérica sem contar. Quem envie lotes em paralelo consegue mais de 5 tentativas antes do bloqueio. O mesmo vale para as falhas da palavra-passe actual em `eu/palavra-passe` e em `DELETE eu/palavra-passe`. Um incremento atómico fica para decisão, com os limites por IP da fase 3b.
 - **Entrada com chave em simultâneo.** Duas entradas com a mesma chave ao mesmo tempo: a que grava primeiro ganha, e a outra responde 401 pelo contador ou pela versão da chave. Com contador zero (chave sincronizada que nunca o usou), uma entrada legítima pode cair assim; repete-se. O mesmo estado usado duas vezes ao mesmo tempo, na mesma instância, só passa uma vez.
+- **Limite do corpo depende do servidor.** Os 65 536 bytes aplicam-se pelo Kestrel (`IHttpMaxRequestBodySizeFeature`). Noutro servidor que não o tenha, o limite não actua.
 - **Limites de pedidos em memória.** Os contadores de [Limites de pedidos](#limites-de-pedidos) valem por instância e perdem-se num reinício.
 - **A renovação não anula o token de renovação anterior.** Ver [Renovar](#renovar).
 - **Redefinição sem transacção.** `PUT /v1/seguranca/acessos/{id}/palavra-passe` lê os acessos de todas as empresas do alvo e do autor sem transacção. Um acesso a outra empresa ganho durante o pedido não é visto nesse pedido; o seguinte já o vê. Risco aceite.

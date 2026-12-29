@@ -1,9 +1,15 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -18,12 +24,23 @@ namespace Simansoft.SiGestao.Api.Tests.Limites;
 public class LimitesIpTests
 {
     private const string Detalhe = "Demasiados pedidos. Tente de novo mais tarde.";
+    private const string DetalheCorpo = "O corpo do pedido é demasiado grande.";
+    private const int LimiteDoCorpo = 65_536;
 
     // Host «sem base»: o contexto aponta para uma base fictícia e nunca é aberto.
-    private static async Task<WebApplication> ConstruirAsync(bool autoRegisto = false, IReadOnlyDictionary<string, string?>? configuracao = null)
+    private static async Task<WebApplication> ConstruirAsync(bool autoRegisto = false, IReadOnlyDictionary<string, string?>? configuracao = null, bool kestrel = false)
     {
         var construtor = WebApplication.CreateSlimBuilder();
-        construtor.WebHost.UseTestServer();
+        // O TestServer ignora o limite do corpo: só o Kestrel prova o 413.
+        if (kestrel)
+        {
+            construtor.WebHost.UseUrls("http://127.0.0.1:0");
+        }
+        else
+        {
+            construtor.WebHost.UseTestServer();
+        }
+
         construtor.Logging.ClearProviders();
         if (autoRegisto)
         {
@@ -45,6 +62,7 @@ public class LimitesIpTests
         v1.MapGet("/teste/autenticado", () => "ok");
         v1.MapGet("/teste/sessao-recente", () => "ok").ExigeSessaoRecente();
         v1.MapGet("/teste/forma-entrada", () => "ok").AllowAnonymous().ExigeFormaEntrada(FormaEntrada.ChaveAcesso);
+        v1.MapGet("/teste/corpo-grande", IResult () => throw new BadHttpRequestException("segredo", 413)).AllowAnonymous();
         aplicacao.MapOpenApi().AllowAnonymous();
         await aplicacao.StartAsync(TestContext.Current.CancellationToken);
         return aplicacao;
@@ -123,7 +141,6 @@ public class LimitesIpTests
     [Theory]
     [InlineData("renovar")]
     [InlineData("entrar")]
-    [InlineData("metodos")]
     [InlineData("chave-acesso-opcoes")]
     [InlineData("chave-acesso")]
     [InlineData("nonce-externo")]
@@ -139,8 +156,7 @@ public class LimitesIpTests
             "entrar" => await EntrarAsync(cliente, "203.0.113.1"),
             "chave-acesso-opcoes" => await OpcoesChaveAcessoAsync(cliente, "203.0.113.1"),
             "chave-acesso" => await EntrarChaveAcessoAsync(cliente, "203.0.113.1"),
-            "nonce-externo" => await NonceExternoAsync(cliente, "203.0.113.1"),
-            _ => await MetodosAsync(cliente, "203.0.113.1"),
+            _ => await NonceExternoAsync(cliente, "203.0.113.1"),
         };
 
         await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
@@ -275,7 +291,7 @@ public class LimitesIpTests
         var casos = new (string Caminho, string[] Estados)[]
         {
             ("/v1/seguranca/eu/email/confirmar", ["202", "409", "429", "503"]),
-            ("/v1/seguranca/autenticacao/confirmar-email", ["204", "400", "409", "429", "503"]),
+            ("/v1/seguranca/autenticacao/confirmar-email", ["204", "400", "409", "413", "429", "503"]),
         };
         foreach (var (caminho, estados) in casos)
         {
@@ -317,8 +333,8 @@ public class LimitesIpTests
 
         var casos = new (string Caminho, string[] Estados)[]
         {
-            ("/v1/seguranca/autenticacao/recuperar", ["202", "400", "429", "503"]),
-            ("/v1/seguranca/autenticacao/redefinir", ["204", "400", "409", "429", "503"]),
+            ("/v1/seguranca/autenticacao/recuperar", ["202", "400", "413", "429", "503"]),
+            ("/v1/seguranca/autenticacao/redefinir", ["204", "400", "409", "413", "429", "503"]),
         };
         foreach (var (caminho, estados) in casos)
         {
@@ -392,7 +408,7 @@ public class LimitesIpTests
 
         var aceitar = documento.RootElement.GetProperty("paths").GetProperty("/v1/seguranca/convites/aceitar").GetProperty("post");
         var respostas = aceitar.GetProperty("responses");
-        foreach (var estado in new[] { "200", "400", "404", "409", "429", "503" })
+        foreach (var estado in new[] { "200", "400", "404", "409", "413", "429", "503" })
         {
             Assert.True(respostas.TryGetProperty(estado, out _), $"Falta o estado {estado}.");
         }
@@ -428,8 +444,8 @@ public class LimitesIpTests
 
         var casos = new (string Caminho, string[] Estados)[]
         {
-            ("/v1/seguranca/registo", ["202", "400", "429", "503"]),
-            ("/v1/seguranca/registo/concluir", ["200", "400", "404", "409", "429"]),
+            ("/v1/seguranca/registo", ["202", "400", "413", "429", "503"]),
+            ("/v1/seguranca/registo/concluir", ["200", "400", "404", "409", "413", "429"]),
         };
         foreach (var (caminho, estados) in casos)
         {
@@ -459,5 +475,111 @@ public class LimitesIpTests
         var caminhos = documento.RootElement.GetProperty("paths");
         Assert.False(caminhos.TryGetProperty("/v1/seguranca/registo", out _));
         Assert.False(caminhos.TryGetProperty("/v1/seguranca/registo/concluir", out _));
+    }
+
+    // Espaços antes do «}» até ao tamanho pedido: JSON válido, para só o tamanho contar.
+    private static HttpRequestMessage PedidoComCorpo(string rota, string inicio, int bytes, bool chunked = false)
+    {
+        var conteudo = new ByteArrayContent(Encoding.ASCII.GetBytes(inicio + new string(' ', bytes - inicio.Length - 1) + "}"));
+        conteudo.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        var pedido = new HttpRequestMessage(HttpMethod.Post, rota) { Content = conteudo };
+        pedido.Headers.TransferEncodingChunked = chunked;
+        return pedido;
+    }
+
+    private static HttpClient ClienteKestrel(WebApplication aplicacao) => new() { BaseAddress = new Uri(aplicacao.Urls.Single()) };
+
+    [Theory]
+    [InlineData("autenticacao/entrar", false)]
+    [InlineData("autenticacao/entrar", true)]
+    [InlineData("registo", false)]
+    [InlineData("registo", true)]
+    [InlineData("convites/aceitar", false)]
+    [InlineData("convites/aceitar", true)]
+    public async Task Anonimos_CorpoAcimaDoLimite_Responde413(string rota, bool chunked)
+    {
+        await using var aplicacao = await ConstruirAsync(autoRegisto: true, kestrel: true);
+        using var cliente = ClienteKestrel(aplicacao);
+        using var pedido = PedidoComCorpo($"/v1/seguranca/{rota}", "{", LimiteDoCorpo + 1, chunked);
+
+        using var resposta = await cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+
+        await HostApi.ConferirProblemaAsync(resposta, 413, DetalheCorpo);
+    }
+
+    [Fact]
+    public async Task Entrar_CorpoNoLimite_NaoResponde413()
+    {
+        await using var aplicacao = await ConstruirAsync(kestrel: true);
+        using var cliente = ClienteKestrel(aplicacao);
+        using var pedido = PedidoComCorpo("/v1/seguranca/autenticacao/entrar", """{"email":"","palavraPasse":"" """, LimiteDoCorpo);
+
+        using var resposta = await cliente.SendAsync(pedido, TestContext.Current.CancellationToken);
+
+        await HostApi.ConferirProblemaAsync(resposta, 400, "Indique o email e a palavra-passe.");
+    }
+
+    [Fact]
+    public async Task Pedido_ExcepcaoComEstado413_RespondeAMesmaMensagem()
+    {
+        await using var aplicacao = await ConstruirAsync();
+
+        using var resposta = await Pedir(aplicacao.GetTestClient(), HttpMethod.Get, "/v1/teste/corpo-grande", null);
+
+        await HostApi.ConferirProblemaAsync(resposta, 413, DetalheCorpo);
+        Assert.DoesNotContain("segredo", await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rotas_AnonimasDoSiGestao_TemLimiteDoCorpo()
+    {
+        await using var aplicacao = await ConstruirAsync(autoRegisto: true);
+        var rotas = aplicacao.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText!.StartsWith("/v1/seguranca/", StringComparison.Ordinal)
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("GET") != true)
+            .ToList();
+
+        var anonimas = rotas.Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null).ToList();
+
+        var caminhos = anonimas.Select(e => e.RoutePattern.RawText!.TrimEnd('/')).ToList();
+        Assert.Contains("/v1/seguranca/autenticacao/entrar", caminhos);
+        Assert.Contains("/v1/seguranca/registo", caminhos);
+        Assert.Contains("/v1/seguranca/convites/aceitar", caminhos);
+        Assert.All(anonimas, e => Assert.Equal(LimiteDoCorpo, e.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize));
+        var mudar = Assert.Single(rotas, e => e.RoutePattern.RawText == "/v1/seguranca/eu/palavra-passe"
+            && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains("POST"));
+        Assert.Null(mudar.Metadata.GetMetadata<IRequestSizeLimitMetadata>());
+    }
+
+    [Fact]
+    public async Task Metodos_AutenticacaoEsgotada_Responde200()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        await EsgotarAsync(cliente, "203.0.113.60");
+
+        using var resposta = await MetodosAsync(cliente, "203.0.113.60");
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Metodos_61PedidosNoMinuto_Responde429ENaoGastaAutenticacao()
+    {
+        await using var aplicacao = await ConstruirAsync();
+        var cliente = aplicacao.GetTestClient();
+        for (var i = 0; i < 60; i++)
+        {
+            using var antes = await MetodosAsync(cliente, "203.0.113.61");
+            Assert.Equal(200, (int)antes.StatusCode);
+        }
+
+        using var resposta = await MetodosAsync(cliente, "203.0.113.61");
+
+        await HostApi.ConferirProblemaAsync(resposta, 429, Detalhe);
+        var espera = resposta.Headers.RetryAfter?.Delta;
+        Assert.NotNull(espera);
+        Assert.InRange(espera.Value.TotalSeconds, 1, 60);
+        Assert.Equal(400, await EstadoRenovarAsync(cliente, "203.0.113.61"));
     }
 }

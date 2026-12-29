@@ -144,6 +144,7 @@ public static class SiGestaoExtensions
             };
             o.AddPolicy(LimitesPedidos.Publico, contexto => PorIp(contexto, 10));
             o.AddPolicy(LimitesPedidos.Autenticacao, contexto => PorIp(contexto, 60));
+            o.AddPolicy(LimitesPedidos.Metodos, contexto => PorIp(contexto, 60));
         });
 
         // PostConfigure para ganhar ao valor do ambiente: o código gerado dos endpoints lança em vez de responder 400 sozinho.

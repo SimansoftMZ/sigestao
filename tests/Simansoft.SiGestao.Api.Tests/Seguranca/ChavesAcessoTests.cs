@@ -366,16 +366,20 @@ public class ChavesAcessoTests(ContentoresSgbd contentores)
 
     [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
-    public async Task Registar_OrigemNaoConfigurada_Responde400(string sgbd)
+    public async Task Registar_OrigemNaoConfigurada_Responde400EAvisa(string sgbd)
     {
         await using var host = await CriarAsync(sgbd);
         var (id, acesso) = await EntrarAsync(host);
         using var autenticador = new AutenticadorPasskeyFalso("https://intruso.exemplo.co.mz");
+        var antes = host.Logs.PorNivel.Count;
 
         using var resposta = await host.RegistarChaveAcessoAsync(acesso, autenticador, "Chave");
 
         await HostApi.ConferirProblemaAsync(resposta, 400, MensagemNaoAceite);
         Assert.Empty(await host.LerChavesAcessoAsync(id));
+        var aviso = Assert.Single(host.Logs.AvisosDesde(antes));
+        Assert.Contains("origem", aviso, StringComparison.OrdinalIgnoreCase);
+        Assert.All(host.Logs.PorNivel.Skip(antes), r => Assert.DoesNotContain("intruso.exemplo", r.Mensagem, StringComparison.Ordinal));
     }
 
     [Theory]

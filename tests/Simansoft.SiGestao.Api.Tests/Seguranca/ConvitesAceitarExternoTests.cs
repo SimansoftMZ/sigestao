@@ -410,13 +410,19 @@ public partial class ConvitesTests
         Assert.Equal(EstadoConvite.Aceite, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
     }
 
-    public static IEnumerable<TheoryDataRow<string, ModoGraph>> CasosFalhaGraph => Sgbds.Com(ModoGraph.Erro500, ModoGraph.Rede, ModoGraph.Timeout);
+    public static IEnumerable<TheoryDataRow<string, string, ModoGraph>> CasosFornecedorEmFalha =>
+        from caso in new (string Fornecedor, ModoGraph Falha)[]
+        {
+            ("Facebook", ModoGraph.Erro500), ("Facebook", ModoGraph.Rede), ("Facebook", ModoGraph.Timeout), ("Facebook", ModoGraph.ErroGraph4), ("Google", ModoGraph.MetadadosRede),
+        }
+        from linha in Sgbds.Com(caso.Falha)
+        select new TheoryDataRow<string, string, ModoGraph>(linha.Data.Item1, caso.Fornecedor, linha.Data.Item2) { Traits = linha.Traits };
 
     [Theory]
-    [MemberData(nameof(CasosFalhaGraph))]
-    public async Task Aceitar_ExternoFacebookComGraphEmFalha_Responde503SemGastarConviteNemNonce(string sgbd, ModoGraph falha)
+    [MemberData(nameof(CasosFornecedorEmFalha))]
+    public async Task Aceitar_ExternoComFornecedorEmFalha_Responde503SemGastarConviteNemNonce(string sgbd, string fornecedor, ModoGraph falha)
     {
-        // O handler de prova falha o Graph no modo dado e, com o modo desligado, segue para o emissor falso do host.
+        // O handler de prova falha o fornecedor no modo dado e, com o modo desligado, segue para o emissor falso do host.
         HostApi? anfitriao = null;
         HandlerGraphFalhado? graph = null;
         var configuracao = HostApi.ConfiguracaoFormasEntrada.ToDictionary(p => p.Key, p => p.Value);
@@ -431,7 +437,7 @@ public partial class ConvitesTests
         var c = await AcessosTests.PrepararAsync(host);
         var email = NovoEmail();
         var (convite, token) = await ConvidarComTokenAsync(host, c, email);
-        var conta = NovaContaExterna("Facebook");
+        var conta = NovaContaExterna(fornecedor);
         var externo = await ExternoAsync(host, conta, null);
 
         using var falhada = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
@@ -440,7 +446,7 @@ public partial class ConvitesTests
         Assert.Null(await LerContaAsync(host, email));
         Assert.Equal(EstadoConvite.Pendente, (await LerConviteGuardadoAsync(host, c.Empresa, convite.Id)).Estado);
 
-        // O Graph volta: o mesmo bloco (mesmo nonce) ainda serve.
+        // O fornecedor volta: o mesmo bloco (mesmo nonce) ainda serve.
         graph!.Modo = null;
         using var segunda = await AceitarLinkAsync(host, token, palavraPasse: null, externo: externo);
 

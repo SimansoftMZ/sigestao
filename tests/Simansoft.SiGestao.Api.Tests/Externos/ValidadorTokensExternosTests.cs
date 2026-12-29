@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -104,9 +105,13 @@ public sealed class ValidadorTokensExternosTests
                     c.Timeout = TimeSpan.FromSeconds(10);
                     c.MaxResponseContentBufferSize = 256 * 1024;
                 })
-                .ConfigurePrimaryHttpMessageHandler(() => Graph);
+                .ConfigurePrimaryHttpMessageHandler(() => Graph)
+                .RemoveAllLoggers();
+            servicos.AddLogging(l => l.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
             Servicos = servicos.BuildServiceProvider();
-            Validador = new ValidadorTokensExternos(
+            // Pelo ActivatorUtilities: o que o construtor pedir a mais (o logger) vem dos serviços.
+            Validador = ActivatorUtilities.CreateInstance<ValidadorTokensExternos>(
+                Servicos,
                 OpcoesIdentidade.Ler(configuracaoFinal),
                 Servicos.GetRequiredService<IHttpClientFactory>(),
                 Protecao,
@@ -121,6 +126,10 @@ public sealed class ValidadorTokensExternosTests
 
         public HandlerGraphFalhado Graph { get; }
 
+        public LogsCapturados Logs { get; } = new();
+
+        public List<string> Avisos => [.. Logs.PorNivel.Where(r => r.Nivel == LogLevel.Warning).Select(r => r.Mensagem)];
+
         public IDataProtectionProvider Protecao { get; } = new EphemeralDataProtectionProvider();
 
         public ServiceProvider Servicos { get; }
@@ -129,10 +138,10 @@ public sealed class ValidadorTokensExternosTests
 
         public string Nonce() => ValidadorTokensExternos.EmitirNonce(Protecao);
 
-        public Task<IdentidadeExterna?> ValidarAsync(string fornecedor, string token, string nonce)
+        public Task<IdentidadeExterna?> ValidarAsync(string fornecedor, string token, string nonce, CancellationToken? ct = null)
         {
             Assert.True(ValidadorTokensExternos.TentarFornecedor(fornecedor, out var forma));
-            return Validador.ValidarAsync(forma, token, nonce, TestContext.Current.CancellationToken);
+            return Validador.ValidarAsync(forma, token, nonce, ct ?? TestContext.Current.CancellationToken);
         }
 
         public string TokenFacebook(string id, string? email = "ana@exemplo.test", TimeSpan? ha = null, string? appId = null, bool semEmitidoEm = false, string? idNoMe = null) =>
@@ -776,6 +785,177 @@ public sealed class ValidadorTokensExternosTests
 
         Assert.NotNull(identidade);
         Assert.Equal(email, identidade.Email);
+    }
+
+    // Nenhum registo, nem na mensagem nem na excepção, traz o que é secreto.
+    private static void ConferirSemSegredos(Cenario c, params string[] proibidos) =>
+        Assert.All(c.Logs.Registos, r => Assert.All(proibidos, p => Assert.DoesNotContain(p, $"{r.Mensagem} {r.Excepcao}", StringComparison.Ordinal)));
+
+    public static TheoryData<string, ModoGraph> CasosMetadadosInacessiveis()
+    {
+        var casos = new TheoryData<string, ModoGraph>();
+        foreach (var fornecedor in new[] { "Google", "Apple", "Microsoft", "FacebookLimitado" })
+        {
+            foreach (var modo in new[] { ModoGraph.Metadados500, ModoGraph.MetadadosRede, ModoGraph.MetadadosTimeout, ModoGraph.Jwks500, ModoGraph.JwksRede })
+            {
+                casos.Add(fornecedor, modo);
+            }
+        }
+
+        return casos;
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosMetadadosInacessiveis))]
+    public async Task ValidarAsync_MetadadosInacessiveis_LancaSemGastarNonce(string fornecedor, ModoGraph falha)
+    {
+        using var c = new Cenario();
+        var nome = fornecedor == "FacebookLimitado" ? "Facebook" : fornecedor;
+        var nonce = c.Nonce();
+        var sub = Guid.NewGuid().ToString("N");
+        var token = c.Token(fornecedor, nonce, sub, afirmacoes: fornecedor == "Microsoft" ? Claims(nonce, ("oid", Guid.NewGuid().ToString("D"))) : null);
+        c.Graph.Modo = falha;
+
+        var excepcao = await Assert.ThrowsAsync<FornecedorIndisponivelException>(() => c.ValidarAsync(nome, token, nonce));
+
+        Assert.Null(excepcao.InnerException);
+        var aviso = Assert.Single(c.Avisos);
+        Assert.Contains(nome, aviso, StringComparison.Ordinal);
+        Assert.Contains(falha == ModoGraph.MetadadosTimeout ? nameof(TaskCanceledException) : nameof(HttpRequestException), aviso, StringComparison.Ordinal);
+        ConferirSemSegredos(c, token, nonce, sub, "https://");
+
+        // Sem a falha, o mesmo nonce passa.
+        c.Graph.Modo = null;
+        Assert.NotNull(await c.ValidarAsync(nome, token, nonce));
+    }
+
+    [Theory]
+    [InlineData("Google", "lixo", false)]
+    [InlineData("Google", "a.b.c", false)]
+    [InlineData("Facebook", "a.b.c", false)]
+    [InlineData("Google", null, true)]
+    public async Task ValidarAsync_LixoComMetadadosInacessiveis_NuloSemDescarregar(string fornecedor, string? lixo, bool nonceInvalido)
+    {
+        using var c = new Cenario();
+        c.Graph.Modo = ModoGraph.MetadadosRede;
+        var nonce = nonceInvalido ? "nonce-invalido" : c.Nonce();
+
+        Assert.Null(await c.ValidarAsync(fornecedor, lixo ?? c.Token(fornecedor, nonce), nonce));
+
+        Assert.Equal(0, c.Graph.PedidosMetadados);
+        Assert.Empty(c.Avisos);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_PedidoCanceladoNaDescarga_PropagaCancelamento()
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.Token("Google", nonce);
+        c.Graph.Modo = ModoGraph.MetadadosPresos;
+        using var cancelamento = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var validacao = c.ValidarAsync("Google", token, nonce, cancelamento.Token);
+        await c.Graph.Preso.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await cancelamento.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validacao);
+        Assert.Empty(c.Avisos);
+    }
+
+    [Fact]
+    public async Task ValidarAsync_RenovacaoFalhadaComCache_ContinuaAValidar()
+    {
+        using var c = new Cenario();
+        var primeiro = c.Nonce();
+        Assert.NotNull(await c.ValidarAsync("Google", c.Token("Google", primeiro), primeiro));
+        var descargas = c.Graph.PedidosMetadados;
+        c.Graph.Modo = ModoGraph.MetadadosRede;
+        var segundo = c.Nonce();
+        using var rsa = RSA.Create(2048);
+
+        Assert.Null(await c.ValidarAsync("Google", Forjar(segundo, new RsaSecurityKey(rsa) { KeyId = "kid-desconhecido" }, SecurityAlgorithms.RsaSha256), segundo));
+
+        // A renovação corre em fundo: espera-se por ela antes de validar o token seguinte.
+        for (var i = 0; i < 100 && c.Graph.PedidosMetadados == descargas; i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(c.Graph.PedidosMetadados > descargas);
+        var terceiro = c.Nonce();
+        Assert.NotNull(await c.ValidarAsync("Google", c.Token("Google", terceiro), terceiro));
+    }
+
+    // Estado 0: sem resposta; o «corpo» diz o modo e o «codigo» é o tipo do erro esperado no aviso.
+    [Theory]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":1}}""", "1")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":2}}""", "2")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":4}}""", "4")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":17}}""", "17")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":32}}""", "32")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":613}}""", "613")]
+    [InlineData(400, """{"error":{"message":"segredo-do-graph","code":190,"is_transient":true}}""", "190")]
+    [InlineData(429, "", null)]
+    [InlineData(407, "", null)]
+    [InlineData(403, "<html>segredo-do-graph</html>", null)]
+    [InlineData(400, "{}", null)]
+    [InlineData(500, "", null)]
+    [InlineData(0, nameof(ModoGraph.Rede), nameof(HttpRequestException))]
+    [InlineData(0, nameof(ModoGraph.Timeout), nameof(TaskCanceledException))]
+    public async Task ValidarAsync_FacebookErroPassageiroDoGraph_LancaSemGastarNonce(int estado, string corpo, string? codigo)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.TokenFacebook(NovoIdFacebook());
+        if (estado == 0)
+        {
+            c.Graph.Modo = Enum.Parse<ModoGraph>(corpo);
+        }
+        else
+        {
+            c.Graph.RespostaGraph = (estado, corpo, corpo.StartsWith('<') ? "text/html" : "application/json");
+        }
+
+        await Assert.ThrowsAsync<FornecedorIndisponivelException>(() => c.ValidarAsync("Facebook", token, nonce));
+
+        var aviso = Assert.Single(c.Avisos);
+        if (estado != 0)
+        {
+            Assert.Matches($@"\b{estado}\b", aviso);
+        }
+
+        if (codigo is not null)
+        {
+            Assert.Matches($@"\b{codigo}\b", aviso);
+        }
+
+        ConferirSemSegredos(c, "segredo-do-graph", token, HostApi.SegredoFacebookDeTeste, "graph.facebook.com");
+
+        // O Graph volta e o mesmo nonce ainda serve.
+        c.Graph.Modo = null;
+        c.Graph.RespostaGraph = null;
+        Assert.NotNull(await c.ValidarAsync("Facebook", token, nonce));
+    }
+
+    [Theory]
+    [InlineData(400, 190, "application/json")]
+    [InlineData(400, 100, "application/json")]
+    [InlineData(401, 190, "application/json")]
+    [InlineData(400, 190, "text/javascript")]
+    public async Task ValidarAsync_FacebookErroDoGraph_NuloComAviso(int estado, int codigo, string tipo)
+    {
+        using var c = new Cenario();
+        var nonce = c.Nonce();
+        var token = c.TokenFacebook(NovoIdFacebook());
+        c.Graph.RespostaGraph = (estado, $$$"""{"error":{"message":"segredo-do-graph","code":{{{codigo}}}}}""", tipo);
+
+        Assert.Null(await c.ValidarAsync("Facebook", token, nonce));
+
+        var aviso = Assert.Single(c.Avisos);
+        Assert.Matches($@"\b{estado}\b", aviso);
+        Assert.Matches($@"\b{codigo}\b", aviso);
+        ConferirSemSegredos(c, "segredo-do-graph", token, HostApi.SegredoFacebookDeTeste, "graph.facebook.com");
     }
 
     [Theory]

@@ -29,7 +29,7 @@ public sealed record Permissao
     /// <summary>Descrição legível da permissão.</summary>
     public string Descricao { get; }
 
-    private static bool CodigoValido(string? codigo)
+    internal static bool CodigoValido(string? codigo)
     {
         if (codigo is null || codigo.Length > 100)
         {

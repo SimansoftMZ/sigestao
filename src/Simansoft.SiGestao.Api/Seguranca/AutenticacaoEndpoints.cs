@@ -17,6 +17,7 @@ using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
 using Simansoft.SiGestao.Api.Externos;
 using Simansoft.SiGestao.Api.Limites;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -179,7 +180,7 @@ internal static partial class AutenticacaoEndpoints
         return TypedResults.Accepted((string?)null);
     }
 
-    private static async Task<IResult> RedefinirAsync(PedidoConcluirRecuperacao pedido, UserManager<Utilizador> utilizadores, IUserStore<Utilizador> loja, FilaEmail fila, CancellationToken ct)
+    private static async Task<IResult> RedefinirAsync(PedidoConcluirRecuperacao pedido, SiGestaoDbContext contexto, UserManager<Utilizador> utilizadores, IUserStore<Utilizador> loja, FilaEmail fila, CancellationToken ct)
     {
         // Sempre a mesma resposta, para não dizer se o utilizador existe.
         var invalido = TypedResults.Problem("O link de recuperação é inválido ou expirou.", statusCode: StatusCodes.Status400BadRequest);
@@ -190,6 +191,9 @@ internal static partial class AutenticacaoEndpoints
             return invalido;
         }
 
+        // Antes do ResetPasswordAsync, que confere o token e grava na mesma chamada.
+        GestorAuditoria.Registar(contexto, "Seguranca.RecuperacaoConcluida", utilizador.Id, null);
+
         // Em memória (o store não grava); o ResetPasswordAsync grava tudo num só SaveChanges.
         var bloqueio = (IUserLockoutStore<Utilizador>)loja;
         await bloqueio.ResetAccessFailedCountAsync(utilizador, ct);
@@ -198,6 +202,8 @@ internal static partial class AutenticacaoEndpoints
         var resultado = await utilizadores.ResetPasswordAsync(utilizador, pedido.Token, pedido.PalavraPasse);
         if (!resultado.Succeeded)
         {
+            // Sem isto, o evento e o utilizador desbloqueado em memória iam na gravação seguinte do pedido.
+            contexto.ChangeTracker.Clear();
             if (resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
             {
                 return TypedResults.Problem("A conta foi alterada entretanto. Tente de novo.", statusCode: StatusCodes.Status409Conflict);

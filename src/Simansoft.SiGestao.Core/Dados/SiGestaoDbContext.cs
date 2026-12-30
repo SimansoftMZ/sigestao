@@ -20,8 +20,6 @@ public abstract class SiGestaoDbContext : DbContext
 {
     private readonly EmpresaActual _empresaActual;
 
-    private readonly ContextoAuditoria _contextoAuditoria;
-
     /// <summary>Cria o contexto.</summary>
     /// <param name="opcoes">Opções do contexto.</param>
     /// <param name="empresaActual">Empresa do pedido em curso.</param>
@@ -34,11 +32,13 @@ public abstract class SiGestaoDbContext : DbContext
         ArgumentNullException.ThrowIfNull(empresaActual);
         ArgumentNullException.ThrowIfNull(contextoAuditoria);
         _empresaActual = empresaActual;
-        _contextoAuditoria = contextoAuditoria;
+        ContextoAuditoria = contextoAuditoria;
     }
 
     /// <summary>Identificador da empresa activa, ou nulo se não houver.</summary>
     public Guid? EmpresaActualId => _empresaActual.Id;
+
+    internal ContextoAuditoria ContextoAuditoria { get; }
 
     /// <inheritdoc />
     protected sealed override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -248,8 +248,8 @@ public abstract class SiGestaoDbContext : DbContext
         }
 
         // Só depois de todas passarem nas regras, e já com o EmpresaId preenchido.
-        CapturaAuditoria.Registar(this, _contextoAuditoria, entradas);
-        _contextoAuditoria.MarcarGravacao();
+        CapturaAuditoria.Registar(this, ContextoAuditoria, entradas);
+        ContextoAuditoria.MarcarGravacao();
     }
 
     // Um registo ainda por gravar (gravação falhada ou sem aceitar as alterações) volta a ser capturado na seguinte.

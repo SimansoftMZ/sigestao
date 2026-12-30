@@ -202,7 +202,7 @@ internal static class AcessosEndpoints
             return Recusar(StatusCodes.Status403Forbidden, "Não pode redefinir a palavra-passe deste utilizador.");
         }
 
-        return (IResult?)await UtilizadoresEndpoints.RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? TypedResults.NoContent();
+        return (IResult?)await UtilizadoresEndpoints.RedefinirAsync(contexto, contexto.EmpresaActualId, utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? TypedResults.NoContent();
     }
 
     // Todas as empresas do utilizador, sem o filtro da empresa actual: o perfil de cada uma, com as permissões.

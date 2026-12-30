@@ -23,12 +23,42 @@ public class CapturaAuditoriaPersistenciaTests(ContentoresSgbd contentores)
         Cancelamento,
     }
 
+    public enum Desfeita
+    {
+        Conflito,
+        TransaccaoRevertida,
+    }
+
+    public enum EventoRecusado
+    {
+        CodigoCriacao,
+        CodigoEmMinusculas,
+        CodigoComTresPartes,
+        EmpresaQueNaoEActiva,
+        SemEmpresaActiva,
+        Bytes,
+    }
+
+    private const string AccaoProva = "Seguranca.Prova";
+
     private static readonly ConcurrentDictionary<string, Lazy<Task<BaseTeste>>> Bases = new();
 
     public static IEnumerable<TheoryDataRow<string, bool>> Gravacoes => Sgbds.Com(false, true);
 
     public static IEnumerable<TheoryDataRow<string, Falha>> Falhas =>
         Sgbds.Com(Falha.Conflito, Falha.Isolamento, Falha.ErroDaBase, Falha.Cancelamento);
+
+    public static IEnumerable<TheoryDataRow<string, Desfeita>> GravacoesDesfeitas =>
+        Sgbds.Com(Desfeita.Conflito, Desfeita.TransaccaoRevertida);
+
+    public static IEnumerable<TheoryDataRow<string, EventoRecusado>> EventosRecusados =>
+        Sgbds.Com(
+            EventoRecusado.CodigoCriacao,
+            EventoRecusado.CodigoEmMinusculas,
+            EventoRecusado.CodigoComTresPartes,
+            EventoRecusado.EmpresaQueNaoEActiva,
+            EventoRecusado.SemEmpresaActiva,
+            EventoRecusado.Bytes);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -394,6 +424,123 @@ public class CapturaAuditoriaPersistenciaTests(ContentoresSgbd contentores)
         }
 
         Assert.Empty(await LerAsync(bd, auditoria));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Registar_ComAlteracao_GravaNaMesmaGravacao(string sgbd)
+    {
+        var bd = await BaseAsync(sgbd);
+        var utilizador = await GravarUtilizadorAsync(bd);
+        var auditoria = new ContextoAuditoria(new RelogioQueAvanca())
+        {
+            AutorId = Guid.CreateVersion7(),
+            Ip = "203.0.113.5",
+            Origem = OrigemAuditoria.Api,
+        };
+        var (afectado, outroAfectado) = (utilizador.Id, Guid.CreateVersion7());
+
+        await using (var contexto = bd.Abrir(bd.A, auditoria))
+        {
+            var lido = await contexto.Set<Utilizador>().SingleAsync(u => u.Id == utilizador.Id, Ct);
+            lido.Nome = "Nome alterado";
+            GestorAuditoria.Registar(contexto, AccaoProva, afectado, bd.A, ("Texto", "abc"), ("Numero", 7), ("Nulo", null));
+            GestorAuditoria.Registar(contexto, "Seguranca.OutraProva", outroAfectado, null);
+            await contexto.SaveChangesAsync(Ct);
+        }
+
+        var registos = await LerAsync(bd, auditoria);
+        Assert.Equal(3, registos.Count);
+        Assert.Single(registos.Select(r => r.Momento).Distinct());
+        Assert.All(registos, r => Assert.Equal((auditoria.AutorId, "203.0.113.5", "Api", 1), (r.AutorId, r.Ip, r.Origem, r.Versao)));
+        var alteracao = Assert.Single(registos, r => r.Accao == "Alteracao");
+        Assert.Equal(((Guid?)utilizador.Id, (Guid?)null), (alteracao.EntidadeId, alteracao.EmpresaId));
+
+        var comEmpresa = Assert.Single(registos, r => r.Accao == AccaoProva);
+        Assert.Equal(((Guid?)afectado, (Guid?)bd.A, (string?)null, (Guid?)null), (comEmpresa.AfectadoId, comEmpresa.EmpresaId, comEmpresa.Entidade, comEmpresa.EntidadeId));
+        LeituraDados.Igual("""{"Texto":"abc","Numero":7,"Nulo":null}""", comEmpresa.Dados);
+
+        var semEmpresa = Assert.Single(registos, r => r.Accao == "Seguranca.OutraProva");
+        Assert.Equal(((Guid?)outroAfectado, (Guid?)null, (string?)null, (Guid?)null), (semEmpresa.AfectadoId, semEmpresa.EmpresaId, semEmpresa.Entidade, semEmpresa.EntidadeId));
+        Assert.Equal("{}", semEmpresa.Dados);
+    }
+
+    [Theory]
+    [MemberData(nameof(GravacoesDesfeitas))]
+    public async Task Registar_GravacaoFalhadaOuRevertida_SemEvento(string sgbd, Desfeita desfeita)
+    {
+        var bd = await BaseAsync(sgbd);
+        var registo = Assert.Single(await bd.GravarAsync(bd.A, 1));
+        var auditoria = NovaAuditoria();
+        await using var contexto = bd.Abrir(bd.A, auditoria);
+        var lido = await contexto.Set<RegistoTeste>().SingleAsync(r => r.Id == registo.Id, Ct);
+        lido.Descricao = "alterado";
+        GestorAuditoria.Registar(contexto, AccaoProva, null, bd.A);
+
+        if (desfeita == Desfeita.Conflito)
+        {
+            await using (var rival = bd.Abrir(bd.A))
+            {
+                var deRival = await rival.Set<RegistoTeste>().SingleAsync(r => r.Id == registo.Id, Ct);
+                deRival.Descricao = "rival";
+                await rival.SaveChangesAsync(Ct);
+            }
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => contexto.SaveChangesAsync(Ct));
+            ExigirSemRegistosPendentes(contexto);
+            await contexto.Entry(lido).ReloadAsync(Ct);
+            lido.Descricao = "alterado";
+        }
+        else
+        {
+            await using var transaccao = await contexto.Database.BeginTransactionAsync(Ct);
+            await contexto.SaveChangesAsync(acceptAllChangesOnSuccess: false, Ct);
+            ExigirSemRegistosPendentes(contexto);
+            await transaccao.RollbackAsync(Ct);
+        }
+
+        await contexto.SaveChangesAsync(Ct);
+        Assert.DoesNotContain(await LerAsync(bd, auditoria), r => r.Accao == AccaoProva);
+
+        GestorAuditoria.Registar(contexto, AccaoProva, null, bd.A);
+        await contexto.SaveChangesAsync(Ct);
+
+        Assert.Single(await LerAsync(bd, auditoria), r => r.Accao == AccaoProva);
+    }
+
+    [Theory]
+    [MemberData(nameof(EventosRecusados))]
+    public async Task Registar_Invalido_LancaSemAcrescentar(string sgbd, EventoRecusado caso)
+    {
+        var bd = await BaseAsync(sgbd);
+        await using var contexto = bd.Abrir(caso == EventoRecusado.SemEmpresaActiva ? null : bd.A);
+        void Registar(string accao, Guid? empresa, params (string Nome, object? Valor)[] dados) =>
+            GestorAuditoria.Registar(contexto, accao, null, empresa, dados);
+
+        switch (caso)
+        {
+            case EventoRecusado.CodigoCriacao:
+                Assert.Throws<ArgumentException>(() => Registar("Criacao", null));
+                break;
+            case EventoRecusado.CodigoEmMinusculas:
+                Assert.Throws<ArgumentException>(() => Registar("seguranca.Prova", null));
+                break;
+            case EventoRecusado.CodigoComTresPartes:
+                Assert.Throws<ArgumentException>(() => Registar("A.B.C", null));
+                break;
+            case EventoRecusado.EmpresaQueNaoEActiva:
+                Assert.Throws<InvalidOperationException>(() => Registar(AccaoProva, bd.B));
+                break;
+            case EventoRecusado.SemEmpresaActiva:
+                Assert.Throws<InvalidOperationException>(() => Registar(AccaoProva, bd.A));
+                break;
+            default:
+                // Um campo válido antes do recusado: nada pode ficar acrescentado a meio.
+                Assert.Throws<NotSupportedException>(() => Registar(AccaoProva, null, ("Texto", "abc"), ("Bytes", new byte[] { 1, 2 })));
+                break;
+        }
+
+        Assert.Empty(contexto.ChangeTracker.Entries());
     }
 
     // Um instante diferente em cada leitura: só quem o lê uma vez dá o mesmo Momento a toda a gravação.

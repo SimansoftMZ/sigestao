@@ -97,6 +97,12 @@ public class CorridasTests(ContentoresSgbd contentores)
 
         await HostApi.ConferirProblemaAsync(resposta, 409, "O utilizador foi alterado entretanto; leia-o de novo.");
         Assert.Equal(antes.HashPalavraPasse, (await host.LerUtilizadorAsync(alvo.Id))!.HashPalavraPasse);
+        Assert.Empty(await host.LerRegistosAsync(r => r.Accao == "Seguranca.PalavraPasseRedefinida" && r.AfectadoId == alvo.Id));
+
+        using var repeticao = await host.PedidoAsync(HttpMethod.Put, $"/v1/seguranca/utilizadores/{alvo.Id}/palavra-passe", acesso, corpo: HostApi.CorpoRedefinirPalavraPasse(PalavraPasseTemporaria));
+
+        Assert.Equal(200, (int)repeticao.StatusCode);
+        Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.PalavraPasseRedefinida" && r.AfectadoId == alvo.Id));
     }
 
     [Theory]

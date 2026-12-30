@@ -1,7 +1,10 @@
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using Simansoft.SiGestao.Api.Contracts;
@@ -254,6 +257,11 @@ public partial class RecuperacaoTests(ContentoresSgbd contentores)
         Assert.Equal("Api", registo.Origem);
         Assert.Equal("203.0.113.23", registo.Ip);
         Assert.Null(registo.AutorId);
+        var evento = Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.RecuperacaoConcluida" && r.AfectadoId == utilizador.Id));
+        Assert.Equal(("203.0.113.23", registo.Correlacao, registo.Momento), (evento.Ip, evento.Correlacao, evento.Momento));
+        Assert.Null(evento.AutorId);
+        Assert.Null(evento.EmpresaId);
+        Assert.Equal("{}", evento.Dados);
     }
 
     [Theory]
@@ -443,5 +451,81 @@ public partial class RecuperacaoTests(ContentoresSgbd contentores)
             var texto = $"{r.Mensagem} {r.Excepcao}";
             Assert.All(proibidos, p => Assert.DoesNotContain(p, texto, StringComparison.Ordinal));
         });
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Redefinir_Recusada_NadaPorGravar(string sgbd)
+    {
+        var fim = new GravarNoFim();
+        var rival = new AntesDeGravar();
+        await using var host = await HostApi.CriarAsync(
+            contentores,
+            sgbd,
+            s => s.AddSingleton<IStartupFilter>(fim).AddSingleton<IInterceptor>(rival),
+            email: true);
+        var (utilizador, token) = await PedirLinkAsync(host);
+        await host.BloquearAsync(utilizador.Id);
+        var bloqueado = (await host.LerUtilizadorAsync(utilizador.Id))!;
+
+        async Task ExigirBloqueadaESemEventoAsync(string passo)
+        {
+            fim.ExigirSemFalha();
+            var actual = (await host.LerUtilizadorAsync(utilizador.Id))!;
+            Assert.True(
+                actual.BloqueadoAte == bloqueado.BloqueadoAte && actual.TentativasFalhadas == bloqueado.TentativasFalhadas,
+                $"{passo}: a conta deixou de estar bloqueada.");
+            Assert.Empty(await host.LerRegistosAsync(r => r.Accao == "Seguranca.RecuperacaoConcluida" && r.AfectadoId == utilizador.Id));
+        }
+
+        using var alterado = await RedefinirAsync(host, utilizador.Id, (token[0] == 'A' ? 'B' : 'A') + token[1..]);
+        Assert.Equal(400, (int)alterado.StatusCode);
+        await ExigirBloqueadaESemEventoAsync("Token alterado");
+
+        using var curta = await RedefinirAsync(host, utilizador.Id, token, "curta");
+        Assert.Equal(400, (int)curta.StatusCode);
+        await ExigirBloqueadaESemEventoAsync("Palavra-passe curta");
+
+        rival.Armar<Utilizador>(EntityState.Modified, async _ =>
+        {
+            // Entre a leitura e a gravação, outro contexto muda a versão do utilizador.
+            await using var ambito = host.Servicos.CreateAsyncScope();
+            await ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>().Set<Utilizador>()
+                .Where(u => u.Id == utilizador.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.Versao, u => u.Versao + 1), TestContext.Current.CancellationToken);
+        });
+        using var conflito = await RedefinirAsync(host, utilizador.Id, token);
+        Assert.Equal(409, (int)conflito.StatusCode);
+        await ExigirBloqueadaESemEventoAsync("Conflito de versão");
+
+        using var valido = await RedefinirAsync(host, utilizador.Id, token);
+
+        Assert.Equal(204, (int)valido.StatusCode);
+        fim.ExigirSemFalha();
+        Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.RecuperacaoConcluida" && r.AfectadoId == utilizador.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task Redefinir_RepeticaoDepoisDoCommitFalhado_UmSoEvento(string sgbd)
+    {
+        var falha = new FalhaNoCommit();
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, s => s.AddSingleton<IInterceptor>(falha), repeticao: true, email: true);
+        var (utilizador, token) = await PedirLinkAsync(host);
+        var antes = (await host.LerRegistosAsync(r => r.EntidadeId == utilizador.Id)).Select(r => r.Id).ToHashSet();
+        Exception transitoria = sgbd == ContentoresSgbd.PostgreSql
+            ? new Npgsql.NpgsqlException("Falha simulada pelo teste.", new TimeoutException())
+            : new TimeoutException("Falha simulada pelo teste.");
+
+        // Armada só agora: as gravações da preparação também fazem commit.
+        falha.Armar(transitoria);
+
+        using var resposta = await RedefinirAsync(host, utilizador.Id, token);
+
+        Assert.Equal(204, (int)resposta.StatusCode);
+        // A falha rebentou mesmo, logo houve repetição.
+        Assert.False(falha.Armada);
+        Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.RecuperacaoConcluida" && r.AfectadoId == utilizador.Id));
+        Assert.Single(await host.LerRegistosAsync(r => r.EntidadeId == utilizador.Id), r => !antes.Contains(r.Id));
     }
 }

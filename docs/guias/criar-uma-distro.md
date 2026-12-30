@@ -543,6 +543,29 @@ As regras seguintes valem para todas as entidades:
 
 Limites: SQL escrito à mão (`FromSql`, `ExecuteSql`) escapa ao interceptor. Um `ExecuteDelete` numa entidade fora da auditoria, com cascata da base para dependentes auditados, apaga-os sem registo. Atenção: uma relação obrigatória declarada com `HasOne` sem `OnDelete`, fora de `ReferenciaDeEmpresa`, fica em `Cascade` por omissão do EF; declara o `OnDelete` à mão quando não se quer essa cascata.
 
+**Eventos de um módulo.** Um acto que a alteração da entidade não diz por si, como quem redefiniu uma palavra-passe a partir de que empresa, regista-se com `GestorAuditoria.Registar`. O evento fica na mesma gravação da alteração a que pertence, com o mesmo `Momento` e a mesma `Correlacao`:
+
+```csharp
+using Simansoft.SiGestao.Core.Auditoria;
+using Simansoft.SiGestao.Core.Dados;
+
+public static class GestorFacturas
+{
+    // Chamado depois das alterações da operação e antes do SaveChanges.
+    public static void RegistarAnulacao(MeuContexto contexto, Guid utilizadorId, string motivo) =>
+        GestorAuditoria.Registar(contexto, "Factura.Anulada", utilizadorId, contexto.EmpresaActualId, ("motivo", motivo));
+}
+```
+
+- **Forma.** O código é `Area.Evento`: dois segmentos de letras (A–Z e a–z), cada um começado por maiúscula, separados por um ponto, até 100 caracteres. O código vai em `Accao`; `Entidade` e `EntidadeId` ficam nulos. Os pares (nome, valor) vão para `Dados` como objecto JSON, e sem pares fica `{}`.
+- **Ordem.** Regista-se depois do `GestorAcessos` e do `Numerador` da mesma operação. Os dois recusam um contexto com alterações pendentes, e um evento pendente conta como uma delas.
+- **Recusas.** Tudo se valida antes de acrescentar, por isso uma recusa não deixa nada pendente:
+  - `ArgumentException`: o código não tem a forma `Area.Evento`;
+  - `InvalidOperationException`: a empresa não é a `EmpresaActualId`. Um evento não vai para a auditoria de outra empresa; uma empresa nula passa sempre;
+  - `NotSupportedException`: um valor é de um tipo sem escrita, como `byte[]`. A mensagem não traz o valor.
+- **Sem segredos.** Os dados não levam palavras-passe, hashes, carimbos, tokens nem chaves. O serviço não os reconhece, e um registo não se apaga.
+- **Repetir.** Uma gravação falhada, ou que não aceita as alterações, larga o evento. Quem repete a operação regista-o de novo, porque a gravação seguinte não o leva.
+
 ## Testes
 
 ```

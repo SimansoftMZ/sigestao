@@ -549,6 +549,7 @@ Quem esqueceu a palavra-passe pede um link por email e define outra com ele. Os 
 - **Uso único.** O token fica ligado ao carimbo de segurança: depois de uma redefinição, o mesmo link responde 400. Dois pedidos com o mesmo link em simultâneo: um ganha, e o outro responde 400 (pelo carimbo) ou 409 (concorrência).
 - **Validade.** O link vale 1 hora, e a validade mede-se como na [confirmação do email](#confirmação-do-email).
 - **Avisos.** Com sucesso, o email confirmado recebe o aviso `palavra-passe-mudada` (ver [Avisos de segurança](#avisos-de-segurança)).
+- **Auditoria.** Com sucesso, fica o evento `Seguranca.RecuperacaoConcluida`, com o utilizador como afectado, sem autor nem empresa, e o IP do pedido. Fica na mesma gravação da mudança; uma recusa não deixa evento.
 - Os logs não trazem o token, o email nem o link.
 
 ## Avisos de segurança
@@ -961,6 +962,7 @@ Quando um utilizador perde a palavra-passe ou fica bloqueado, o administrador da
 - Se a versão do utilizador mudou entretanto, responde 409 «O utilizador foi alterado entretanto; leia-o de novo.», e nada muda.
 - O utilizador entra com a palavra-passe temporária (`entrar` responde 200) e só usa as rotas de `eu` até a mudar. A palavra-passe antiga deixa de entrar.
 - Com sucesso, o email confirmado recebe o aviso `palavra-passe-redefinida`, com o nome de quem redefiniu (ver [Avisos de segurança](#avisos-de-segurança)).
+- **Auditoria.** Com sucesso, fica o evento `Seguranca.PalavraPasseRedefinida`, com o utilizador como afectado e o administrador como autor. A empresa fica nula, mesmo com `X-Empresa`. Uma recusa não deixa evento.
 - A API não envia a palavra-passe temporária a ninguém. Quem a define comunica-a ao utilizador por outro canal.
 
 ## Empresa actual, permissões e perfis
@@ -1083,6 +1085,7 @@ O 404 do email revela, a quem tem `Acessos.Gerir`, se um utilizador existe; a re
 - **Uma só recusa 403.** O alvo administrador da instalação, uma empresa em que o autor não pode redefinir e um perfil que não cabe recebem a mesma mensagem, que não diz porquê, para não revelar empresas que o autor não vê.
 - **Antes da palavra-passe actual.** As recusas 403 vêm antes da comparação com a palavra-passe da conta: quem não pode redefinir não descobre se acertou na actual.
 - Com sucesso valem as regras de [Recuperação de uma empresa](#recuperação-de-uma-empresa): a palavra-passe fica temporária, a conta fica desbloqueada e as sessões do utilizador terminam. O utilizador recebe o aviso `palavra-passe-redefinida` (ver [Avisos de segurança](#avisos-de-segurança)).
+- **Auditoria.** Com sucesso, fica o evento `Seguranca.PalavraPasseRedefinida` na empresa do pedido, com o utilizador do acesso como afectado e o IT como autor. Uma recusa não deixa evento.
 
 | Estado | Quando | `detail` |
 |---|---|---|

@@ -64,6 +64,7 @@ Regra: um conceito tem um só termo. Não se usam sinónimos no código. Os term
 | Utilizador afectado | `AfectadoId` | Utilizador cuja conta a acção registada na auditoria toca |
 | Origem | `Origem` | De onde veio a acção registada na auditoria: `Api`, `Comando` ou `Sistema` |
 | Correlação | `Correlacao` | Identificador comum aos registos de auditoria do mesmo pedido HTTP ou comando |
+| Evento de auditoria | `GestorAuditoria` | Registo de auditoria que não é de uma entidade, com um código `Area.Evento` (por exemplo, `Seguranca.PalavraPasseRedefinida`), que um serviço regista na mesma gravação da alteração a que pertence; nunca leva segredos |
 | Palavra-passe temporária | `MudarPalavraPasse` | Palavra-passe definida por outra pessoa, que o utilizador tem de mudar antes de usar o sistema |
 | Token de acesso | — | Token bearer que a entrada devolve e que um pedido usa para se identificar; vale 1 hora |
 | Token de renovação | `TokenRenovacao` | Token que a entrada devolve com o de acesso; troca-se por tokens novos durante 14 dias, sem pedir a palavra-passe |

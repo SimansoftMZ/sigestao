@@ -406,6 +406,46 @@ public class UtilizadorStoreTests(ContentoresSgbd contentores)
     }
 
     [Theory]
+    [MemberData(nameof(CasosGravacao))]
+    public async Task Store_EventoPendente_GravaComOUtilizador(string sgbd, Gravacao gravacao)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var ct = TestContext.Current.CancellationToken;
+        var existente = await host.CriarUtilizadorAsync();
+        var novo = new Utilizador("Ana", $"{Guid.NewGuid():N}@exemplo.test");
+        var evento = new RegistoAuditoria(new ContextoAuditoria(TimeProvider.System), host.Relogio.GetUtcNow().UtcDateTime, "Seguranca.Prova", "{}");
+        await using (var ambito = host.Servicos.CreateAsyncScope())
+        {
+            var contexto = ambito.ServiceProvider.GetRequiredService<ContextoApiTeste>();
+            var store = ambito.ServiceProvider.GetRequiredService<IUserStore<Utilizador>>();
+            var carregado = (await store.FindByIdAsync(existente.Id.ToString(), ct))!;
+            contexto.Add(evento);
+            IdentityResult resultado;
+            if (gravacao == Gravacao.Create)
+            {
+                resultado = await store.CreateAsync(novo, ct);
+            }
+            else
+            {
+                carregado.Nome = "Nome alterado";
+                resultado = await store.UpdateAsync(carregado, ct);
+            }
+
+            Assert.True(resultado.Succeeded);
+        }
+
+        Assert.Single(await host.LerRegistosAsync(r => r.Id == evento.Id));
+        if (gravacao == Gravacao.Create)
+        {
+            Assert.NotNull(await host.LerUtilizadorAsync(novo.Id));
+        }
+        else
+        {
+            Assert.Equal("Nome alterado", (await host.LerUtilizadorAsync(existente.Id))!.Nome);
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
     public async Task CreateAsync_FalhaNaBase_LargaOUtilizador(string sgbd)
     {

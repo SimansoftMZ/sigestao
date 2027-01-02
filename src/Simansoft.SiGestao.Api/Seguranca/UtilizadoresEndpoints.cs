@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Simansoft.SiGestao.Api.Contracts;
 using Simansoft.SiGestao.Api.Email;
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -135,6 +136,7 @@ internal static class UtilizadoresEndpoints
         Guid id,
         PedidoRedefinirPalavraPasse pedido,
         ClaimsPrincipal quem,
+        SiGestaoDbContext contexto,
         UserManager<Utilizador> utilizadores,
         IUserStore<Utilizador> loja,
         FilaEmail fila,
@@ -150,11 +152,14 @@ internal static class UtilizadoresEndpoints
             return Recusar(StatusCodes.Status404NotFound, "O utilizador não existe.");
         }
 
-        return await RedefinirAsync(utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? (IResult)TypedResults.Ok(Resposta(utilizador));
+        // Sem empresa, mesmo que o pedido traga X-Empresa: a operação é da instalação.
+        return await RedefinirAsync(contexto, null, utilizador, pedido.PalavraPasse, utilizadores, loja, fila, (await utilizadores.GetUserAsync(quem))?.Nome ?? string.Empty, ct) ?? (IResult)TypedResults.Ok(Resposta(utilizador));
     }
 
     /// <summary>Redefine a palavra-passe como temporária, desbloqueia a conta e termina as sessões; devolve a recusa, ou nulo se correu bem.</summary>
     internal static async Task<ProblemHttpResult?> RedefinirAsync(
+        SiGestaoDbContext contexto,
+        Guid? empresaId,
         Utilizador utilizador,
         string palavraPasse,
         UserManager<Utilizador> utilizadores,
@@ -181,6 +186,8 @@ internal static class UtilizadoresEndpoints
             return Recusar(StatusCodes.Status400BadRequest, Descricoes(IdentityResult.Failed([.. erros])));
         }
 
+        GestorAuditoria.Registar(contexto, "Seguranca.PalavraPasseRedefinida", utilizador.Id, empresaId);
+
         // Em memória (o store não grava); o UpdateSecurityStampAsync grava tudo num só SaveChanges e termina as sessões.
         await ((IUserPasswordStore<Utilizador>)loja).SetPasswordHashAsync(utilizador, utilizadores.PasswordHasher.HashPassword(utilizador, palavraPasse), ct);
         var bloqueio = (IUserLockoutStore<Utilizador>)loja;
@@ -190,6 +197,8 @@ internal static class UtilizadoresEndpoints
         var resultado = await utilizadores.UpdateSecurityStampAsync(utilizador);
         if (!resultado.Succeeded)
         {
+            // Sem isto, o evento e o utilizador alterado iam na gravação seguinte do pedido.
+            contexto.ChangeTracker.Clear();
             return resultado.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure))
                 ? Recusar(StatusCodes.Status409Conflict, MensagemVersao)
                 : Recusar(StatusCodes.Status400BadRequest, Descricoes(resultado));

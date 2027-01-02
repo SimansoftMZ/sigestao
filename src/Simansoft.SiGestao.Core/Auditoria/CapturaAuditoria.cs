@@ -13,7 +13,7 @@ internal static class CapturaAuditoria
 {
     public static void Registar(DbContext contexto, ContextoAuditoria auditoria, IReadOnlyList<EntityEntry<Entidade>> entradas)
     {
-        var momento = auditoria.Relogio.GetUtcNow().UtcDateTime;
+        var momento = Momento(contexto, auditoria);
         foreach (var entrada in entradas)
         {
             var accao = entrada.State switch
@@ -45,6 +45,11 @@ internal static class CapturaAuditoria
             registo.Property(r => r.Versao).CurrentValue = 1;
         }
     }
+
+    /// <summary>O <c>Momento</c> de um registo novo: o de um que esteja por gravar, para os da mesma gravação terem o mesmo, ou o do relógio.</summary>
+    public static DateTime Momento(DbContext contexto, ContextoAuditoria auditoria) =>
+        contexto.ChangeTracker.Entries<RegistoAuditoria>().FirstOrDefault(e => e.State == EntityState.Added)?.Entity.Momento
+        ?? auditoria.Relogio.GetUtcNow().UtcDateTime;
 
     private static Guid? Afectado(EntityEntry<Entidade> entrada)
     {

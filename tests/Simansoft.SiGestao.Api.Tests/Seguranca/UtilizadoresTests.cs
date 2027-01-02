@@ -1,7 +1,11 @@
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+
 using Simansoft.SiGestao.Api.Contracts;
+using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
 
 namespace Simansoft.SiGestao.Api.Tests.Seguranca;
@@ -62,6 +66,8 @@ public class UtilizadoresTests(ContentoresSgbd contentores)
     private const string MensagemNome = "O nome deve ter entre 1 e 200 caracteres.";
     private const string MensagemSessaoTerminada = "A sessão terminou. Entre de novo.";
     private const string MensagemVersaoAntiga = "O utilizador foi alterado entretanto; leia-o de novo.";
+
+    public static IEnumerable<TheoryDataRow<string, bool>> CasosComEmpresa => Sgbds.Com(false, true);
 
     public static IEnumerable<TheoryDataRow<string, Tipo>> CasosTipo => Sgbds.Com(Tipo.Comum, Tipo.AdministradorInstalacao);
 
@@ -422,5 +428,55 @@ public class UtilizadoresTests(ContentoresSgbd contentores)
         var depois = (await host.LerUtilizadorAsync(alvo.Id))!;
         Assert.Equal(antes.HashPalavraPasse, depois.HashPalavraPasse);
         Assert.Equal(antes.CarimboSeguranca, depois.CarimboSeguranca);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasosComEmpresa))]
+    public async Task RedefinirPalavraPasse_PeloAdministradorInstalacao_EventoSemEmpresa(string sgbd, bool comEmpresa)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var (administrador, acesso) = await host.EntrarComoAdministradorAsync();
+        var empresa = comEmpresa ? (await host.CriarEmpresaAsync(administrador.Id)).ToString() : null;
+        var alvo = await host.CriarUtilizadorAsync();
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{alvo.Id}/palavra-passe", acesso, empresa, HostApi.CorpoRedefinirPalavraPasse(PalavraPasseTemporaria));
+
+        Assert.Equal(200, (int)resposta.StatusCode);
+        var evento = Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.PalavraPasseRedefinida" && r.AfectadoId == alvo.Id));
+        var registos = await host.LerRegistosAsync(r => r.Correlacao == evento.Correlacao);
+        Assert.Equal(2, registos.Count);
+        var alteracao = Assert.Single(registos, r => r.Accao == "Alteracao");
+        Assert.Equal(((Guid?)alvo.Id, (Guid?)null, (Guid?)administrador.Id), (alteracao.EntidadeId, alteracao.EmpresaId, alteracao.AutorId));
+        Assert.Equal(((Guid?)null, (Guid?)administrador.Id, alteracao.Momento), (evento.EmpresaId, evento.AutorId, evento.Momento));
+        Assert.Equal("{}", evento.Dados);
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RedefinirPalavraPasse_RecusadaPeloIdentity_NadaPorGravar(string sgbd)
+    {
+        var fim = new GravarNoFim();
+        await using var host = await HostApi.CriarAsync(contentores, sgbd, s => s.AddSingleton<IStartupFilter>(fim));
+        var (_, acesso) = await host.EntrarComoAdministradorAsync();
+        var alvo = await host.CriarUtilizadorAsync();
+        var semArroba = $"{Guid.NewGuid():N}.exemplo.test";
+        await host.AlterarNaBaseAsync<Utilizador>(alvo.Id, u =>
+        {
+            u.Property(x => x.Email).CurrentValue = semArroba;
+            u.Property(x => x.EmailNormalizado).CurrentValue = semArroba.ToUpperInvariant();
+        });
+        var antes = (await host.LerUtilizadorAsync(alvo.Id))!;
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{alvo.Id}/palavra-passe", acesso, corpo: HostApi.CorpoRedefinirPalavraPasse(PalavraPasseTemporaria));
+
+        Assert.Equal(400, (int)resposta.StatusCode);
+        fim.ExigirSemFalha();
+        var depois = (await host.LerUtilizadorAsync(alvo.Id))!;
+
+        // Sem Assert.Equal: a mensagem de falha mostraria o hash e o carimbo.
+        Assert.True(antes.HashPalavraPasse == depois.HashPalavraPasse, "A palavra-passe recusada foi gravada: o hash mudou.");
+        Assert.True(antes.CarimboSeguranca == depois.CarimboSeguranca, "A redefinição recusada foi gravada: o carimbo mudou.");
+        Assert.Equal(antes.Versao, depois.Versao);
+        Assert.Empty(await host.LerRegistosAsync(r => r.Accao == "Seguranca.PalavraPasseRedefinida" && r.AfectadoId == alvo.Id));
     }
 }

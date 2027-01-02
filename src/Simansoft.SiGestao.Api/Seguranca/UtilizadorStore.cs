@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+using Simansoft.SiGestao.Core.Auditoria;
 using Simansoft.SiGestao.Core.Dados;
 using Simansoft.SiGestao.Core.Identidade;
 
@@ -325,6 +326,7 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
         };
 
     // O store grava o contexto do pedido: recusa-se gravar com outras alterações pendentes, que seriam gravadas às escondidas.
+    // Um evento de auditoria novo passa: regista-se para ir na mesma gravação do utilizador.
     private void ExigirSoOUtilizador(Utilizador user)
     {
         contexto.ChangeTracker.DetectChanges();
@@ -332,7 +334,8 @@ internal sealed class UtilizadorStore(SiGestaoDbContext contexto, IdentityErrorD
             e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
             && !(e.Entity is Utilizador u && u.Id == user.Id)
             && !(e.Entity is ChaveAcesso c && c.UtilizadorId == user.Id)
-            && !(e.Entity is LoginExterno l && l.UtilizadorId == user.Id)))
+            && !(e.Entity is LoginExterno l && l.UtilizadorId == user.Id)
+            && !(e.Entity is RegistoAuditoria && e.State == EntityState.Added)))
         {
             throw new InvalidOperationException("O UtilizadorStore só grava o utilizador: o contexto tem outras alterações pendentes.");
         }

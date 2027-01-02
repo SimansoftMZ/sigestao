@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Simansoft.SiGestao.Core.Identidade;
 using Simansoft.SiGestao.Testing.Contentores;
 
@@ -216,5 +218,53 @@ public class RedefinicaoTests(ContentoresSgbd contentores)
 
         await HostApi.ConferirProblemaAsync(resposta, estado, mensagem);
         Assert.Equal(antes, await EstadoAsync(host, c.Consulta.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Sgbds.Todos), MemberType = typeof(Sgbds))]
+    public async Task RedefinirPalavraPasse_PeloIT_EventoNaEmpresaEAlteracaoSemEmpresa(string sgbd)
+    {
+        await using var host = await HostApi.CriarAsync(contentores, sgbd);
+        var c = await AcessosTests.PrepararAsync(host);
+        var alvo = c.Consulta;
+        var acessoAlvo = await host.LerAcessoAsync(c.Empresa, alvo.Id);
+        var antes = await EstadoAsync(host, alvo.Id);
+        host.Cliente.DefaultRequestHeaders.Add(IpTeste.Cabecalho, "203.0.113.24");
+
+        using var resposta = await host.PedidoAsync(HttpMethod.Put, $"{Rota}/{acessoAlvo.Id}/palavra-passe", c.TokenIt, c.Empresa.ToString(), HostApi.CorpoRedefinirPalavraPasse(PalavraPasseTemporaria));
+
+        Assert.Equal(204, (int)resposta.StatusCode);
+        var depois = await EstadoAsync(host, alvo.Id);
+        var evento = Assert.Single(await host.LerRegistosAsync(r => r.Accao == "Seguranca.PalavraPasseRedefinida" && r.AfectadoId == alvo.Id));
+        var registos = await host.LerRegistosAsync(r => r.Correlacao == evento.Correlacao);
+        Assert.Equal(2, registos.Count);
+        var alteracao = Assert.Single(registos, r => r.Accao == "Alteracao");
+
+        // Antes de qualquer asserção que mostre os Dados; a mensagem não leva os segredos.
+        string?[] segredos = [PalavraPasseTemporaria, HostApi.PalavraPasseDeTeste, antes.Hash, depois.Hash, antes.Carimbo, depois.Carimbo];
+        Assert.False(
+            registos.SelectMany(r => Textos(r.Dados)).Any(texto => segredos.Any(s => texto.Contains(s!, StringComparison.Ordinal))),
+            "Os Dados de um registo têm um segredo.");
+
+        Assert.All(registos, r => Assert.Equal(((Guid?)c.It.Id, (Guid?)alvo.Id, "203.0.113.24"), (r.AutorId, r.AfectadoId, r.Ip)));
+        Assert.Equal(("Utilizador", (Guid?)alvo.Id, (Guid?)null), (alteracao.Entidade, alteracao.EntidadeId, alteracao.EmpresaId));
+        Assert.Equal(((Guid?)c.Empresa, (string?)null, (Guid?)null), (evento.EmpresaId, evento.Entidade, evento.EntidadeId));
+        Assert.Equal(alteracao.Momento, evento.Momento);
+        Assert.Equal("{}", evento.Dados);
+    }
+
+    // Os textos do JSON já sem os escapes: um «+» de um hash vem escrito como \u002B.
+    private static List<string> Textos(string json)
+    {
+        using var documento = JsonDocument.Parse(json);
+        return [.. Percorrer(documento.RootElement)];
+
+        static IEnumerable<string> Percorrer(JsonElement elemento) => elemento.ValueKind switch
+        {
+            JsonValueKind.String => [elemento.GetString()!],
+            JsonValueKind.Object => elemento.EnumerateObject().SelectMany(p => Percorrer(p.Value)),
+            JsonValueKind.Array => elemento.EnumerateArray().SelectMany(Percorrer),
+            _ => [],
+        };
     }
 }
